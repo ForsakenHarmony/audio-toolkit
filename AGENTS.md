@@ -1,0 +1,47 @@
+# Repository Guidelines
+
+## Project Overview
+
+Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. It is still early-stage and currently centered on a single crate, `crates/audio-toolkit`.
+
+The project uses `jj` for version control. New application code should live under `crates/audio-toolkit/src/`, with UI, state, and audio logic split into focused modules as the crate grows.
+
+## Build & Run
+
+- `cargo run -p audio-toolkit`: launch the desktop app locally.
+- `cargo check --workspace`: fast type-check for the whole workspace.
+- `cargo build --workspace` and `cargo build --release`: debug or optimized builds.
+- `cargo test --workspace`: run all Rust tests.
+- `cargo test -p audio-toolkit`: run tests only for the app crate.
+- `cargo clippy --workspace --all-targets`: lint for common correctness and style issues.
+- `cargo fmt --all`: format before opening a PR.
+
+The first build can be slow because `gpui` is fetched from the upstream Zed repository.
+
+## Workspace Structure
+
+- `crates/audio-toolkit/` — main binary crate; entry point is `src/main.rs`.
+- `docs/ideas.md` — product direction and mode planning.
+- `docs/reference/` — GPUI research notes; read these before introducing new framework patterns.
+- `design/` — `.pen` design files; edit them with Pencil tools, not normal text readers.
+
+## GPUI Framework Notes
+
+For GPUI work, keep render code declarative and stateful view logic inside entity-backed types. Prefer `Render` for stateful views and `RenderOnce` for stateless reusable pieces. Call `cx.notify()` after state changes that should repaint, and use `cx.listener(...)` when element callbacks need to reach entity methods.
+
+Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rustflags` without a reason.
+
+## Conventions
+
+- Standard Rust style: 4-space indentation, `snake_case` for functions/modules, `CamelCase` for types, and `SCREAMING_SNAKE_CASE` for constants.
+- Unit tests go in `#[cfg(test)]` modules; integration tests go under `crates/audio-toolkit/tests/`.
+- Commit messages should follow Conventional Commits, for example `feat(ui): add measurement workspace` or `fix(audio): clamp invalid channel count`.
+- Every change should pass `cargo check`, `cargo test`, `cargo clippy`, and `cargo fmt --all`.
+
+## Pull Requests
+
+PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. Include screenshots or recordings for UI changes and list the verification commands you ran.
+
+## Planned Architecture
+
+The intended product shape is four modes: Measurement, Process, Simulate, and Live. Keep new audio features compatible with a non-destructive workflow where derived measurements and processing layers do not overwrite original source data.
