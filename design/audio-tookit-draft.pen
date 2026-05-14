@@ -17811,7 +17811,7 @@
                   "content": "Magnitude",
                   "textAlignVertical": "middle",
                   "fontFamily": "Inter",
-                  "fontSize": 8,
+                  "fontSize": 10,
                   "fontWeight": "normal"
                 }
               ]
