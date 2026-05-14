@@ -1,72 +1,49 @@
+mod app;
+mod components;
+mod theme;
+
+use app::AudioToolkitApp;
 use gpui::{prelude::*, *};
 use gpui_platform::application;
 
-actions!(audio_toolkit, [Quit, CloseWindow, Hide, HideOthers, ShowAll]);
-
-struct HelloWorld {
-    focus_handle: FocusHandle,
-    text: SharedString,
-}
-
-impl Render for HelloWorld {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .on_action(|_: &CloseWindow, window, _| {
-                window.remove_window();
-            })
-            .track_focus(&self.focus_handle)
-            .flex()
-            .size_full()
-            .justify_center()
-            .items_center()
-            .bg(rgb(0x1f2937))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .px_6()
-                    .py_5()
-                    .bg(rgb(0x2e7d32))
-                    .rounded_lg()
-                    .shadow_lg()
-                    .text_xl()
-                    .text_color(rgb(0xffffff))
-                    .child(format!("Hello, {}!", &self.text)),
-            )
-    }
-}
+actions!(
+    audio_toolkit,
+    [Quit, CloseWindow, Hide, HideOthers, ShowAll]
+);
 
 fn main() {
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(650.), px(900.)), cx);
+            let bounds = Bounds::centered(
+                None,
+                size(px(theme::WINDOW_WIDTH), px(theme::WINDOW_HEIGHT)),
+                cx,
+            );
 
             cx.open_window(
                 WindowOptions {
+                    titlebar: if cfg!(target_os = "macos") {
+                        Some(TitlebarOptions {
+                            title: None,
+                            appears_transparent: true,
+                            traffic_light_position: Some(point(px(9.0), px(9.0))),
+                        })
+                    } else {
+                        None
+                    },
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                |window, cx| {
-                    cx.new(|entity_cx| {
-                        let focus_handle = entity_cx.focus_handle();
-                        focus_handle.focus(window, entity_cx);
-
-                        HelloWorld {
-                            focus_handle,
-                        text: "World".into(),
-                        }
-                    })
-                },
+                |window, cx| cx.new(|entity_cx| AudioToolkitApp::new(window, entity_cx)),
             )
             .expect("failed to open window");
 
-            init_example(cx, "Audio Toolkit");
+            init_app(cx, "Audio Toolkit");
         });
 }
 
-fn init_example(cx: &mut App, name: impl Into<SharedString>) {
+fn init_app(cx: &mut App, name: impl Into<SharedString>) {
     let name = name.into();
 
     cx.activate(true);
