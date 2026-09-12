@@ -51,3 +51,17 @@ PRs should explain the user-visible change, note tradeoffs, and link the relevan
 ## Planned Architecture
 
 The intended product shape is four modes: Measurement, Process, Simulate, and Live. Keep new audio features compatible with a non-destructive workflow where derived measurements and processing layers do not overwrite original source data.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues for `ForsakenHarmony/audio-toolkit`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the five default label names. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This repo uses a single-context domain-doc layout. See `docs/agents/domain.md`.
