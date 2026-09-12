@@ -31,6 +31,12 @@ For GPUI work, keep render code declarative and stateful view logic inside entit
 
 Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rustflags` without a reason.
 
+## Coding Guidelines
+
+- Write idiomatic Rust code with small, focused files and modules.
+- Put each UI component or element in its own module/file.
+- Do not introduce code duplication; consolidate common logic and repeated UI into reusable abstractions or components.
+
 ## Conventions
 
 - Standard Rust style: 4-space indentation, `snake_case` for functions/modules, `CamelCase` for types, and `SCREAMING_SNAKE_CASE` for constants.
