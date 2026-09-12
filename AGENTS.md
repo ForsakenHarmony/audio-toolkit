@@ -20,10 +20,11 @@ The first build can be slow because `gpui` is fetched from the upstream Zed repo
 
 ## Workspace Structure
 
-- `crates/audio-toolkit/` — main binary crate; entry point is `src/main.rs`.
-- `docs/ideas.md` — product direction and mode planning.
-- `docs/reference/` — GPUI research notes; read these before introducing new framework patterns.
-- `design/` — `.pen` design files; edit them with Pencil tools, not normal text readers.
+- `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
+- `docs/roadmap.md`: internal product roadmap.
+- `docs/ideas.md`: unscheduled idea pool.
+- `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.
+- `design/`: `.pen` design files; edit them with Pencil tools, not normal text readers.
 
 ## GPUI Framework Notes
 
@@ -51,6 +52,8 @@ PRs should explain the user-visible change, note tradeoffs, and link the relevan
 ## Planned Architecture
 
 The intended product shape is four modes: Measurement, Process, Simulate, and Live. Keep new audio features compatible with a non-destructive workflow where derived measurements and processing layers do not overwrite original source data.
+
+For product planning, milestone scoping, or work that changes acquisition and measurement architecture, read `docs/roadmap.md`. Use `docs/ideas.md` only when evaluating unscheduled features.
 
 ## Agent skills
 
