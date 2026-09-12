@@ -14,6 +14,7 @@ Moving an idea into the roadmap requires a user outcome, known prerequisites, an
 
 - STI and STIPA
 - Automatic turntable control
+- Pink-noise stimulus generation with a configurable target crest factor
 
 ## Automation and integration
 
