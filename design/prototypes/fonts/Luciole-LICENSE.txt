@@ -1,0 +1,12 @@
+Luciole © Laurent Bourcellier & Jonathan Perez – 2019
+Typeface design by Laurent Bourcellier
+
+Luciole Regular and Bold, version 1.001, from
+https://luciole-vision.com/fonts/Luciole_webfonts.zip
+
+The Audio Toolkit prototype sets the advance widths of the ten tabular
+lining digits to 661 units in both weights. The original widths were
+660 or 661 units. Glyph outlines are unchanged.
+
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/legalcode
