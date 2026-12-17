@@ -1,716 +1,380 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Monitor 02 · Compare · Audio Toolkit</title>
-<link rel="stylesheet" href="compare.css">
-</head>
-<body>
-<header>
- <svg class="wordmark" viewBox="0 0 70 20" role="img" aria-label="Audio Toolkit">
-  <path fill-rule="evenodd" d="M1 1h68v18H1zm4 7v4h2V8zm4-3v10h2V5zm4-2v14h2V3zm4 4v6h2V7zm5 9h4l.8-2h5.4l.8 2h4L32 4h-5zm6-5 1.5-4 1.5 4zm8-7v3h4.6v9h4V7H49V4zm15 0v12h4v-4.6l5 4.6h5l-6.5-6.2L65 4h-5l-5 4.5V4z"/>
- </svg>
- <button id="projectMenu" class="row" aria-expanded="false" aria-controls="commands" title="Project and workspace commands · Double-click to rename">
-  <span id="projectName">Monitor 02</span>
-  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
- </button>
- <div id="commands" class="popup" hidden></div>
- <i class="sep"></i>
- <nav aria-label="Workspace layouts">
-  <div id="layouts" class="row" role="tablist" aria-label="Layouts"></div>
-  <button id="addLayout" title="Duplicate current layout" aria-label="Duplicate current layout">
-   <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
-  </button>
- </nav>
- <div class="grow"></div>
- <button class="device" aria-haspopup="dialog">Scarlett 4i4 · <span></span> ▾</button>
- <button id="settings" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="preferences">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 2-.7 2.6-2 .9-2.5-1.1-2 3.5 2 1.8v4.6l-2 1.8 2 3.5 2.5-1.1 2 .9L10 22h4l.7-2.6 2-.9 2.5 1.1 2-3.5-2-1.8V9.7l2-1.8-2-3.5-2.5 1.1-2-.9L14 2Z"/><circle cx="12" cy="12" r="3.5"/></svg>
- </button>
- <div id="preferences" class="popup" hidden>
-  <strong>Display</strong>
-  <label><input id="minorGrid" type="checkbox" checked>Minor frequency lines</label>
-  <label><input id="showCoh" type="checkbox">Coherence overlay</label>
-  <label><input id="showHints" type="checkbox" checked>Status bar shortcuts</label>
-  <hr><button id="audioSettings">Audio device…</button>
- </div>
-</header>
-<main id="workspace" role="tabpanel" class="split" style="--first:clamp(224px,18vw,290px)" data-min="196,610">
- <div class="split vertical" style="--first:min(390px,calc(100% - var(--inspector-height)))" data-min="170,135">
-  <div class="slot" data-view="project"></div>
-  <div class="slot" data-view="inspector"></div>
- </div>
- <div class="split" style="--first:calc(100% - clamp(249px,20vw,310px))" data-min="350,204">
-  <div class="split vertical" id="frequencyStack" style="--first:68%" data-min="268,90">
-   <div class="split vertical" style="--first:55%" data-min="140,124">
-    <div class="slot" data-view="magnitude"></div>
-    <div class="slot" data-view="phase"></div>
-   </div>
-   <div class="slot" data-view="history"></div>
-  </div>
-  <div class="split vertical" style="--first:var(--live-height)" data-min="112,332">
-   <div class="slot" data-view="transport"></div>
-   <div class="split vertical" style="--first:var(--transfer-height)" data-min="128,105">
-    <div class="slot" data-view="transfer"></div>
-    <div class="slot" data-view="impulse"></div>
-   </div>
-  </div>
- </div>
-</main>
-<footer>
- <b id="activeName"></b>
- <span><kbd>Drag</kbd> Swap panes</span>
- <span><kbd>Click</kbd> Pin cursor</span>
- <span><kbd>Space</kbd> Pause / resume</span>
- <span><kbd>Esc</kbd> Restore</span>
- <span><kbd>Shift-click</kbd> Set B</span>
- <span class="grow" id="hint" role="status"></span>Simulated audio<i class="sep"></i><span id="state"></span>
-</footer>
-<div id="spare" hidden></div>
-<script src="compare.js"></script>
-<script src="titlebar.js"></script>
-<script>
-const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
-const icons={
- expand:'M2 6V2h4m4 0h4v4M2 10v4h4m4 0h4v-4',restore:'M6 2v4H2m8-4v4h4M6 14v-4H2m8 4v-4h4',
- eye:'M1 8Q8-2 15 8Q8 18 1 8ZM10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
- hidden:'M2 2l12 12M4 5L1 8q5 7 11 3M7 3q4 0 8 5l-1 1'
-};
-const icon=name=>'<svg aria-hidden="true" viewBox="0 0 16 16"><path d="'+icons[name]+'"/></svg>';
-const views={
- project:'Project',inspector:'Inspector',transfer:'Transfer',magnitude:'Magnitude',
- phase:'Phase',impulse:'Impulse',history:'Spectrograph',rta:'RTA',transport:'Live'
-};
-const slots=all('.slot'),panels={},spare=$('#spare');
-const body=id=>panels[id].querySelector('.body');
-const badge=(id,text)=>panels[id].querySelector('.badge').textContent=text;
-const hint=text=>$('#hint').textContent=text;
-function activate(panel){
- for(const el of Object.values(panels))el.classList.toggle('active',el===panel);
- $('#activeName').textContent=views[panel.id];
-}
-function changeView(slot,id){
- const incoming=panels[id],outgoing=slot.firstElementChild;
- if(outgoing===incoming)return;
- const origin=incoming.parentElement;
- if(outgoing)origin.append(outgoing);
- slot.append(incoming);
- activate(incoming);
- hint(origin===spare?'Opened '+views[id]:'Swapped '+views[id]+' and '+views[outgoing.id]);
- updateHeaders();
-}
-function updateHeaders(){
- for(const panel of Object.values(panels)){
-  const select=panel.querySelector('.name select');
-  for(const opt of select.options){
-   if(opt.value==='reset')continue;
-   const swap=opt.value!==panel.id&&panels[opt.value].parentElement!==spare;
-   opt.textContent=views[opt.value]+(swap?'  ↔':'');
-  }
-  select.value=panel.id;
-  const max=panel.parentElement.classList.contains('max'),button=panel.querySelector('.maximize');
-  button.innerHTML=icon(max?'restore':'expand');
-  button.title=max?'Restore pane':'Maximize pane';
-  button.setAttribute('aria-label',button.title);
- }
-}
-for(const [id,title] of Object.entries(views)){
- const panel=panels[id]=document.createElement('section');
- panel.id=id;panel.className='panel';
- panel.innerHTML='<div class="title"><span class="grip" title="Drag to swap panes"></span><label class="name">'+title+
-  '<select aria-label="Change '+title+' view" title="Change view · ↔ swaps with another pane"></select></label><span class="badge" title="Drag to swap panes · Double-click to maximize or restore"></span><button class="maximize"></button></div><div class="body"></div>';
- const select=panel.querySelector('select');
- for(const [key,name] of Object.entries(views))select.add(new Option(name,key));
- const layout=document.createElement('optgroup');layout.label='Workspace';
- layout.append(new Option('Reset layout','reset'));select.append(layout);
- select.onchange=()=>{
-  if(select.value==='reset'){resetLayout();hint('Layout restored');return}
-  changeView(panel.parentElement,select.value);
- };
- panel.onpointerdown=()=>activate(panel);
- panel.querySelector('.badge').ondblclick=panel.querySelector('.maximize').onclick=()=>{panel.parentElement.classList.toggle('max');updateHeaders()};
- spare.append(panel);
-}
-const splits=all('.split');
-for(const group of splits){
- const divider=document.createElement('div'),vertical=group.classList.contains('vertical');
- divider.className='divider';group.firstElementChild.after(divider);
- group.dataset.size=group.style.getPropertyValue('--first');
- divider.title='Drag to resize · Double-click to reset';
- divider.ondblclick=()=>group.style.setProperty('--first',group.dataset.size);
- divider.onpointerdown=e=>{
-  e.preventDefault();divider.setPointerCapture(e.pointerId);divider.classList.add('moving');
-  const [a,b]=group.dataset.min.split(',').map(Number);
-  divider.onpointermove=ev=>{
-   const box=group.getBoundingClientRect(),size=vertical?box.height:box.width;
-   const distance=vertical?ev.clientY-box.top:ev.clientX-box.left;
-   group.style.setProperty('--first','clamp('+a+'px,'+100*distance/size+'%,calc(100% - '+b+'px))');
-  };
-  divider.onlostpointercapture=()=>{divider.onpointermove=null;divider.classList.remove('moving')};
- };
-}
-// Each tab owns the split sizes and pane assignments. Trace and device state stay shared.
-const baseViews=slots.map(slot=>slot.dataset.view);
-const baseSizes=splits.map(group=>group.dataset.size);
-function preset(name,focus,changes={},stackSize){
- const sizes=baseSizes.slice();
- if(stackSize)sizes[splits.indexOf($('#frequencyStack'))]=stackSize;
- const panes=baseViews.map(id=>id in changes?changes[id]:id);
- return {name,initial:{panes,sizes,focus}};
-}
-const layouts=[
- preset('Compare','magnitude'),
- preset('Transfer','magnitude',{project:null,inspector:null,history:null}),
- preset('Impulse','impulse',{magnitude:'impulse',phase:null,history:'magnitude',transport:null,transfer:null,impulse:null},'60%'),
- preset('Spectrum','rta',{project:null,inspector:null,magnitude:'rta',phase:null,impulse:'project'},'47%')
-];
-let current=layouts[0];
-function snapshot(){
- return {
-  panes:slots.map(slot=>slot.firstElementChild?.id),
-  sizes:splits.map(group=>group.style.getPropertyValue('--first')),
-  focus:$('.panel.active').id,
-  folded:$('#frequencyStack').classList.contains('strip')
- };
-}
-function applyLayout({panes,sizes,focus,folded}){
- for(const panel of Object.values(panels))spare.append(panel);
- slots.forEach((slot,i)=>{
-  slot.classList.remove('max');
-  slot.hidden=!panes[i];
-  if(panes[i])slot.append(panels[panes[i]]);
- });
- // Collapse empty branches from the leaves up, keeping the remaining splitters draggable.
- for(let i=splits.length-1;i>=0;i--){
-  const group=splits[i],a=group.firstElementChild,b=group.lastElementChild;
-  group.hidden=a.hidden&&b.hidden;
-  group.classList.toggle('single',a.hidden||b.hidden);
-  group.style.setProperty('--first',sizes[i]);
-  group.dataset.size=current.initial.sizes[i];
- }
- compareUI.foldHistory(folded);
- activate(panels[focus]);updateHeaders();
-}
-function resetLayout(){applyLayout(current.initial)}
-resetLayout();
-for(const grip of all('.grip,.badge')){
- grip.onpointerdown=e=>{
-  const slot=grip.closest('.slot');
-  if(slot.classList.contains('max'))return;
-  grip.setPointerCapture(e.pointerId);let target;
-  grip.onpointermove=ev=>{
-   target?.classList.remove('target');
-   target=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.slot');
-   if(target===slot)target=null;
-   target?.classList.add('target');
-  };
-  grip.onpointerup=()=>{
-   target?.classList.remove('target');
-   if(target)changeView(target,slot.firstElementChild.id);
-  };
-  grip.onlostpointercapture=()=>{target?.classList.remove('target');grip.onpointermove=null};
- };
-}
-const {sin,cos,log,exp,round,PI}=Math;
-const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
-const freq=u=>20*1000**u, position=f=>log(f/20)/log(1000);
-// Inset the 20 Hz and 20 kHz marks by a fraction of the plot width.
-const frequencyInset=0.04;
-const frequencySpan=1/(1-2*frequencyInset);
-const toPlot=u=>frequencyInset+u/frequencySpan;
-const fromPlot=x=>(x-frequencyInset)*frequencySpan;
-// Keep the full axis available to the cursor, even past the simulated recording.
-const nyquistHz=48000/2;
-const dataEnd=Math.min(1,toPlot(position(nyquistHz)));
-const hasData=u=>toPlot(u)<=dataEnd;
-const format=u=>round(freq(u)).toLocaleString('en-US')+' Hz';
-const signed=(v,d=1)=>(v>0?'+':'')+v.toFixed(d).replace('-','−');
-const row=(label,value)=>'<div class="item">'+label+'<span>'+value+'</span></div>';
-const inputs=['Mic 1 · On-axis','Mic 2 · 30°','Mic 3 · Front'];
-const live={name:'Mic 1 · Live',color:'#70d6e5',arrival:2.94,delay:2.9,angle:0,t:0,input:1};
-let selected=live,cursor=position(1600),pinned=false,paused=false,generated=true;
-let counter=0;
-const shown=new Set([live]),files=new Map();
-const tree=document.createElement('div');tree.className='tree';
-body('project').innerHTML='<div class="tree-head row"><span class="grow">Name</span><span class="peak">Peak</span></div>';
-body('project').append(tree);
-function folder(parent,name){
- const branch=document.createElement('details');
- branch.open=true;branch.innerHTML='<summary>'+name+'</summary><div></div>';
- parent.append(branch);return branch.lastChild;
-}
-const root=folder(tree,$('#projectName').textContent),streams=folder(root,'Live inputs');
-const measurements=folder(root,'Measurements'),horizontal=folder(measurements,'Horizontal · 1 m');
-const positions=folder(measurements,'Listening area'),takes=folder(measurements,'Saved traces');
-function syncTree(){
- for(const [m,el] of files){
-  el.classList.toggle('selected',selected===m);
-  el.querySelector('.file span').textContent=m.name;
-  el.querySelector('.peak').textContent=m.arrival.toFixed(2)+' ms';
-  const eye=el.querySelector('.eye'),on=shown.has(m);
-  eye.innerHTML=icon(on?'eye':'hidden');
-  eye.setAttribute('aria-pressed',on);eye.title=(on?'Hide ':'Show ')+m.name;
-  eye.setAttribute('aria-label',eye.title);
- }
- badge('project',shown.size+' shown');
- badge('inspector',selected===live?'Live':selected.source);
- compareUI.syncTraces();
-}
-function addFile(parent,m){
- const el=document.createElement('div');el.className='leaf';el.style.setProperty('--color',m.color);
- el.innerHTML='<button class="file"><span></span><span class="peak"></span></button><button class="eye" aria-label="Toggle trace"></button>';
- el.firstChild.onclick=e=>compareUI.chooseTrace(m,e.shiftKey);
- el.lastChild.onclick=()=>{
-  if(shown.has(m)){
-   if(shown.size===1){hint('Keep one measurement visible');return}
-   shown.delete(m);if(selected===m)selected=shown.values().next().value;
-  }else shown.add(m);
-  syncTree();paint();
- };
- files.set(m,el);parent.append(el);
-}
-addFile(streams,live);
-for(const [i,angle] of [0,15,30,45,60,75,90].entries()){
- const m={...live,name:angle+'° '+(angle?'Off-axis':'On-axis'),angle,color:compareUI.angles[i],arrival:2.94+angle*.002,delay:2.94,source:'C00'+(i+1)};
- addFile(horizontal,m);
- if(angle===30)shown.add(m);
-}
-for(const [i,name] of ['Front row','Center','Rear fill'].entries()){
- addFile(positions,{...live,name,angle:10+i*13,arrival:7+i*4,delay:6.96+i*4,color:compareUI.seats[i],input:3,source:'C0'+String(i+8).padStart(2,'0')});
-}
-body('project').insertAdjacentHTML('beforeend','<div class="tools"><button id="solo">Solo</button><button id="all">Show all</button><i class="grow"></i><button id="onlyLive">Live only</button></div>');
-function showOnly(list){shown.clear();for(const m of list)shown.add(m);syncTree();paint()}
-$('#onlyLive').onclick=()=>{selected=live;showOnly([live])};
-$('#all').onclick=()=>showOnly(files.keys());
-$('#solo').onclick=()=>showOnly([selected]);
-body('transfer').innerHTML=`
- <div class="info">
-  <label class="item">Input<select id="input">${inputs.map(s=>'<option>'+s+'</option>').join('')}</select></label>
-  <div class="pair"><span id="mic">Meas · IN 1</span><b id="micDB"></b></div><div class="meter" id="micMeter"></div>
-  <div class="pair"><span>Ref · IN 4</span><b id="refDB"></b></div><div class="meter" id="refMeter"></div>
- </div>
- <div class="group">Reference delay · ms<span id="delayUnits" title="48 kHz · 343 m/s"></span></div>
- <div class="step"><div class="delay-control"><button id="less" aria-label="Decrease reference delay">−</button><input id="delay" aria-label="Reference delay" type="number" step=".01" min="0" max="25" value="2.90"><button id="more" aria-label="Increase reference delay">+</button></div><button id="align">Find &amp; align</button></div>
- <div class="item">Offset<b id="offset"></b></div>
- <div class="group">Analysis</div>
- <div class="info">
-  <label class="item">Averaging<select id="avg"><option>1</option><option selected>4</option><option>8</option><option>16</option></select></label>
-  <label class="item">Smoothing<select id="smooth"><option value="1.6">Off</option><option value="1">1/24 oct</option><option value=".6" selected>1/12 oct</option><option value=".25">1/3 oct</option></select></label>
- </div>
- <button id="capture" aria-keyshortcuts="C">Capture trace <kbd>C</kbd></button>`;
-$('#capture').onclick=()=>{
- counter++;
- const colors=compareUI.captures;
- const m={...live,source:'C'+String(counter+10).padStart(3,'0'),name:'Mic '+live.input+' · Take '+counter,color:colors[(counter-1)%colors.length]};
- addFile(takes,m);selected=m;shown.add(m);syncTree();paint();
- for(let el=takes;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
- files.get(m).scrollIntoView({block:'nearest'});
- hint('Saved '+m.name+' under Measurements / Saved traces');
-};
-body('transport').innerHTML=`
- <div class="info">
-  <div class="row">All views<i class="grow"></i><button id="pause">Pause</button></div>
-  <div class="row">Pink noise · OUT 1<i class="grow"></i><button id="noise" role="switch" aria-label="Pink noise generator"><span id="switch-state"></span><i></i></button></div>
-  <div class="row"><label for="output">Level</label><input id="output" aria-label="Generator level" min="-48" max="-6" value="-18" type="range"><output id="db" for="output"></output></div>
-  <div class="generator-limits"><span id="rampState"></span><span>Max −6 dBFS</span></div>
- </div>`;
-function setDelay(value,refresh=syncTree){
- live.delay=clamp(round(value*100)/100,0,25);$('#delay').value=live.delay.toFixed(2);
- $('#offset').textContent=signed(live.arrival-live.delay,2)+' ms';refresh();paint();
-}
-$('#align').onclick=()=>{setDelay(live.arrival);hint('Reference aligned at '+live.delay.toFixed(2)+' ms')};
-$('#less').onclick=()=>setDelay(live.delay-.01);
-$('#more').onclick=()=>setDelay(live.delay+.01);
-$('#delay').onchange=e=>setDelay(e.target.valueAsNumber||0);
-$('#input').onchange=e=>{
- const i=e.target.selectedIndex;live.input=i+1;live.name='Mic '+live.input+' · Live';live.arrival=[2.94,3.04,7.65][i];live.angle=[0,30,15][i];
- $('#mic').textContent='Meas · IN '+live.input;
- selected=live;shown.add(live);setDelay(live.delay);
-};
-function transport(){
- $('#pause').textContent=paused?'Resume':'Pause';$('#pause').disabled=!generated;
- compareUI.transport();
- $('#state').textContent=!generated?'○ Hold':paused?'Ⅱ Paused':'● Live';
- badge('transport',!generated?'Hold':paused?'Paused':'Running');
- paint();
-}
-$('#pause').onclick=()=>{paused=!paused;transport()};
-for(const id of ['output','smooth','avg'])$('#'+id).oninput=()=>paint();
-const tools={
- magnitude:'<span class="trace-keys"></span><button id="coh" aria-label="Coherence" aria-pressed="false">Coh<span>erence</span></button><select aria-label="Magnitude scale" id="range"><option value="12">±12 dB</option><option value="18" selected>±18 dB</option><option value="24">±24 dB</option></select>',
- phase:'<span class="trace-keys"></span><select id="wrap" aria-label="Phase wrapping"><option value="180">±180°</option><option value="360">−360 … 0°</option></select>',
- impulse:'<select id="duration" aria-label="Impulse duration"><option>6 ms</option><option selected>12 ms</option><option>24 ms</option></select>',
- history:'<span id="age"></span><span id="sample"></span><i class="extra scale-divider"></i><span class="extra">−85</span><i class="extra" id="ramp" style="width:64px;height:7px"></i><span class="extra">−25 dBFS</span><select id="span" aria-label="History span"><option>5 s</option><option selected>10 s</option><option>20 s</option></select>',
- rta:'<span class="truncate">Input spectrum · dBFS</span><select id="band" aria-label="Banding"><option value="3">1/3 oct</option><option value="6">1/6 oct</option><option value="12" selected>1/12 oct</option></select>'
-};
-const plots=Object.keys(tools);
-for(const id of plots){
- const el=body(id);el.classList.add('plot');
- el.innerHTML='<div class="surface"><canvas aria-label="'+views[id]+'"></canvas></div>';
- panels[id].querySelector('.maximize').insertAdjacentHTML('beforebegin','<div class="tools">'+tools[id]+'</div>');
-}
-body('history').insertAdjacentHTML('beforeend','<div class="tools" id="historybar"><span class="extra">−60 s</span><input id="scrub" aria-label="Scroll back through history" type="range" min="0" max="50" step=".05" value="0"><button id="follow">Live</button></div>');
-// A rolling one-minute buffer. Looking back holds a snapshot until Live is pressed.
-const bins=900,fps=20,rows=60*fps;
-const dataBins=Math.ceil(bins*dataEnd);
-const tape=document.createElement('canvas');tape.width=bins;tape.height=rows;
-const buffer=tape.getContext('2d'),strip=buffer.createImageData(dataBins,1);
-const samples=Array.from({length:rows},()=>new Float32Array(dataBins));
-const stops=['#000000','#10161c','#253846','#316e89','#47b3ac','#c1de76','#ffaf54','#fb5941','#fff1b1'];
-$('#ramp').style.background='linear-gradient(to right,'+stops.join(',')+')';
-const colors=Array.from({length:256},(_,i)=>{
- const t=i/255*(stops.length-1),a=Math.min(stops.length-2,Math.floor(t));
- const rgb=(j,k)=>parseInt(stops[j].slice(k,k+2),16);
- return [1,3,5].map(k=>round(rgb(a,k)*(1-t+a)+rgb(a+1,k)*(t-a)));
-});
-let head=0,tick=rows,back=0,held=false,age=0,span=10;
-const index=ago=>(head+ago)%rows;
-// The history slider sits over a time-ordered view of the same ring buffer.
-function makeOverview(){
- const scrub=$('#scrub'),spanSelect=$('#span');
- scrub.insertAdjacentHTML('beforebegin','<button class="zoom" title="Zoom out">−</button><button class="zoom" title="Zoom in">+</button><div id="overview"><canvas></canvas></div>');
- const overview=$('#overview'),canvas=overview.firstElementChild,ctx=canvas.getContext('2d');
- overview.append(scrub);
- const buttons=all('#historybar .zoom');
- buttons.forEach((button,i)=>button.onclick=()=>{
-  spanSelect.selectedIndex+=i===0?1:-1;
-  spanSelect.dispatchEvent(new Event('change'));
- });
- return ()=>{
-  const w=overview.clientWidth,h=overview.clientHeight;
-  if(!w||!h)return;
-  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-  ctx.setTransform(0,-h/bins,-w/rows,0,w,h);
-  const first=index(0),count=rows-first;
-  ctx.drawImage(tape,0,first,bins,count,0,0,bins,count);
-  if(first)ctx.drawImage(tape,0,0,bins,first,0,count,bins,first);
-  overview.style.setProperty('--right',100*back/60+'%');
-  overview.style.setProperty('--span',100*span/60+'%');
-  buttons[0].disabled=spanSelect.selectedIndex===spanSelect.length-1;
-  buttons[1].disabled=spanSelect.selectedIndex===0;
- };
-}
-const drawOverview=makeOverview();
-function sample(t,row){
- const data=samples[row],beat=t*1.86,kick=exp(-6*(beat%1)),snare=exp(-9*((beat+.95)%2));
- const pitch=110*2**([0,5,7,3,0,-2,-5,7][Math.floor(beat/2)%8]/12);
- let seed=round(t*5000)+7,grain=0;
- const noise=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5;
- for(let i=0;i<dataBins;i++){
-  const u=fromPlot(i/bins),f=freq(u),k=round(f/pitch);
-  const harmonic=k>0&&k<=23?Math.max(0,32-8*log(k))*exp(-(((f-k*pitch)/(3+k*2))**2)):0;
-  grain=.85*grain+noise()*5;
-  const power=-67+5*sin(45*u)+4*cos(16*u)+4*sin(t*3)+grain+noise()*9-23*(2*i/bins-1)**8+
-   23*kick*exp(-(((u-.16)/.07)**2))+7*kick+12*snare+harmonic+7*sin(beat*PI)**6*exp(-(((u-.85)/.1)**2));
-  data[i]=power;
-  const color=colors[clamp(round((power+85)*4.25),0,255)],j=i*4;
-  strip.data[j]=color[0];strip.data[j+1]=color[1];strip.data[j+2]=color[2];strip.data[j+3]=255;
- }
- buffer.putImageData(strip,0,row);
-}
-for(let i=0;i<rows;i++)sample((tick-i)/fps,i);
-function seek(seconds,hold=true){
- held=hold;back=clamp(seconds,0,60-span);
- age=hold?back+span/2:0;
- $('#scrub').value=back;
- $('#follow').classList.toggle('held',hold);
- paint();
-}
-$('#span').onchange=e=>{span=parseInt(e.target.value);$('#scrub').max=60-span;seek(back,held)};
-$('#follow').onclick=()=>seek(0,false);
-$('#scrub').oninput=e=>seek(+e.target.value);
-body('history').querySelector('canvas').addEventListener('wheel',e=>{
- e.preventDefault();
- const delta=Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX;
- const next=back+delta*(e.deltaMode===0?.01:.3);seek(next,next>0);
-},{passive:false});
-let smoothing=.6,averages=4,wrap=180,coh=false;
-function magnitude(u,m){
- const f=freq(u),a=m.angle/30,bell=(p,w)=>exp(-(((u-position(p))/w)**2));
- return -10*Math.log10(1+(49/f)**7)+2.5*bell(69,.035)-4*bell(134,.024)+1.85*bell(235,.034)
- -2.6*bell(524,.019)+2*bell(1100,.04)-3.4*bell(2270,.023)+2.5*bell(4700,.031)-4.5*(f/20000)**3
- -a*(.28+3*bell(3300,.05)+6*(f/16000)**.93)+1.15*sin(52*u+a)+.65*cos(118*u+a)
- +smoothing*(.77*sin(255*u+a)+.51*sin(535*u)+.37*cos(925*u+a))+.48*sin(765*u+m.t*3)/Math.sqrt(averages);
-}
-function phase(u,m){
- const deg=145-590*u-113*Math.atan((u-.35)*15)-.36*freq(u)*(m.arrival-m.delay)+15*sin(51*u)+8*sin(95*u+m.angle/15)+smoothing*6*cos(281*u);
- return deg-360*Math.floor((deg+wrap)/360);
-}
-function quality(u,m=live){
- const variation=sin(229*u)+.72*cos(463*u+m.t)+.56*sin(995*u-m.t*.7);
- // Give the simulated angle measurements distinct low-coherence bands in Q.
- const dip=.683+m.angle*.00045;
- return clamp(.982-.35*exp(-u*16)-.23*u**16-.29*exp(-(((u-dip)/.016)**2))
-  -(.006+.045*(.5+.5*cos(49*u))**2)*variation**2/Math.sqrt(averages),0,1);
-}
-function plotBounds(h,id){
- const top=id==='history'?20:0;
- return {top,height:h-top};
-}
-const plotData=()=>samples[index(clamp(round(age*fps),0,rows-1))];
-const frequencyTicks=[10,100,1000,10000].flatMap(base=>[1,2,3,4,5,6,7,8,9].map(n=>n*base)).filter(f=>f>=20&&f<=20000);
-const majorFrequencies=new Set([20,50,100,200,500,1000,2000,5000,10000,20000]);
-const styles=getComputedStyle(document.documentElement);
-const axes={
- label:'#aaaab0',zero:'#606062',row:'#323235',column:'#242427',cursor:'#e5e5e5aa',
- tag:styles.getPropertyValue('--selected'),text:styles.getPropertyValue('--active')
-};
-const plotFont='10.5px '+styles.getPropertyValue('--ui');
-document.fonts.ready.then(paint);
-function draw(id){
- const canvas=body(id).querySelector('canvas'),w=canvas.clientWidth,h=canvas.clientHeight;
- if(!w||h<35)return;
- const scale=devicePixelRatio||1,c=canvas.getContext('2d');
- if(canvas.width!==round(w*scale)||canvas.height!==round(h*scale)){
-  canvas.width=round(w*scale);canvas.height=round(h*scale);
- }
- c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,w,h);
- c.font=plotFont;c.textBaseline='middle';
- c.fontKerning='none';
- const {top,height}=plotBounds(h,id);
- const X=u=>u*w;
- const ir=id==='impulse',history=id==='history',mag=id==='magnitude',rta=id==='rta';
- const inset=w*toPlot(0);
- const line=(x,y,a,b,color)=>{c.strokeStyle=color;c.lineWidth=1;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()};
- // Ease the grid out underneath the overlaid title and scales.
- function gridLine(x,y,a,b,color){
-  const vertical=x===a;
-  const side=!ir?inset/w:Math.min(.35,56/w);
-  const start=vertical?Math.min(.5,(46-top)/height):side;
-  const end=vertical?Math.min(.4,32/height):side;
-  const gradient=c.createLinearGradient(x,y,a,b);
-  gradient.addColorStop(0,'transparent');
-  if(vertical)gradient.addColorStop(start*.4,'transparent');
-  gradient.addColorStop(start,color);
-  gradient.addColorStop(1-end,color);gradient.addColorStop(1,'transparent');
-  line(x,y,a,b,gradient);
- }
- const labels=[];
- const text=(s,x,y,align='center',color=axes.label)=>labels.push({s,x,y,align,color});
- const max=ir?1:mag?+$('#range').value:rta?-18:360-wrap;
- const min=ir?-1:mag?-max:rta?-90:-wrap;
- const overlap=id==='phase'?clamp((h-40)*.12,0,18):0;
- const high=!history?30+overlap/2:top,low=!history&&!rta?h-10-overlap/2:h;
- const y=v=>low-(v-min)/(max-min)*(low-high);
- const irView=ir?compareUI.impulseView():null;
- const duration=irView?.duration;
- const marker=X(toPlot(cursor));
- if(history){
-  const first=index(round(back*fps)),count=span*fps,n=Math.min(rows-first,count);
-  c.drawImage(tape,0,first,bins,n,0,top,w,height*n/count);
-  if(n<count)c.drawImage(tape,0,0,bins,count-n,0,top+height*n/count,w,height*(count-n)/count);
- }
- const available=h-40;
- let ticks=available<76?2:4;
- if(history)ticks=available<100?2:5;
- if((mag||rta)&&available>160)ticks=6;
- for(let i=0;i<=ticks;i++){
-  const t=i/ticks,v=max-t*(max-min),p=round(high+t*(low-high))+.5;
-  if(i>0&&i<ticks)gridLine(0,p,w,p,history?'#dceaff33':Math.abs(v)<.001?axes.zero:axes.row);
-  const label=history?(back+t*span===0?(held||paused||!generated?'0s':'Now'):'−'+round(back+t*span)+'s'):ir?signed(v,ticks===4?1:0):round(v)+(id==='phase'?'°':'');
-  const labelY=clamp(p,30,h-10);
-  text(label,8,labelY,'left');
-  if(mag&&coh&&w>=340&&i%(ticks===6?2:1)===0)text(round(100-100*t)+'%',w-8,labelY,'right','#eabb68');
- }
- const cursorLabel=format(cursor),half=c.measureText(cursorLabel).width/2+4;
- const cx=clamp(marker,half+1,w-half-1);
- const endLabelWidth=!ir?c.measureText('20k').width/2:0;
- let last=-100;
- const axisTicks=!ir?frequencyTicks:irView.relative?[0,2,4,6]:[0,.25,.5,.75,1].map(f=>f*duration);
- for(const f of axisTicks){
-  const x=round(X(ir?(f-irView.start)/duration:toPlot(position(f))))+.5;
-  const major=!ir&&majorFrequencies.has(f);
-  if(x>1&&x<w&&(ir||major||minorGrid.checked))gridLine(x,top,x,h,history?'#bec9ff21':major?'#303033':axes.column);
-  if(!ir&&!major)continue;
-  if(irView?.relative&&f===0){
-   text('Ref',x,h-9,'center','#f4ce81');last=x+9;continue;
-  }
-  const name=ir?f+(f===axisTicks.at(-1)?' ms':''):f>=1000?f/1000+'k':String(f);
-  const a=c.measureText(name).width/2;
-  const tx=Math.min(x,w-a-8);
-  if(ir&&tx-a<39)continue;
-  if(!ir&&f<20000&&tx+a+10>w-inset-endLabelWidth)continue;
-  if(tx-a<last+(ir?7:10)||(!ir&&Math.abs(cx-tx)<half+a+4))continue;
-  text(name,tx,h-9);last=tx+a;
- }
- c.save();c.beginPath();c.rect(0,top,w,height);c.clip();
- const markers=[];
- function curve(fn,color,weight=1.3,trace=null){
-  const path=new Path2D(),period=low-high;
-  const dash=2,gap=2;
-  c.lineWidth=weight;c.strokeStyle=color;
-  let previous;
-  const steps=w*2*(ir?1:dataEnd);
-  for(let i=0;i<=steps;i++){
-   const x=i/2,t=i/(2*w),u=ir?t:fromPlot(t),Y=fn(u);
-   // Anchor gaps to plot x so a changing slope never shifts the dash pattern.
-   const skip=trace&&u>=0&&u<=1&&(x-.5)%(dash+gap)>=dash&&compareUI.lowCoherence(u,trace);
-   if(!i||skip)path.moveTo(x,Y);
-   else if(overlap&&Math.abs(Y-previous)>period/2){
-    // Continue both ends across the wrap without connecting them vertically.
-    const shift=Math.sign(Y-previous)*period;
-    path.lineTo(x,Y-shift);
-    path.moveTo(x-.5,previous+shift);
-    path.lineTo(x,Y);
-   }else if(id==='phase'&&Math.abs(Y-previous)>height*.6)path.moveTo(x,Y);
-   else path.lineTo(x,Y);
-   previous=Y;
-  }
-  if(overlap){
-   const wrapped=new Path2D(path);
-   for(const shift of [-period,period])wrapped.addPath(path,new DOMMatrix().translate(0,shift));
-   c.stroke(wrapped);
-  }else c.stroke(path);
-  if(!ir&&hasData(cursor))markers.push([fn(cursor),color]);
- }
- if(history){
-  if(held){const sy=top+(age-back)/span*height;line(0,sy,w,sy,'#ffe9cc')}
- }else if(ir){
-  compareUI.drawWindow(c,w,h,irView);
-  const pulse=t=>cos(t*20)*exp(t<0?27*t:-2*t)+(t>0?.16*sin(47*t)*exp(-t*.54):0);
-  for(const trace of irView.traces){
-   const t0=irView.peak(trace);
-   const angle=trace.angle/90;
-   curve(u=>{
-    const t=u*duration-t0;
-    const reflections=.24*pulse(t-2.7-angle)-.14*pulse(t-5.3+angle);
-    return y((1-.22*angle)*(.95*pulse(t)+reflections+.01*sin(t*181)));
-   },trace.color,trace===selected?1.3:1.1);
-  }
- }else if(rta){
-  const n=round(+$('#band').value*10*frequencySpan);
-  for(let i=0;i<n*dataEnd;i++){
-   let sum=0;
-   const start=Math.floor(i*bins/n),end=Math.min(dataBins,Math.floor((i+1)*bins/n));
-   for(let j=start;j<end;j++)sum+=plotData()[j];
-   const p=y(sum/(end-start));
-   c.fillStyle='#60cfdf';c.fillRect(X(i/n),p,Math.max(1,w/n-1),h-p);
-  }
- }else{
-  if(mag&&coh)curve(u=>low-(low-high)*quality(u,selected),'#eabb68',1.1);
-  const value=mag?magnitude:phase;
-  for(const m of [...shown].sort((a,b)=>(a===selected)-(b===selected))){
-   curve(u=>y(value(u,m)),m.color,m===selected?1.8:1.35,m);
-  }
- }
- const drawCursor=()=>{c.setLineDash([3,3]);line(marker,top,marker,h,axes.cursor)};
- if(ir){
-  const peak=X(irView.peak(selected)/duration);
-  if(peak<=w)line(peak,top,peak,h,'#dadff090');
- }
- // Fade the grid, traces and guides. Phase wraps inside the canvas.
- const start=overlap?high-overlap:top,end=overlap?low+overlap:h;
- const fade=(gradient,length,inset,reach,rightInset=inset)=>{
-  const full=Math.min(.24,reach/length);
-  for(const at of [0,1]){
-   const edge=Math.min(.08,(at?rightInset:inset)/length);
-   const direction=at===0?1:-1;
-   gradient.addColorStop(at+direction*edge,'transparent');
-   gradient.addColorStop(at+direction*(edge+.3*(full-edge)),'#0002');
-   gradient.addColorStop(at+direction*full,'#000');
-  }
-  c.fillStyle=gradient;c.fillRect(0,0,w,h);
- };
- c.globalCompositeOperation='destination-in';
- const sideInset=!ir?1:6;
- const blankRight=!ir?w*(1-dataEnd):0;
- fade(c.createLinearGradient(0,0,w,0),w,sideInset,!ir?inset:42,Math.max(sideInset,blankRight));
- if(!ir){
-  // Keep the cursor visible through the horizontal fade.
-  c.globalCompositeOperation='source-over';
-  drawCursor();
-  c.globalCompositeOperation='destination-in';
- }
- if(end>start)fade(c.createLinearGradient(0,start,0,end),end-start,overlap||history?1:7,overlap?overlap+4:history?14:28);
- c.globalCompositeOperation='source-over';
- for(const [py,color] of markers){
-  c.fillStyle=color;c.beginPath();c.arc(marker,py,3.2,0,PI*2);c.fill();
- }
- c.restore();
- c.lineWidth=3;c.lineJoin='round';c.strokeStyle='#171718eb';
- for(const {s,x,y,align,color} of labels){
-  if(!ir&&y>h-21&&align!=='center'){
-   const size=c.measureText(s).width;
-   if(Math.abs(cx-x)<half+size)continue;
-   if(8+size+4+(align==='left'?c.measureText('20').width/2:endLabelWidth)>inset)continue;
-  }
-  c.textAlign=align;c.fillStyle=color;
-  c.strokeText(s,x,y);
-  c.fillText(s,x,y);
- }
- if(!ir){
-  c.fillStyle=axes.tag;c.beginPath();c.roundRect(cx-half,h-19,half*2,18,3);c.fill();
-  c.textAlign='center';c.fillStyle=axes.text;c.fillText(cursorLabel,cx,h-9);
- }
-}
-function paint(){
- smoothing=+$('#smooth').value;averages=+$('#avg').value;wrap=+$('#wrap').value;
- compareUI.readouts();
- badge('impulse',selected.arrival.toFixed(2)+' ms');
- const stopped=paused||!generated;
- $('#age').textContent=held?'−'+age.toFixed(1)+' s':stopped?'Held':'Now';
- $('#follow').textContent=stopped?'Latest':held?'Go live':'Live';
- $('#sample').textContent=hasData(cursor)?plotData()[Math.min(dataBins-1,Math.floor(toPlot(cursor)*bins))].toFixed(1)+' dBFS':'No data';
- badge('rta',held?'−'+age.toFixed(1)+' s':stopped?'Held':'Live');
- const level=+$('#output').value;$('#db').textContent=level+' dBFS';
- compareUI.meters(level);
- for(const id of plots)if(panels[id].parentNode!==spare)draw(id);
- drawOverview();
-}
-for(const id of plots){
- const canvas=body(id).querySelector('canvas');
- function locate(e){
-  const {top,height}=plotBounds(canvas.clientHeight,id);
-  cursor=fromPlot(clamp(e.offsetX/canvas.clientWidth,0,1));
-  if(id==='history'&&held)age=back+span*clamp((e.offsetY-top)/height,0,1);
- }
- if(id==='impulse'){
-  canvas.onclick=()=>{hint('Peak arrival · '+selected.arrival.toFixed(2)+' ms')};continue;
- }
- canvas.onpointermove=e=>{if(!pinned){locate(e);paint()}};
- canvas.onclick=e=>{
-  if(id==='history'&&!held){seek(0);pinned=false}
-  locate(e);pinned=!pinned;
-  hint(pinned?'Cursor pinned · Click a plot to release':'Move across plots to inspect');
-  paint();
- };
-}
-$('#history canvas').title='Scroll through the last 60 seconds · Click to pin a slice';
-const minorGrid=$('#minorGrid');
-minorGrid.onchange=paint;
-$('#coh').onclick=()=>{coh=!coh;$('#showCoh').checked=coh;$('#coh').setAttribute('aria-pressed',coh);paint()};
-for(const id of ['range','wrap','band'])$('#'+id).onchange=paint;
-const resize=new ResizeObserver(entries=>{
- for(const {target,contentRect} of entries){
-  target.classList.toggle('narrow',contentRect.width<350);target.classList.toggle('low',contentRect.height<115);
- }
- paint();
-});
-for(const p of Object.values(panels))resize.observe(p);
-document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.target.closest('dialog'))return;
- if(e.key==='Escape'){
-  $('.slot.max')?.classList.remove('max');updateHeaders();pinned=false;paint();
- }
- if(e.repeat||e.target.closest('input,select')||e.ctrlKey||e.altKey||e.metaKey)return;
- if(e.code==='KeyC'&&!e.shiftKey){e.preventDefault();$('#capture').click()}
- if(e.target.closest('button,summary'))return;
- if(e.code==='Space'){e.preventDefault();$('#pause').click()}
-});
-setupTitleBar();
-compareUI.setup();
-setDelay(live.delay);transport();
-setInterval(()=>{
- if(document.hidden||!generated)return;
- if(paused){
-  if(compareUI.ramping)compareUI.meters(+$('#output').value);
-  return;
- }
- live.t+=.1;
- if(!held)for(let i=0;i<2;i++){head=(head+rows-1)%rows;sample(++tick/fps,head)}
- paint();
-},100);
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Monitor 02 · Compare · Audio Toolkit</title>
+    <link rel="stylesheet" href="compare.css" />
+  </head>
+  <body>
+    <header>
+      <svg class="wordmark" viewBox="0 0 70 20" role="img" aria-label="Audio Toolkit">
+        <path
+          fill-rule="evenodd"
+          d="M1 1h68v18H1zm4 7v4h2V8zm4-3v10h2V5zm4-2v14h2V3zm4 4v6h2V7zm5 9h4l.8-2h5.4l.8 2h4L32 4h-5zm6-5 1.5-4 1.5 4zm8-7v3h4.6v9h4V7H49V4zm15 0v12h4v-4.6l5 4.6h5l-6.5-6.2L65 4h-5l-5 4.5V4z"
+        />
+      </svg>
+      <button
+        id="projectMenu"
+        class="row"
+        aria-expanded="false"
+        aria-controls="commands"
+        title="Project and workspace commands · Double-click to rename"
+      >
+        <span id="projectName">Monitor 02</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+      </button>
+      <div id="commands" class="popup" hidden></div>
+      <i class="sep"></i>
+      <nav aria-label="Workspace layouts">
+        <div id="layouts" class="row" role="tablist" aria-label="Layouts"></div>
+        <button id="addLayout" title="Duplicate current layout" aria-label="Duplicate current layout">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+        </button>
+      </nav>
+      <div class="grow"></div>
+      <button class="device" aria-haspopup="dialog">
+        Scarlett 4i4 ·
+        <span></span>
+        ▾
+      </button>
+      <button
+        id="settings"
+        title="Settings"
+        aria-label="Settings"
+        aria-expanded="false"
+        aria-controls="preferences"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="m10 2-.7 2.6-2 .9-2.5-1.1-2 3.5 2 1.8v4.6l-2 1.8 2 3.5 2.5-1.1 2 .9L10 22h4l.7-2.6 2-.9 2.5 1.1 2-3.5-2-1.8V9.7l2-1.8-2-3.5-2.5 1.1-2-.9L14 2Z"
+          />
+          <circle cx="12" cy="12" r="3.5" />
+        </svg>
+      </button>
+      <div id="preferences" class="popup" hidden>
+        <strong>Display</strong>
+        <label>
+          <input id="minorGrid" type="checkbox" checked />
+          Minor frequency lines
+        </label>
+        <label>
+          <input id="showCoh" type="checkbox" />
+          Coherence overlay
+        </label>
+        <label>
+          <input id="showHints" type="checkbox" checked />
+          Status bar shortcuts
+        </label>
+        <hr />
+        <button id="audioSettings">Audio device…</button>
+      </div>
+    </header>
+    <main
+      id="workspace"
+      role="tabpanel"
+      class="split"
+      style="--first: clamp(224px, 18vw, 290px)"
+      data-min="196,610"
+    >
+      <div
+        class="split vertical"
+        style="--first: min(390px, calc(100% - var(--inspector-height)))"
+        data-min="170,135"
+      >
+        <div class="slot" data-view="project"></div>
+        <div class="slot" data-view="inspector"></div>
+      </div>
+      <div class="split" style="--first: calc(100% - clamp(249px, 20vw, 310px))" data-min="350,204">
+        <div class="split vertical" id="frequencyStack" style="--first: 68%" data-min="268,90">
+          <div class="split vertical" style="--first: 55%" data-min="140,124">
+            <div class="slot" data-view="magnitude"></div>
+            <div class="slot" data-view="phase"></div>
+          </div>
+          <div class="slot" data-view="history"></div>
+        </div>
+        <div class="split vertical" style="--first: var(--live-height)" data-min="112,332">
+          <div class="slot" data-view="transport"></div>
+          <div class="split vertical" style="--first: var(--transfer-height)" data-min="128,105">
+            <div class="slot" data-view="transfer"></div>
+            <div class="slot" data-view="impulse"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer>
+      <b id="activeName"></b>
+      <span>
+        <kbd>Drag</kbd>
+        Swap panes
+      </span>
+      <span>
+        <kbd>Click</kbd>
+        Pin cursor
+      </span>
+      <span>
+        <kbd>Space</kbd>
+        Pause / resume
+      </span>
+      <span>
+        <kbd>Esc</kbd>
+        Restore
+      </span>
+      <span>
+        <kbd>Shift-click</kbd>
+        Set B
+      </span>
+      <span class="grow" id="hint" role="status"></span>
+      Simulated audio
+      <i class="sep"></i>
+      <span id="state"></span>
+    </footer>
+    <div id="spare" hidden></div>
+
+    <!-- Panes are created once and moved between slots when the layout changes. -->
+    <template id="pane">
+      <section class="panel">
+        <div class="title">
+          <span class="grip" title="Drag to swap panes"></span>
+          <label class="name">
+            <span></span>
+            <select title="Change view · ↔ swaps with another pane"></select>
+          </label>
+          <span class="badge" title="Drag to swap panes · Double-click to maximize or restore"></span>
+          <button class="maximize"></button>
+        </div>
+        <div class="body"></div>
+      </section>
+    </template>
+    <template data-body="project">
+      <div class="tree-head row">
+        <span class="grow">Name</span>
+        <span class="peak">Peak</span>
+      </div>
+      <div class="tree"></div>
+      <div class="tools">
+        <button id="solo">Solo</button>
+        <button id="all">Show all</button>
+        <i class="grow"></i>
+        <button id="onlyLive">Live only</button>
+      </div>
+    </template>
+    <template data-body="transfer">
+      <div class="info">
+        <label class="item">
+          Input
+          <select id="input">
+            <option>Mic 1 · On-axis</option>
+            <option>Mic 2 · 30°</option>
+            <option>Mic 3 · Front</option>
+          </select>
+        </label>
+        <div class="pair">
+          <span id="mic">Meas · IN 1</span>
+          <b id="micDB"></b>
+        </div>
+        <div class="meter" id="micMeter"></div>
+        <div class="pair">
+          <span>Ref · IN 4</span>
+          <b id="refDB"></b>
+        </div>
+        <div class="meter" id="refMeter"></div>
+      </div>
+      <div class="group">
+        Reference delay · ms
+        <span id="delayUnits" title="48 kHz · 343 m/s"></span>
+      </div>
+      <div class="step">
+        <div class="delay-control">
+          <button id="less" aria-label="Decrease reference delay">−</button>
+          <input
+            id="delay"
+            aria-label="Reference delay"
+            type="number"
+            step=".01"
+            min="0"
+            max="25"
+            value="2.90"
+          />
+          <button id="more" aria-label="Increase reference delay">+</button>
+        </div>
+        <button id="align">Find &amp; align</button>
+      </div>
+      <div class="item">
+        Offset
+        <b id="offset"></b>
+      </div>
+      <div class="group">Analysis</div>
+      <div class="info">
+        <label class="item">
+          Averaging
+          <select id="avg">
+            <option>1</option>
+            <option selected>4</option>
+            <option>8</option>
+            <option>16</option>
+          </select>
+        </label>
+        <label class="item">
+          Smoothing
+          <select id="smooth">
+            <option value="1.6">Off</option>
+            <option value="1">1/24 oct</option>
+            <option value=".6" selected>1/12 oct</option>
+            <option value=".25">1/3 oct</option>
+          </select>
+        </label>
+      </div>
+      <button id="capture" aria-keyshortcuts="C">
+        Capture trace
+        <kbd>C</kbd>
+      </button>
+    </template>
+    <template data-body="transport">
+      <div class="info">
+        <div class="row">
+          All views
+          <i class="grow"></i>
+          <button id="pause">Pause</button>
+        </div>
+        <div class="row">
+          Pink noise · OUT 1
+          <i class="grow"></i>
+          <button id="noise" role="switch" aria-label="Pink noise generator">
+            <span id="switch-state"></span>
+            <i></i>
+          </button>
+        </div>
+        <div class="row">
+          <label for="output">Level</label>
+          <input id="output" aria-label="Generator level" min="-48" max="-6" value="-18" type="range" />
+          <output id="db" for="output"></output>
+        </div>
+        <div class="generator-limits">
+          <span id="rampState"></span>
+          <span>Max −6 dBFS</span>
+        </div>
+      </div>
+    </template>
+    <template data-body="history">
+      <div class="tools" id="historybar">
+        <span class="extra">−60 s</span>
+        <input
+          id="scrub"
+          aria-label="Scroll back through history"
+          type="range"
+          min="0"
+          max="50"
+          step=".05"
+          value="0"
+        />
+        <button id="follow">Live</button>
+      </div>
+    </template>
+
+    <!-- Plot tools share their pane's title row. -->
+    <template data-plot="magnitude">
+      <div class="tools">
+        <span class="trace-keys"></span>
+        <button id="coh" aria-label="Coherence" aria-pressed="false">Coh<span>erence</span></button>
+        <select aria-label="Magnitude scale" id="range">
+          <option value="12">±12 dB</option>
+          <option value="18" selected>±18 dB</option>
+          <option value="24">±24 dB</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="phase">
+      <div class="tools">
+        <span class="trace-keys"></span>
+        <select id="wrap" aria-label="Phase wrapping">
+          <option value="180">±180°</option>
+          <option value="360">−360 … 0°</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="impulse">
+      <div class="tools">
+        <select id="duration" aria-label="Impulse duration">
+          <option value="ref" selected>Ref zoom</option>
+          <option>6 ms</option>
+          <option>12 ms</option>
+          <option>24 ms</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="history">
+      <div class="tools">
+        <span id="age"></span>
+        <span id="sample"></span>
+        <i class="extra scale-divider"></i>
+        <span class="extra">−85</span>
+        <i class="extra" id="ramp" style="width: 64px; height: 7px"></i>
+        <span class="extra">−25 dBFS</span>
+        <select id="span" aria-label="History span">
+          <option>5 s</option>
+          <option selected>10 s</option>
+          <option>20 s</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="rta">
+      <div class="tools">
+        <span class="truncate">Input spectrum · dBFS</span>
+        <select id="band" aria-label="Banding">
+          <option value="3">1/3 oct</option>
+          <option value="6">1/6 oct</option>
+          <option value="12" selected>1/12 oct</option>
+        </select>
+      </div>
+    </template>
+    <dialog id="deviceStatus" aria-labelledby="deviceTitle">
+      <form method="dialog">
+        <strong id="deviceTitle">Scarlett 4i4</strong>
+        <button aria-label="Close">×</button>
+      </form>
+      <div class="info">
+        <div class="item">
+          Project rate
+          <span>48 kHz</span>
+        </div>
+        <div class="item">
+          Device rate
+          <span><b id="deviceRate"></b></span>
+        </div>
+        <div class="item">
+          Buffer
+          <span>128 samples</span>
+        </div>
+        <div class="item">
+          Round trip
+          <span><b id="latency"></b></span>
+        </div>
+        <div class="item">
+          Dropouts
+          <span><b id="dropouts"></b></span>
+        </div>
+      </div>
+      <p role="status"></p>
+      <label>
+        Simulated status
+        <select>
+          <option>Connected</option>
+          <option>Rate mismatch</option>
+          <option>Dropouts</option>
+        </select>
+      </label>
+    </dialog>
+
+    <!-- Classic scripts allow opening this file directly without a server. -->
+    <script src="demo.js"></script>
+    <script src="layout.js"></script>
+    <script src="titlebar.js"></script>
+    <script src="compare.js"></script>
+    <script src="controls.js"></script>
+    <script src="impulse.js"></script>
+    <script src="history.js"></script>
+    <script src="plots.js"></script>
+    <script src="workspace.js"></script>
+  </body>
 </html>
