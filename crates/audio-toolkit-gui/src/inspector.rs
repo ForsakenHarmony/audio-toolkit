@@ -49,7 +49,7 @@ impl AudioToolkitApp {
         let head = row(if height < 300. { 20. } else { 22. })
             .justify_between()
             .px(px(1.))
-            .child(div().font_weight(THEME.font.bold()).child("Cursor"))
+            .child(div().font_weight(THEME.font.bold).child("Cursor"))
             .child(format_hz(c.cursor_hz));
         let labels = row(19.)
             .px(px(6.))
@@ -147,7 +147,7 @@ fn details(c: &Comparison, width: f32) -> Div {
             .child(text)
     };
     let header = row(21.)
-        .font_weight(THEME.font.bold())
+        .font_weight(THEME.font.bold)
         .border_b_1()
         .border_color(rgb(THEME.table.separator))
         .child(label("Details"))

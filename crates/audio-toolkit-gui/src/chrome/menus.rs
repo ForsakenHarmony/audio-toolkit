@@ -257,7 +257,7 @@ fn settings(
     div()
         .flex()
         .flex_col()
-        .child(entry("Display").font_weight(THEME.font.bold()))
+        .child(entry("Display").font_weight(THEME.font.bold))
         .child(toggle(
             "Minor frequency lines",
             data.display.minor_grid,
@@ -290,7 +290,7 @@ fn device() -> impl IntoElement {
     div()
         .flex()
         .flex_col()
-        .child(entry("Scarlett 4i4").font_weight(THEME.font.bold()))
+        .child(entry("Scarlett 4i4").font_weight(THEME.font.bold))
         .children(
             [
                 ("Project rate", "48 kHz"),

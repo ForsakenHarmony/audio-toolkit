@@ -10,20 +10,7 @@ Click a project row to select A and Shift-click another to select B. Drag the pa
 
 ## Desktop theme
 
-[theme.toml](crates/audio-toolkit-ui/theme.toml) defines the built-in colors, typography, corner radii and opacity for controls, panes and plots. To try changes without rebuilding, save just the settings you want to override in a separate file such as `my-theme.toml`.
-
-```toml
-[colors]
-accent = 0x66e0ad
-
-[font]
-body = 12.0
-plot = 11.0
-```
-
-Run `AUDIO_TOOLKIT_THEME=./my-theme.toml cargo run -p audio-toolkit`. Restart the app to pick up edits. Unspecified settings keep their defaults. If the file is unreadable or invalid, the app logs the error and uses the entire built-in theme.
-
-Font sizes and line heights use logical pixels. The desktop layout has fixed row heights, so very large type may clip.
+[The shared Rust theme](crates/audio-toolkit-ui/src/theme.rs) defines colors, typography, corner radii and opacity for controls, panes and plots. Edit `THEME` and rebuild to change the appearance. Sizes use logical pixels.
 
 ## Workspace
 

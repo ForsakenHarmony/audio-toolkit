@@ -16,7 +16,7 @@ impl AudioToolkitApp {
                 .h(px(spacing.heading))
                 .px(px(1.))
                 .justify_between()
-                .font_weight(THEME.font.bold())
+                .font_weight(THEME.font.bold)
                 .child(label)
         };
         let c = &self.comparison;
@@ -54,7 +54,7 @@ impl AudioToolkitApp {
                     div()
                         .text_size(px(THEME.font.caption))
                         .text_color(rgb(THEME.colors.value))
-                        .font_weight(THEME.font.regular())
+                        .font_weight(THEME.font.regular)
                         .child(format!(
                             "{:.0} smp · {:.2} m",
                             (delay * 48.).round(),

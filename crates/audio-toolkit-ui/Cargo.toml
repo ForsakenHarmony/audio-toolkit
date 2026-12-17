@@ -9,5 +9,3 @@ publish.workspace = true
 gpui.workspace = true
 unicode-segmentation = "1"
 gpui-base = { version = "1", default-features = false, features = ["gpui-fast"] }
-serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
