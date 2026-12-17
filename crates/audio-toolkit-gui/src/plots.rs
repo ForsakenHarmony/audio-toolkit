@@ -2,11 +2,24 @@
 mod rta;
 
 use crate::comparison::{Comparison, NYQUIST_HZ};
+use crate::demo::{ANGLES, LISTENING, TRACES};
 use audio_toolkit_plots::{FrequencyPlot, ImpulsePlot, ImpulseTrace, ResponseAxis, Sample, Trace};
+use audio_toolkit_ui::theme::THEME;
 use gpui::IntoElement;
 use std::rc::Rc;
 
 pub(crate) use rta::rta_plot;
+
+/// Keep the same trace color in the project tree, inspector, legend and plots.
+pub(crate) fn trace_color(id: usize) -> u32 {
+    let palette = &THEME.traces;
+    match id {
+        0 => palette.live,
+        id if ANGLES.contains(&id) => palette.angles[id - ANGLES.start],
+        id if LISTENING.contains(&id) => palette.listening[id - LISTENING.start],
+        _ => palette.takes[(id - TRACES.len()) % palette.takes.len()],
+    }
+}
 
 fn frequency_plot(data: &Comparison) -> FrequencyPlot {
     FrequencyPlot {
@@ -23,7 +36,7 @@ fn response(data: &Rc<Comparison>, axis: ResponseAxis) -> impl IntoElement {
         .map(|id| {
             let data = Rc::clone(data);
             Trace {
-                color: data.trace(id).color,
+                color: trace_color(id),
                 sample: Box::new(move |hz| {
                     let reading = data.reading(id, hz)?;
                     Some(Sample {
@@ -74,7 +87,7 @@ pub(crate) fn impulse_plot(data: &Comparison, width: f32) -> ImpulsePlot {
         let source = data.trace(id);
         let angle = source.angle;
         ImpulseTrace {
-            color: source.color,
+            color: trace_color(id),
             arrival_ms: source.arrival,
             delay_ms: source.delay,
             sample: Box::new(move |t| crate::demo::impulse(angle, t)),

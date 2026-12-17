@@ -1,9 +1,10 @@
+use crate::plots::trace_color;
 use crate::{
     comparison::{format_hz, signed, Comparison, Reading, COHERENCE_LIMIT},
-    theme::*,
     AudioToolkitApp,
 };
-use gpui::{div, prelude::*, px, rgb, Context, Div, FontWeight, IntoElement};
+use audio_toolkit_ui::theme::THEME;
+use gpui::{div, prelude::*, px, rgb, Context, Div, IntoElement};
 
 fn row(h: f32) -> Div {
     div()
@@ -32,7 +33,7 @@ fn table_row(name: Div, reading: Option<Reading>) -> Div {
     row(21.)
         .px(px(6.))
         .child(name.flex_1().min_w_0().truncate())
-        .when(low, |s| s.text_color(rgb(DIM)))
+        .when(low, |s| s.text_color(rgb(THEME.colors.muted)))
         .child(div().w(px(46.)).text_right().child(gain))
         .child(div().w(px(52.)).text_right().child(phase))
 }
@@ -48,13 +49,13 @@ impl AudioToolkitApp {
         let head = row(if height < 300. { 20. } else { 22. })
             .justify_between()
             .px(px(1.))
-            .child(div().font_weight(FontWeight::BOLD).child("Cursor"))
+            .child(div().font_weight(THEME.font.bold()).child("Cursor"))
             .child(format_hz(c.cursor_hz));
         let labels = row(19.)
             .px(px(6.))
-            .text_color(rgb(0xaaaaaa))
+            .text_color(rgb(THEME.colors.caption))
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(rgb(THEME.colors.border))
             .child(div().flex_1().child("Trace"))
             .child(div().w(px(46.)).text_right().child("dB"))
             .child(div().w(px(52.)).text_right().child("Phase °"));
@@ -62,8 +63,8 @@ impl AudioToolkitApp {
             .flex()
             .flex_col()
             .flex_none()
-            .rounded(px(4.))
-            .bg(rgb(BAR))
+            .rounded(px(THEME.radius.table))
+            .bg(rgb(THEME.colors.surface))
             .overflow_hidden()
             .child(labels)
             .child(
@@ -75,18 +76,20 @@ impl AudioToolkitApp {
                         let trace = c.trace(id);
                         let name = row(21.)
                             .gap(px(5.))
-                            .child(div().w(px(8.)).text_color(rgb(DIM)).child(match i {
-                                0 => "A",
-                                1 => "B",
-                                _ => "",
-                            }))
-                            .child(swatch(trace.color, false))
+                            .child(div().w(px(8.)).text_color(rgb(THEME.colors.muted)).child(
+                                match i {
+                                    0 => "A",
+                                    1 => "B",
+                                    _ => "",
+                                },
+                            ))
+                            .child(swatch(trace_color(id), false))
                             .child(div().truncate().child(trace.name.to_string()));
                         table_row(name, c.current(id))
                             .id(("reading", id))
                             .cursor_pointer()
-                            .when(i % 2 == 0, |s| s.bg(rgb(0x262628)))
-                            .hover(|s| s.bg(rgb(HOVER)))
+                            .when(i % 2 == 0, |s| s.bg(rgb(THEME.table.alternate)))
+                            .hover(|s| s.bg(rgb(THEME.colors.hover)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.edit(cx, |c| c.choose(id, i > 1))
                             }))
@@ -101,17 +104,17 @@ impl AudioToolkitApp {
                 table_row(div().child("Δ B − A"), diff)
                     .h(px(23.))
                     .border_t_1()
-                    .border_color(rgb(0x424245))
-                    .bg(rgb(0x2c2c2e)),
+                    .border_color(rgb(THEME.table.difference_border))
+                    .bg(rgb(THEME.table.difference)),
             );
         }
         let key = row(19.)
             .px(px(6.))
             .gap(px(6.))
-            .text_size(px(10.5))
-            .text_color(rgb(0xababaf));
+            .text_size(px(THEME.font.caption))
+            .text_color(rgb(THEME.table.key));
         let key = if c.current(c.a()).is_some() {
-            key.child(swatch(0xababaf, true))
+            key.child(swatch(THEME.table.key, true))
                 .child(format!("Low coherence < {:.0}%", 100. * COHERENCE_LIMIT))
         } else {
             key.child("No data above 24 kHz")
@@ -125,7 +128,7 @@ impl AudioToolkitApp {
             .child(head)
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(THEME.font.compact))
                     .child(table)
                     .child(key)
                     .child(details(c, width)),
@@ -140,16 +143,16 @@ fn details(c: &Comparison, width: f32) -> Div {
         div()
             .w(gpui::relative(0.37))
             .px(px(pad))
-            .text_color(rgb(0xc5c5c8))
+            .text_color(rgb(THEME.table.label))
             .child(text)
     };
     let header = row(21.)
-        .font_weight(FontWeight::BOLD)
+        .font_weight(THEME.font.bold())
         .border_b_1()
-        .border_color(rgb(0x39393b))
+        .border_color(rgb(THEME.table.separator))
         .child(label("Details"))
         .children(ids.clone().enumerate().map(|(i, id)| {
-            let color = c.trace(id).color;
+            let color = trace_color(id);
             row(20.)
                 .flex_1()
                 .justify_end()
@@ -169,8 +172,8 @@ fn details(c: &Comparison, width: f32) -> Div {
     ];
     div()
         .mt(px(3.))
-        .rounded(px(4.))
-        .bg(rgb(BAR))
+        .rounded(px(THEME.radius.table))
+        .bg(rgb(THEME.colors.surface))
         .overflow_hidden()
         .child(header)
         .children(fields.into_iter().enumerate().map(|(i, field)| {
@@ -193,14 +196,14 @@ fn details(c: &Comparison, width: f32) -> Div {
                 .collect::<Vec<_>>();
             let shared = i >= 4 && values.len() == 2 && values[0] == values[1];
             let line = row(19.)
-                .when(i % 2 == 0, |s| s.bg(rgb(0x262628)))
+                .when(i % 2 == 0, |s| s.bg(rgb(THEME.table.alternate)))
                 .child(label(field));
             if shared {
                 line.child(
                     div()
                         .flex_1()
                         .text_center()
-                        .text_color(rgb(0xbcbcbf))
+                        .text_color(rgb(THEME.colors.value))
                         .child(values[0].clone()),
                 )
             } else {

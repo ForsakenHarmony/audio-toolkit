@@ -1,8 +1,7 @@
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     div, prelude::*, px, rgb, rgba, App, IntoElement, Pixels, RenderOnce, Window, WindowControlArea,
 };
-
-use crate::theme;
 
 #[derive(IntoElement)]
 pub struct WindowsWindowControls {
@@ -76,16 +75,16 @@ impl RenderOnce for WindowsCaptionButton {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let (hover_bg, hover_fg, active_bg, active_fg) = match self {
             Self::Close => (
-                rgba(0xe81120ff),
-                rgb(theme::BRIGHT),
-                rgba(0xe81120cc),
-                rgba(0xffffffcc),
+                rgba(THEME.chrome.window_close_rgba),
+                rgb(THEME.colors.bright),
+                rgba(THEME.chrome.window_close_pressed_rgba),
+                rgba(THEME.chrome.window_close_text_rgba),
             ),
             _ => (
-                rgba(0xffffff14),
-                rgb(theme::INK),
-                rgba(0xffffff0f),
-                rgb(theme::INK),
+                rgba(THEME.chrome.window_hover_rgba),
+                rgb(THEME.colors.text),
+                rgba(THEME.chrome.window_pressed_rgba),
+                rgb(THEME.colors.text),
             ),
         };
 
@@ -97,8 +96,8 @@ impl RenderOnce for WindowsCaptionButton {
             .items_center()
             .w(px(36.0))
             .h_full()
-            .text_size(px(10.0))
-            .text_color(rgb(theme::INK))
+            .text_size(px(THEME.font.small))
+            .text_color(rgb(THEME.colors.text))
             .hover(|style| style.bg(hover_bg).text_color(hover_fg))
             .active(|style| style.bg(active_bg).text_color(active_fg))
             .window_control_area(self.control_area())

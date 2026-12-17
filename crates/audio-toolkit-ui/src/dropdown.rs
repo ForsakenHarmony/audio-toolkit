@@ -1,7 +1,5 @@
-use crate::{
-    control_bounds,
-    theme::{ACTIVE, BAR, BRIGHT, HOVER, INK, SELECTED},
-};
+use crate::control_bounds;
+use crate::theme::THEME;
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, rgb, AccessibleAction, Anchor, Bounds, Context,
     Div, KeyDownEvent, MouseButton, Pixels, Role,
@@ -73,10 +71,13 @@ impl Dropdown {
             .aria_expanded(open.is_some())
             .focusable()
             .tab_stop(true)
-            .focus_visible(|s| s.bg(rgb(SELECTED)).text_color(rgb(ACTIVE)))
+            .focus_visible(|s| {
+                s.bg(rgb(THEME.colors.selected()))
+                    .text_color(rgb(THEME.colors.accent))
+            })
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
-            .when(open.is_some(), |s| s.bg(rgb(SELECTED)))
+            .hover(|s| s.bg(rgb(THEME.colors.hover)))
+            .when(open.is_some(), |s| s.bg(rgb(THEME.colors.selected())))
             .child(probe)
             .on_mouse_down(MouseButton::Left, |event, _, cx| {
                 // Keep double-clicks inside the control when its parent is also clickable.
@@ -161,11 +162,11 @@ impl Dropdown {
             .flex_col()
             .p(px(3.))
             .min_w(menu.bounds.size.width.max(px(98.)))
-            .rounded(px(4.))
-            .bg(rgb(BAR))
-            .text_color(rgb(INK))
+            .rounded(px(THEME.radius.menu))
+            .bg(rgb(THEME.colors.surface))
+            .text_color(rgb(THEME.colors.text))
             .border_1()
-            .border_color(rgb(HOVER))
+            .border_color(rgb(THEME.colors.hover))
             .shadow_lg()
             .on_mouse_down_out(
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
@@ -194,18 +195,18 @@ impl Dropdown {
                     .gap(px(5.))
                     .px(px(6.))
                     .h(px(22.))
-                    .rounded(px(3.))
+                    .rounded(px(THEME.radius.control))
                     .when(index == menu.highlighted, |s| {
                         s.aria_active_descendant()
-                            .bg(rgb(SELECTED))
-                            .text_color(rgb(BRIGHT))
+                            .bg(rgb(THEME.colors.selected()))
+                            .text_color(rgb(THEME.colors.bright))
                     })
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .cursor_pointer()
                     .child(
                         div()
                             .w(px(10.))
-                            .text_color(rgb(ACTIVE))
+                            .text_color(rgb(THEME.colors.accent))
                             .when(index == selected, |s| s.child("✓")),
                     )
                     .child(label)

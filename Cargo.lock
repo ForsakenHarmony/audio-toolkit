@@ -558,6 +558,8 @@ version = "0.1.0"
 dependencies = [
  "gpui-base",
  "gpui-fast",
+ "serde",
+ "toml",
  "unicode-segmentation",
 ]
 

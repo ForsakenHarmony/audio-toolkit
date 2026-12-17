@@ -1,4 +1,5 @@
 use super::window_controls;
+use audio_toolkit_ui::theme::THEME;
 
 use gpui::{
     div, prelude::*, px, rgb, svg, Context, Div, Entity, Focusable, IntoElement, KeyDownEvent,
@@ -6,7 +7,7 @@ use gpui::{
 };
 
 use super::menus::{Menu, Menus};
-use crate::theme::{ACTIVE, BASE, INK, SELECTED, TITLE_BAR_HEIGHT};
+use crate::metrics::TITLE_BAR_HEIGHT;
 use crate::{workspace::Rename, AudioToolkitApp};
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 
@@ -178,7 +179,7 @@ impl AudioToolkitApp {
                         .flex_none()
                         .w(px(13.))
                         .h(px(14.))
-                        .text_color(rgb(0xaaaaaa)),
+                        .text_color(rgb(THEME.colors.caption)),
                 )
                 .into_any_element(),
         };
@@ -192,18 +193,18 @@ impl AudioToolkitApp {
             .pl(px(left))
             .pr(px(5.))
             .gap(px(4.))
-            .text_size(px(12.))
-            .line_height(px(15.))
-            .text_color(rgb(INK))
+            .text_size(px(THEME.font.title))
+            .line_height(px(THEME.font.title_line))
+            .text_color(rgb(THEME.colors.text))
             .whitespace_nowrap()
-            .bg(rgb(BASE))
+            .bg(rgb(THEME.colors.base))
             .child(
                 svg()
                     .data(include_bytes!("../../assets/icons/volt.svg"))
                     .w(px(67.))
                     .h(px(19.))
                     .mr(px(2.))
-                    .text_color(rgb(ACTIVE)),
+                    .text_color(rgb(THEME.colors.accent)),
             )
             .child(project)
             .child(
@@ -212,7 +213,7 @@ impl AudioToolkitApp {
                     .h(px(16.))
                     .ml(px(3.))
                     .mr(px(6.))
-                    .bg(rgb(0x353537)),
+                    .bg(rgb(THEME.chrome.title_separator)),
             )
             .child(self.layouts(&menus, cx))
             .child(
@@ -227,16 +228,18 @@ impl AudioToolkitApp {
                     .h(px(19.))
                     .px(px(7.))
                     .pt(px(1.5))
-                    .text_size(px(11.))
-                    .text_color(rgb(0xdddddd))
-                    .bg(rgb(0x28282a))
+                    .text_size(px(THEME.font.compact))
+                    .text_color(rgb(THEME.chrome.device_text))
+                    .bg(rgb(THEME.chrome.device))
                     .child("Scarlett 4i4 · 48 kHz ▾"),
             )
             .child(
-                Menu::Settings
-                    .trigger(&menus, cx)
-                    .w(px(23.))
-                    .child(svg().data(GEAR).size(px(15.)).text_color(rgb(0xb6b6ba))),
+                Menu::Settings.trigger(&menus, cx).w(px(23.)).child(
+                    svg()
+                        .data(GEAR)
+                        .size(px(15.))
+                        .text_color(rgb(THEME.chrome.settings)),
+                ),
             )
             .when(cfg!(target_os = "windows"), |row| {
                 row.child(window_controls::WindowsWindowControls::new(px(
@@ -305,13 +308,17 @@ impl AudioToolkitApp {
                     .pl(px(10.75))
                     .pr(px(11.))
                     .pt(px(1.))
-                    .rounded(px(3.))
+                    .rounded(px(THEME.radius.control))
                     .cursor_pointer()
                     .when(active, |tab| {
-                        tab.bg(rgb(SELECTED)).text_color(rgb(0xdcd1ff))
+                        tab.bg(rgb(THEME.colors.selected()))
+                            .text_color(rgb(THEME.colors.selected_text()))
                     })
                     .when(!active, |tab| {
-                        tab.hover(|s| s.bg(rgb(0x2a2a2d)).text_color(rgb(0xffffff)))
+                        tab.hover(|s| {
+                            s.bg(rgb(THEME.chrome.tab_hover))
+                                .text_color(rgb(THEME.colors.emphasis))
+                        })
                     })
                     .child(div().min_w_0().truncate().child(name.to_owned()))
                     .on_mouse_down(
@@ -335,9 +342,9 @@ impl AudioToolkitApp {
             .min_w_0()
             .items_center()
             .gap(px(2.))
-            .rounded(px(3.))
-            .bg(rgb(0x1b1b1d))
-            .text_color(rgb(0xababaf))
+            .rounded(px(THEME.radius.control))
+            .bg(rgb(THEME.chrome.tabs))
+            .text_color(rgb(THEME.chrome.tab_text))
             .capture_any_mouse_down(move |_, window, cx| {
                 if menus.read(cx).open() {
                     Menus::set(&menus, None, window, cx);
@@ -351,7 +358,7 @@ impl AudioToolkitApp {
                     .aria_label("Duplicate layout")
                     .focusable()
                     .tab_stop(true)
-                    .focus_visible(|s| s.bg(rgb(SELECTED)))
+                    .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
                     .debug_selector(|| "add-layout".into())
                     .flex()
                     .flex_none()
@@ -359,16 +366,24 @@ impl AudioToolkitApp {
                     .items_center()
                     .w(px(23.))
                     .h(px(21.))
-                    .rounded(px(3.))
+                    .rounded(px(THEME.radius.control))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x2a2a2d)).text_color(rgb(0xffffff)))
+                    .hover(|s| {
+                        s.bg(rgb(THEME.chrome.tab_hover))
+                            .text_color(rgb(THEME.colors.emphasis))
+                    })
                     .pt(px(1.))
-                    .child(svg().data(PLUS).size(px(14.)).text_color(rgb(0xababaf)))
+                    .child(
+                        svg()
+                            .data(PLUS)
+                            .size(px(14.))
+                            .text_color(rgb(THEME.chrome.tab_text)),
+                    )
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.finish_rename(false, window, cx);
                         let target = this.workspace.duplicate(
                             window.viewport_size().height
-                                <= px(crate::theme::FOLDED_HISTORY_HEIGHT),
+                                <= px(crate::metrics::FOLDED_HISTORY_HEIGHT),
                         );
                         this.layout_changed(window, cx);
                         this.begin_rename(target, window, cx);

@@ -1,9 +1,6 @@
-use super::{leader, row, CAPTION, VALUE};
-use crate::{
-    comparison::signed,
-    theme::{ACTIVE, BRIGHT},
-    AudioToolkitApp,
-};
+use super::{leader, row};
+use crate::{comparison::signed, AudioToolkitApp};
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     canvas, div, fill, point, prelude::*, px, relative, rgb, size, Bounds, Context, Div, Role,
 };
@@ -58,15 +55,23 @@ impl Meter {
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
-            .text_size(px(9.))
+            .text_size(px(THEME.font.meter_clip))
             .text_center()
-            .line_height(px(13.))
+            .line_height(px(THEME.font.caption_line))
             .w(px(29.))
-            .rounded(px(3.))
-            .bg(rgb(if self.clipped { 0xbc4043 } else { 0x171719 }))
-            .text_color(rgb(if self.clipped { 0xffffff } else { 0x9b9ba0 }))
-            .hover(|s| s.text_color(rgb(BRIGHT)))
-            .focus_visible(|s| s.text_color(rgb(ACTIVE)))
+            .rounded(px(THEME.radius.control))
+            .bg(rgb(if self.clipped {
+                THEME.meter.clip
+            } else {
+                THEME.meter.clip_off
+            }))
+            .text_color(rgb(if self.clipped {
+                THEME.colors.emphasis
+            } else {
+                THEME.meter.clip_text
+            }))
+            .hover(|s| s.text_color(rgb(THEME.colors.bright)))
+            .focus_visible(|s| s.text_color(rgb(THEME.colors.accent)))
             .child("CLIP")
             .on_click(cx.listener(move |this, _, _, cx| {
                 let meter = if reference {
@@ -83,27 +88,31 @@ impl Meter {
             .child(
                 row()
                     .gap(px(4.))
-                    .child(div().text_color(rgb(BRIGHT)).child(label))
+                    .child(div().text_color(rgb(THEME.colors.bright)).child(label))
                     .child(leader())
-                    .child(div().text_color(rgb(VALUE)).child(format!("{db} dBFS")))
+                    .child(
+                        div()
+                            .text_color(rgb(THEME.colors.value))
+                            .child(format!("{db} dBFS")),
+                    )
                     .child(clip),
             )
             .child(
                 div()
                     .h(px(6.))
                     .mb(px(2.))
-                    .rounded(px(2.))
+                    .rounded(px(THEME.radius.small))
                     .overflow_hidden()
-                    .bg(rgb(0x141415))
+                    .bg(rgb(THEME.meter.track))
                     .child(
                         canvas(
                             |_, _, _| (),
                             move |bounds, (), window, _| {
                                 let width = bounds.size.width;
                                 for (low, high, color) in [
-                                    (-60., -6., 0xababab),
-                                    (-6., -1.5, 0xddaa00),
-                                    (-1.5, 0., 0xff3333),
+                                    (-60., -6., THEME.meter.normal),
+                                    (-6., -1.5, THEME.meter.warning),
+                                    (-1.5, 0., THEME.meter.overload),
                                 ] {
                                     if self.db <= low {
                                         break;
@@ -124,7 +133,7 @@ impl Meter {
                                         bounds.origin + point(peak, px(0.)),
                                         size(px(2.), bounds.size.height),
                                     ),
-                                    rgb(0xf8f8f8),
+                                    rgb(THEME.meter.peak),
                                 ));
                             },
                         )
@@ -148,8 +157,8 @@ pub(super) fn scale() -> Div {
     div()
         .relative()
         .h(px(15.))
-        .text_color(rgb(CAPTION))
-        .text_size(px(9.5))
+        .text_color(rgb(THEME.colors.caption))
+        .text_size(px(THEME.font.meter_scale))
         .children([-60, -40, -20, -12, -6, 0].map(|db| {
             let position = relative(meter_position(db as f32));
             let offset = match db {
@@ -161,14 +170,14 @@ pub(super) fn scale() -> Div {
                 .absolute()
                 .left(position)
                 .top(px(-2.))
-                .child(div().w(px(1.)).h(px(3.)).bg(rgb(0x888888)))
+                .child(div().w(px(1.)).h(px(3.)).bg(rgb(THEME.meter.tick)))
                 .child(
                     div()
                         .absolute()
                         .top(px(4.))
                         .left(px(offset))
                         .w(px(22.))
-                        .line_height(px(12.))
+                        .line_height(px(THEME.font.small_line))
                         .when(db == 0, |v| v.text_right())
                         .when(db != 0 && db != -60, |v| v.text_center())
                         .child(db.to_string()),

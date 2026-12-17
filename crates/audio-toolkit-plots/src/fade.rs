@@ -1,6 +1,6 @@
 use super::Plot;
-use audio_toolkit_ui::theme;
-use gpui::{fill, linear_color_stop, linear_gradient, rgb, rgba, Window};
+use audio_toolkit_ui::theme::{with_alpha, THEME};
+use gpui::{fill, linear_color_stop, linear_gradient, rgb, Window};
 
 impl Plot {
     pub(super) fn fade_grid(&self, window: &mut Window, inset: f32) {
@@ -41,14 +41,11 @@ impl Plot {
             Edge::Bottom => (self.rect(0., self.height - to, self.width, length), 0.),
         };
         if a == 1. && b == 1. {
-            window.paint_quad(fill(rect, rgb(theme::BG)));
+            window.paint_quad(fill(rect, rgb(THEME.colors.panel)));
             return;
         }
         let stop = |alpha: f32, position| {
-            linear_color_stop(
-                rgba((theme::BG << 8) | (alpha * 255.).round() as u32),
-                position,
-            )
+            linear_color_stop(with_alpha(THEME.colors.panel, alpha), position)
         };
         window.paint_quad(fill(rect, linear_gradient(angle, stop(a, 0.), stop(b, 1.))));
     }

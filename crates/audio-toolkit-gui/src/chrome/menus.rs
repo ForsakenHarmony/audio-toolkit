@@ -1,10 +1,11 @@
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Global, IntoElement,
     Stateful, Window,
 };
 
 use super::{LiveOnly, ShowAll, SoloSelected};
-use crate::theme::{DIM, HOVER, INK, LINE, TITLE_BAR_HEIGHT};
+use crate::metrics::TITLE_BAR_HEIGHT;
 use crate::{comparison::Comparison, AudioToolkitApp};
 
 #[derive(Default)]
@@ -45,16 +46,22 @@ impl Menu {
             .aria_expanded(open)
             .focusable()
             .tab_stop(true)
-            .focus_visible(|style| style.bg(rgb(HOVER)))
+            .focus_visible(|style| style.bg(rgb(THEME.colors.hover)))
             .flex()
             .items_center()
             .justify_center()
             .h(px(21.))
-            .rounded(px(3.))
+            .rounded(px(THEME.radius.control))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(HOVER)).text_color(rgb(0xffffff)))
+            .hover(|style| {
+                style
+                    .bg(rgb(THEME.colors.hover))
+                    .text_color(rgb(THEME.colors.emphasis))
+            })
             .when(open, |button| {
-                button.bg(rgb(LINE)).text_color(rgb(0xffffff))
+                button
+                    .bg(rgb(THEME.colors.border))
+                    .text_color(rgb(THEME.colors.emphasis))
             })
             .on_click(move |event, window, cx| {
                 if self == Self::Project && event.click_count() == 2 {
@@ -117,10 +124,10 @@ impl Menus {
             .occlude()
             .track_focus(&self.focus)
             .p(px(4.))
-            .rounded(px(4.))
+            .rounded(px(THEME.radius.menu))
             .border_1()
-            .border_color(rgb(0x444447))
-            .bg(rgb(0x252527))
+            .border_color(rgb(THEME.chrome.menu_border))
+            .bg(rgb(THEME.chrome.menu))
             .shadow_lg()
             .on_mouse_down_out(move |event, window, cx| {
                 // Title bar triggers switch menus in their own click handlers.
@@ -164,7 +171,7 @@ fn entry(label: &'static str) -> Div {
         .items_center()
         .h(px(24.))
         .px(px(8.))
-        .rounded(px(3.))
+        .rounded(px(THEME.radius.control))
         .child(label)
 }
 
@@ -179,14 +186,18 @@ fn command(
         .aria_label(label)
         .focusable()
         .tab_stop(true)
-        .focus_visible(|style| style.bg(rgb(HOVER)))
+        .focus_visible(|style| style.bg(rgb(THEME.colors.hover)))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(HOVER)))
+        .hover(|style| style.bg(rgb(THEME.colors.hover)))
         .on_click(move |_, window, cx| callback(window, cx))
 }
 
 fn divider() -> Div {
-    div().mx(px(3.)).my(px(4.)).h(px(1.)).bg(rgb(0x3c3c3e))
+    div()
+        .mx(px(3.))
+        .my(px(4.))
+        .h(px(1.))
+        .bg(rgb(THEME.chrome.menu_separator))
 }
 
 fn project(menus: &Entity<Menus>, custom: bool) -> impl IntoElement {
@@ -197,7 +208,7 @@ fn project(menus: &Entity<Menus>, custom: bool) -> impl IntoElement {
             window.dispatch_action(action.boxed_clone(), cx);
         })
     };
-    let disabled = |label| entry(label).opacity(0.5);
+    let disabled = |label| entry(label).opacity(THEME.opacity.disabled_menu);
     div()
         .flex()
         .flex_col()
@@ -237,7 +248,7 @@ fn settings(
         .justify_between()
         .child(
             div()
-                .text_color(rgb(DIM))
+                .text_color(rgb(THEME.colors.muted))
                 .child(if enabled { "On" } else { "Off" }),
         )
     };
@@ -246,7 +257,7 @@ fn settings(
     div()
         .flex()
         .flex_col()
-        .child(entry("Display").font_weight(gpui::FontWeight::BOLD))
+        .child(entry("Display").font_weight(THEME.font.bold()))
         .child(toggle(
             "Minor frequency lines",
             data.display.minor_grid,
@@ -263,11 +274,11 @@ fn settings(
                 cx.refresh_windows();
             })
             .justify_between()
-            .child(
-                div()
-                    .text_color(rgb(DIM))
-                    .child(if hints { "On" } else { "Off" }),
-            ),
+            .child(div().text_color(rgb(THEME.colors.muted)).child(if hints {
+                "On"
+            } else {
+                "Off"
+            })),
         )
         .child(divider())
         .child(command("Audio device…", move |window, cx| {
@@ -279,7 +290,7 @@ fn device() -> impl IntoElement {
     div()
         .flex()
         .flex_col()
-        .child(entry("Scarlett 4i4").font_weight(gpui::FontWeight::BOLD))
+        .child(entry("Scarlett 4i4").font_weight(THEME.font.bold()))
         .children(
             [
                 ("Project rate", "48 kHz"),
@@ -291,10 +302,10 @@ fn device() -> impl IntoElement {
             .map(|(name, value)| {
                 entry(name)
                     .justify_between()
-                    .text_color(rgb(DIM))
-                    .child(div().text_color(rgb(INK)).child(value))
+                    .text_color(rgb(THEME.colors.muted))
+                    .child(div().text_color(rgb(THEME.colors.text)).child(value))
             }),
         )
         .child(divider())
-        .child(entry("Simulated audio").text_color(rgb(DIM)))
+        .child(entry("Simulated audio").text_color(rgb(THEME.colors.muted)))
 }

@@ -7,7 +7,7 @@ mod grid;
 mod impulse;
 mod response;
 
-use audio_toolkit_ui::theme;
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     canvas, fill, point, px, rgb, rgba, size, App, Bounds, ContentMask, IntoElement, Pixels,
     Styled, TextAlign, Window,
@@ -19,7 +19,6 @@ use grid::label;
 pub use impulse::{ImpulsePlot, ImpulseTrace};
 pub use response::{ResponseAxis, Sample, Trace};
 
-const COHERENCE: u32 = 0xeabb68;
 const SPECTRUM_MAX_DB: f32 = -18.;
 const SPECTRUM_RANGE_DB: f32 = 72.;
 
@@ -116,9 +115,10 @@ impl Plot {
     }
 
     fn paint(&self, window: &mut Window, cx: &mut App) {
-        let tag = label(window, format_hz(self.scale.cursor_hz), theme::ACTIVE);
+        let tag = label(window, format_hz(self.scale.cursor_hz), THEME.colors.accent);
         let half = f32::from(tag.width) / 2. + 4.;
-        let tag_x = self.cursor.clamp(half + 1., self.width - half - 1.);
+        let margin = (half + 1.).min(self.width * 0.5);
+        let tag_x = self.cursor.clamp(margin, self.width - margin);
         let inset = self.width * frequency_x(20.);
         let mut labels = Vec::new();
         self.rows(window, &mut labels, tag_x, half, inset);
@@ -128,7 +128,7 @@ impl Plot {
                 if *back > 0. {
                     window.paint_quad(fill(
                         self.rect(0., (self.top + self.bottom) / 2. - 0.5, self.width, 1.),
-                        rgb(0xffe9cc),
+                        rgb(THEME.plot.history_cursor),
                     ));
                 }
                 Vec::new()
@@ -148,17 +148,25 @@ impl Plot {
             let dot = self.rect(self.cursor - 3.2, y - 3.2, 6.4, 6.4);
             window.paint_quad(fill(dot, rgb(color)).corner_radii(px(3.2)));
         }
-        let chip = self.rect(tag_x - half, self.height - 19., 2. * half, 18.);
-        window.paint_quad(fill(chip, rgb(theme::SELECTED)).corner_radii(px(3.)));
+        let tag_height = THEME.font.plot_line + 6.;
+        let chip = self.rect(
+            tag_x - half,
+            self.height - tag_height - 1.,
+            2. * half,
+            tag_height,
+        );
+        window.paint_quad(
+            fill(chip, rgb(THEME.colors.selected())).corner_radii(px(THEME.radius.control)),
+        );
         for (text, x, y) in labels {
-            let origin = self.bounds.origin + point(px(x), px(y - 6.5));
+            let origin = self.bounds.origin + point(px(x), px(y - THEME.font.plot_line / 2. - 0.5));
             if matches!(self.series, Series::History { .. } | Series::Spectrum(_)) {
                 // Darken the outline behind the time and frequency scales on bright bins.
-                let outline = label(window, text.text.to_string(), theme::BG);
+                let outline = label(window, text.text.to_string(), THEME.colors.panel);
                 for (dx, dy) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)] {
                     let _ = outline.paint(
                         origin + point(px(dx), px(dy)),
-                        px(12.),
+                        px(THEME.font.plot_line),
                         TextAlign::Left,
                         None,
                         window,
@@ -166,10 +174,24 @@ impl Plot {
                     );
                 }
             }
-            let _ = text.paint(origin, px(12.), TextAlign::Left, None, window, cx);
+            let _ = text.paint(
+                origin,
+                px(THEME.font.plot_line),
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
         }
         let origin = chip.origin + point(px(4.), px(3.5));
-        let _ = tag.paint(origin, px(12.), TextAlign::Left, None, window, cx);
+        let _ = tag.paint(
+            origin,
+            px(THEME.font.plot_line),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
     }
 
     fn draw_spectrum(&self, window: &mut Window, levels: &[Option<f32>]) {
@@ -180,7 +202,7 @@ impl Plot {
                 self.top + (SPECTRUM_MAX_DB - db) / SPECTRUM_RANGE_DB * (self.bottom - self.top);
             if y < self.bottom {
                 let bar = self.rect(i as f32 * step, y, (step - 1.).max(1.), self.bottom - y);
-                window.paint_quad(fill(bar, rgb(0x60cfdf)));
+                window.paint_quad(fill(bar, rgb(THEME.plot.spectrum)));
             }
         }
     }
@@ -194,7 +216,7 @@ impl Plot {
         for y in (start..self.height as usize).step_by(6) {
             window.paint_quad(fill(
                 self.rect(self.cursor - 0.5, y as f32, 1., 3.),
-                rgba(0xe5e5e5aa),
+                rgba(THEME.plot.cursor_rgba),
             ));
         }
         if history {

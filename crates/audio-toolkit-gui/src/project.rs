@@ -1,6 +1,12 @@
 mod menu;
-use crate::{comparison::Comparison, demo::TRACES, theme::*, AudioToolkitApp};
-use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, FontWeight, IntoElement};
+use crate::plots::trace_color;
+use crate::{
+    comparison::Comparison,
+    demo::{ANGLES, LISTENING},
+    AudioToolkitApp,
+};
+use audio_toolkit_ui::theme::THEME;
+use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
 use menu::TraceMenu;
 
 #[derive(Default)]
@@ -47,10 +53,10 @@ impl AudioToolkitApp {
             .pl(px(6.))
             .pr(px(27.))
             .justify_between()
-            .font_weight(FontWeight::BOLD)
-            .bg(rgb(0x19191b))
+            .font_weight(THEME.font.bold())
+            .bg(rgb(THEME.table.tree_heading))
             .border_y_1()
-            .border_color(rgb(BASE))
+            .border_color(rgb(THEME.colors.base))
             .child("Name")
             .child("Peak");
         let inputs = self.folder(
@@ -59,8 +65,8 @@ impl AudioToolkitApp {
             div().child(self.leaf(0, false, cx)),
             cx,
         );
-        let angles = div().children((1..8).map(|id| self.leaf(id, id % 2 == 0, cx)));
-        let seats = div().children((8..TRACES.len()).map(|id| self.leaf(id, id % 2 == 1, cx)));
+        let angles = div().children(ANGLES.map(|id| self.leaf(id, id % 2 == 0, cx)));
+        let seats = div().children(LISTENING.map(|id| self.leaf(id, id % 2 == 1, cx)));
         let saved = div().children(
             self.comparison
                 .saved_ids()
@@ -80,7 +86,7 @@ impl AudioToolkitApp {
             .id("trace-tree")
             .role(gpui::Role::Tree)
             .aria_label("Project traces")
-            .when(compact, |tree| tree.text_size(px(11.)))
+            .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -90,17 +96,17 @@ impl AudioToolkitApp {
             row()
                 .id(label)
                 .px(px(5.))
-                .rounded(px(3.))
+                .rounded(px(THEME.radius.control))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(HOVER)))
+                .hover(|s| s.bg(rgb(THEME.colors.hover)))
                 .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, run)))
                 .child(label)
         };
         let buttons = row()
             .h(px(21.))
-            .bg(rgb(BAR))
+            .bg(rgb(THEME.colors.surface))
             .border_y_1()
-            .border_color(rgb(0x0d0d0e))
+            .border_color(rgb(THEME.table.tree_border))
             .px(px(10.))
             .gap(px(7.))
             .child(action("Solo", Comparison::solo))
@@ -136,7 +142,7 @@ impl AudioToolkitApp {
                     .aria_label(name.clone())
                     .aria_expanded(!collapsed)
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.tree.collapsed.remove(&id) {
                             this.tree.collapsed.insert(id);
@@ -149,8 +155,8 @@ impl AudioToolkitApp {
                         div()
                             .w(px(9.))
                             .text_center()
-                            .text_color(rgb(0xc8c8c9))
-                            .text_size(px(10.))
+                            .text_color(rgb(THEME.table.tree_arrow))
+                            .text_size(px(THEME.font.small))
                             .child(if collapsed { "▸" } else { "▾" }),
                     )
                     .child(div().min_w_0().truncate().child(name)),
@@ -160,7 +166,7 @@ impl AudioToolkitApp {
                     content
                         .ml(px(7.))
                         .border_l_1()
-                        .border_color(rgb(LINE))
+                        .border_color(rgb(THEME.colors.border))
                         .pl(px(1.)),
                 )
             })
@@ -173,15 +179,15 @@ impl AudioToolkitApp {
         let b = state.b() == Some(id);
         let visible = state.visible().any(|i| i == id);
         let badge = div()
-            .bg(rgb(trace.color))
+            .bg(rgb(trace_color(id)))
             .flex_none()
             .when(a || b, |el| {
                 el.size(px(14.))
-                    .text_size(px(10.))
-                    .text_color(rgb(BG))
-                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(THEME.font.small))
+                    .text_color(rgb(THEME.colors.panel))
+                    .font_weight(THEME.font.bold())
                     .text_center()
-                    .rounded(px(3.))
+                    .rounded(px(THEME.radius.control))
                     .child(if a { "A" } else { "B" })
             })
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
@@ -198,7 +204,8 @@ impl AudioToolkitApp {
             .pr(px(5.))
             .gap(px(5.))
             .when(!visible, |el| {
-                el.opacity(0.59).group_hover("leaf", |s| s.opacity(1.))
+                el.opacity(THEME.opacity.hidden_trace)
+                    .group_hover("leaf", |s| s.opacity(1.))
             })
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.edit(cx, |c| c.choose(id, event.modifiers().shift));
@@ -210,10 +217,10 @@ impl AudioToolkitApp {
                     .w(px(54.))
                     .flex_none()
                     .border_l_1()
-                    .border_color(rgb(BASE))
-                    .text_size(px(11.))
+                    .border_color(rgb(THEME.colors.base))
+                    .text_size(px(THEME.font.compact))
                     .text_right()
-                    .text_color(rgb(0xc7c7c8))
+                    .text_color(rgb(THEME.table.tree_time))
                     .child(format!("{:.2} ms", trace.arrival)),
             );
         let eye = row()
@@ -227,8 +234,8 @@ impl AudioToolkitApp {
             .ml(px(3.))
             .justify_center()
             .cursor_pointer()
-            .rounded(px(2.))
-            .hover(|s| s.bg(rgb(HOVER)))
+            .rounded(px(THEME.radius.small))
+            .hover(|s| s.bg(rgb(THEME.colors.hover)))
             .when(!visible, |el| {
                 el.opacity(0.).group_hover("leaf", |s| s.opacity(1.))
             })
@@ -237,7 +244,7 @@ impl AudioToolkitApp {
                 svg()
                     .data(if visible { EYE } else { HIDDEN })
                     .size(px(12.))
-                    .text_color(rgb(INK)),
+                    .text_color(rgb(THEME.colors.text)),
             );
         row()
             .group("leaf")
@@ -255,13 +262,22 @@ impl AudioToolkitApp {
                 }),
             )
             .pr(px(3.))
-            .when(alternate, |s| s.bg(rgb(0x212122)))
+            .when(alternate, |s| s.bg(rgb(THEME.table.tree_alternate)))
             .when(a, |s| {
-                s.bg(rgb(HIGHLIGHT))
-                    .text_color(rgb(0xffffff))
-                    .child(div().absolute().left_0().h_full().w(px(2.)).bg(rgb(ACTIVE)))
+                s.bg(rgb(THEME.colors.highlight()))
+                    .text_color(rgb(THEME.colors.emphasis))
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .h_full()
+                            .w(px(2.))
+                            .bg(rgb(THEME.colors.accent)),
+                    )
             })
-            .when(!a, |s| s.hover(|style| style.bg(rgb(0x333336))))
+            .when(!a, |s| {
+                s.hover(|style| style.bg(rgb(THEME.table.tree_hover)))
+            })
             .child(file)
             .child(eye)
     }

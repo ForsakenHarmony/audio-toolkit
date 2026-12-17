@@ -1,11 +1,10 @@
 use super::{
     frequency_x, Plot,
     ResponseAxis::{Magnitude, Phase},
-    Series, COHERENCE, SPECTRUM_MAX_DB, SPECTRUM_RANGE_DB,
+    Series, SPECTRUM_MAX_DB, SPECTRUM_RANGE_DB,
 };
+use audio_toolkit_ui::theme::THEME;
 use gpui::{fill, px, rgb, rgba, ShapedLine, Window};
-
-const LABEL: u32 = 0xaaaab0;
 
 impl Series {
     fn tick_count(&self, height: f32) -> usize {
@@ -56,9 +55,9 @@ impl Plot {
             let (value, name) = self.series.tick(t);
             if i != 0 && i != ticks {
                 let color = match self.series {
-                    Series::History { .. } => rgba(0xdceaff33),
-                    _ if value.abs() < 0.001 => rgb(0x606062),
-                    _ => rgb(0x323235),
+                    Series::History { .. } => rgba(THEME.plot.history_horizontal_rgba),
+                    _ if value.abs() < 0.001 => rgb(THEME.plot.zero),
+                    _ => rgb(THEME.plot.horizontal),
                 };
                 window.paint_quad(fill(self.rect(0., y, self.width, 1.), color));
             }
@@ -68,7 +67,7 @@ impl Plot {
                 let x = if right { self.width - 8. - width } else { 8. };
                 if center > self.height - 21. {
                     let end = if right { "20k" } else { "20" };
-                    let end_width = f32::from(label(window, end.into(), LABEL).width);
+                    let end_width = f32::from(label(window, end.into(), THEME.plot.label).width);
                     if 12. + width + end_width / 2. > inset
                         || (tag_x - x - width / 2.).abs() < half + width / 2.
                     {
@@ -77,10 +76,14 @@ impl Plot {
                 }
                 labels.push((text, x, center));
             };
-            add_label(label(window, name, LABEL), false);
+            add_label(label(window, name, THEME.plot.label), false);
             if coherence && (ticks != 6 || i % 2 == 0) {
                 add_label(
-                    label(window, format!("{:.0}%", 100. * (1. - t)), COHERENCE),
+                    label(
+                        window,
+                        format!("{:.0}%", 100. * (1. - t)),
+                        THEME.plot.coherence,
+                    ),
                     true,
                 );
             }
@@ -96,7 +99,7 @@ impl Plot {
         inset: f32,
     ) {
         let mut last = -100.;
-        let end_half = f32::from(label(window, "20k".into(), LABEL).width) / 2.;
+        let end_half = f32::from(label(window, "20k".into(), THEME.plot.label).width) / 2.;
         for base in [10, 100, 1000, 10000] {
             for n in 1..=9 {
                 let hz = base * n;
@@ -109,8 +112,15 @@ impl Plot {
                     continue;
                 }
                 let (top, color) = match self.series {
-                    Series::History { .. } => (self.top, rgba(0xbec9ff21)),
-                    _ => (0., rgb(if major { 0x303033 } else { 0x242427 })),
+                    Series::History { .. } => (self.top, rgba(THEME.plot.history_vertical_rgba)),
+                    _ => (
+                        0.,
+                        rgb(if major {
+                            THEME.plot.major
+                        } else {
+                            THEME.plot.minor
+                        }),
+                    ),
                 };
                 window.paint_quad(fill(self.rect(x, top, 1., self.height - top), color));
                 if !major {
@@ -121,7 +131,7 @@ impl Plot {
                 } else {
                     hz.to_string()
                 };
-                let text = label(window, name, LABEL);
+                let text = label(window, name, THEME.plot.label);
                 let a = f32::from(text.width) / 2.;
                 let center = (x + 0.5).min(self.width - a - 8.);
                 if (hz < 20000 && center + a + 10. > self.width - inset - end_half)
@@ -142,7 +152,7 @@ pub(super) fn label(window: &Window, text: String, color: u32) -> ShapedLine {
     run.color = rgb(color).into();
     window
         .text_system()
-        .shape_line(text.into(), px(10.5), &[run], None)
+        .shape_line(text.into(), px(THEME.font.plot), &[run], None)
 }
 
 #[cfg(test)]

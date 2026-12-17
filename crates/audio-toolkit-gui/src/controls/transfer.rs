@@ -1,7 +1,8 @@
-use super::{body, button, leader, meter, row, Spacing, FIELD, VALUE};
-use crate::{comparison::signed, theme::BRIGHT, AudioToolkitApp};
+use super::{body, button, leader, meter, row, Spacing};
+use crate::{comparison::signed, AudioToolkitApp};
+use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::Dropdown;
-use gpui::{div, prelude::*, px, relative, rgb, svg, Context, Div, FontWeight, Window};
+use gpui::{div, prelude::*, px, relative, rgb, svg, Context, Div, Window};
 
 const INPUTS: &[&str] = &["Mic 1 · On-axis", "Mic 2 · 30°", "Mic 3 · Front"];
 const AVERAGES: [u8; 4] = [1, 4, 8, 16];
@@ -15,7 +16,7 @@ impl AudioToolkitApp {
                 .h(px(spacing.heading))
                 .px(px(1.))
                 .justify_between()
-                .font_weight(FontWeight::BOLD)
+                .font_weight(THEME.font.bold())
                 .child(label)
         };
         let c = &self.comparison;
@@ -51,9 +52,9 @@ impl AudioToolkitApp {
             .child(
                 heading("Reference delay · ms").child(
                     div()
-                        .text_size(px(10.5))
-                        .text_color(rgb(VALUE))
-                        .font_weight(FontWeight::NORMAL)
+                        .text_size(px(THEME.font.caption))
+                        .text_color(rgb(THEME.colors.value))
+                        .font_weight(THEME.font.regular())
                         .child(format!(
                             "{:.0} smp · {:.2} m",
                             (delay * 48.).round(),
@@ -65,7 +66,7 @@ impl AudioToolkitApp {
                 spacing.group().pb_0().child(self.delay(cx)).child(
                     row().h(px(21.)).child("Offset").child(leader()).child(
                         div()
-                            .text_color(rgb(VALUE))
+                            .text_color(rgb(THEME.colors.value))
                             .child(format!("{} ms", signed(offset, 2))),
                     ),
                 ),
@@ -111,7 +112,7 @@ impl AudioToolkitApp {
                     .h(px(23.))
                     .flex_none()
                     .border_0()
-                    .bg(rgb(0x3d3d40))
+                    .bg(rgb(THEME.controls.capture))
                     .child(
                         div()
                             .absolute()
@@ -119,11 +120,11 @@ impl AudioToolkitApp {
                             .top(px(4.))
                             .px(px(4.))
                             .border_1()
-                            .border_color(rgb(0x626265))
-                            .rounded(px(3.))
-                            .text_size(px(10.))
-                            .line_height(px(13.))
-                            .text_color(rgb(0xc4c4c6))
+                            .border_color(rgb(THEME.controls.shortcut_border))
+                            .rounded(px(THEME.radius.control))
+                            .text_size(px(THEME.font.small))
+                            .line_height(px(THEME.font.caption_line))
+                            .text_color(rgb(THEME.controls.shortcut_text))
                             .child("C"),
                     ),
             )
@@ -141,16 +142,16 @@ impl AudioToolkitApp {
         let chevron = svg()
             .size(px(10.))
             .flex_none()
-            .text_color(rgb(BRIGHT))
+            .text_color(rgb(THEME.colors.bright))
             .data(include_bytes!("../../assets/icons/field-down.svg"));
         let trigger = row()
             .w(relative(if id == "input" { 0.69 } else { 0.47 }))
             .pl(px(9.))
             .pr(px(3.))
             .justify_between()
-            .rounded(px(3.))
-            .bg(rgb(FIELD))
-            .text_color(rgb(BRIGHT))
+            .rounded(px(THEME.radius.control))
+            .bg(rgb(THEME.controls.field))
+            .text_color(rgb(THEME.colors.bright))
             .child(div().min_w_0().truncate().child(options[current]))
             .child(chevron);
         row().child(label).child(leader()).child(self.dropdown(

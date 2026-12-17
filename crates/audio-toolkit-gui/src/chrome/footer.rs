@@ -1,7 +1,8 @@
+use audio_toolkit_ui::theme::THEME;
 use gpui::{div, prelude::*, px, rgb, App, IntoElement, RenderOnce, Window};
 
 use super::menus::show_hints;
-use crate::theme::{BASE, FOOTER_HEIGHT, INK, LINE};
+use crate::metrics::FOOTER_HEIGHT;
 
 pub(crate) fn footer(active: &'static str, pinned: bool, status: &'static str) -> impl IntoElement {
     Footer {
@@ -28,16 +29,16 @@ impl RenderOnce for Footer {
             .h(px(FOOTER_HEIGHT))
             .px(px(5.))
             .gap(px(10.))
-            .bg(rgb(BASE))
-            .text_size(px(10.5))
-            .line_height(px(13.))
-            .text_color(rgb(0xa6a6a9))
+            .bg(rgb(THEME.colors.base))
+            .text_size(px(THEME.font.caption))
+            .line_height(px(THEME.font.caption_line))
+            .text_color(rgb(THEME.chrome.footer_text))
             .whitespace_nowrap()
             .overflow_hidden()
             .child(
                 div()
                     .min_w(px(76.))
-                    .text_color(rgb(0xdadadc))
+                    .text_color(rgb(THEME.chrome.footer_active))
                     .child(self.active),
             )
             .when(show_hints(cx), |row| {
@@ -58,8 +59,13 @@ impl RenderOnce for Footer {
                 "Move across plots to inspect"
             }))
             .child("Simulated audio")
-            .child(div().w(px(1.)).h(px(13.)).bg(rgb(LINE)))
-            .child(div().min_w(px(46.)).text_color(rgb(INK)).child(self.status))
+            .child(div().w(px(1.)).h(px(13.)).bg(rgb(THEME.colors.border)))
+            .child(
+                div()
+                    .min_w(px(46.))
+                    .text_color(rgb(THEME.colors.text))
+                    .child(self.status),
+            )
     }
 }
 
@@ -70,12 +76,12 @@ fn shortcut(key: &'static str, label: &'static str) -> impl IntoElement {
         .gap(px(2.))
         .child(
             div()
-                .text_size(px(10.))
-                .line_height(px(12.))
-                .text_color(rgb(0xd9d9da))
+                .text_size(px(THEME.font.small))
+                .line_height(px(THEME.font.small_line))
+                .text_color(rgb(THEME.chrome.key_text))
                 .border_1()
-                .border_color(rgb(0x57575a))
-                .rounded(px(3.))
+                .border_color(rgb(THEME.chrome.key_border))
+                .rounded(px(THEME.radius.control))
                 .px(px(3.))
                 .child(key),
         )

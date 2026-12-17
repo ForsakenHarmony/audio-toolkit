@@ -1,10 +1,10 @@
 use crate::{
     comparison::frequency_at,
     layout::{Pane, Rect},
-    plots,
-    theme::*,
-    AudioToolkitApp,
+    metrics::*,
+    plots, AudioToolkitApp,
 };
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, rgb, Context, Div, MouseButton, MouseDownEvent,
     MouseMoveEvent, Window,
@@ -48,8 +48,8 @@ impl AudioToolkitApp {
             .top(px(rect.y))
             .w(px(rect.w))
             .h(px(rect.h))
-            .rounded(px(3.))
-            .bg(rgb(BG))
+            .rounded(px(THEME.radius.panel))
+            .bg(rgb(THEME.colors.panel))
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -91,10 +91,14 @@ impl AudioToolkitApp {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(3.))
+                    .rounded(px(THEME.radius.panel))
                     .border_1()
-                    .border_color(rgb(if active { FOCUS } else { LINE }))
-                    .drag_over::<Pane>(|s, _, _, _| s.border_color(rgb(ACTIVE))),
+                    .border_color(rgb(if active {
+                        THEME.colors.focus()
+                    } else {
+                        THEME.colors.border
+                    }))
+                    .drag_over::<Pane>(|s, _, _, _| s.border_color(rgb(THEME.colors.accent))),
             )
             .when(self.picker == Some(pane), |s| {
                 s.child(self.picker_menu(pane, rect, cx))
@@ -107,11 +111,11 @@ impl AudioToolkitApp {
             .flex_col()
             .p(px(3.))
             .w(px(150.))
-            .rounded(px(4.))
+            .rounded(px(THEME.radius.menu))
             .shadow_lg()
-            .bg(rgb(BAR))
+            .bg(rgb(THEME.colors.surface))
             .border_1()
-            .border_color(rgb(HOVER))
+            .border_color(rgb(THEME.colors.hover))
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.picker = None;
@@ -126,14 +130,14 @@ impl AudioToolkitApp {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .rounded(px(2.))
+                    .rounded(px(THEME.radius.small))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
-                    .when(target == pane, |s| s.bg(rgb(SELECTED)))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
+                    .when(target == pane, |s| s.bg(rgb(THEME.colors.selected())))
                     .child(target.name())
                     .when(
                         target != pane && self.workspace.layout().contains(target),
-                        |s| s.child(div().text_color(rgb(DIM)).child("↔")),
+                        |s| s.child(div().text_color(rgb(THEME.colors.muted)).child("↔")),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.picker = None;
@@ -153,9 +157,9 @@ impl Render for Pane {
         div()
             .px(px(8.))
             .py(px(4.))
-            .rounded(px(3.))
-            .bg(rgb(BAR))
-            .text_color(rgb(INK))
+            .rounded(px(THEME.radius.control))
+            .bg(rgb(THEME.colors.surface))
+            .text_color(rgb(THEME.colors.text))
             .child(self.name())
     }
 }

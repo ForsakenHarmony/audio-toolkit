@@ -1,4 +1,5 @@
-use crate::{comparison::Comparison, theme::*, AudioToolkitApp};
+use crate::{comparison::Comparison, AudioToolkitApp};
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     anchored, deferred, div, prelude::*, px, rgb, Context, FocusHandle, IntoElement, KeyDownEvent,
     MouseButton, Pixels, Point, Window,
@@ -49,10 +50,10 @@ impl TraceMenu {
             .flex_col()
             .w(px(144.))
             .p(px(3.))
-            .rounded(px(4.))
-            .bg(rgb(BAR))
+            .rounded(px(THEME.radius.menu))
+            .bg(rgb(THEME.colors.surface))
             .border_1()
-            .border_color(rgb(HOVER))
+            .border_color(rgb(THEME.colors.hover))
             .shadow_lg()
             .occlude()
             .track_focus(&self.focus)
@@ -95,9 +96,9 @@ impl TraceMenu {
                     .items_center()
                     .px(px(7.))
                     .h(px(22.))
-                    .rounded(px(3.))
-                    .when(index == self.index, |s| s.bg(rgb(SELECTED)))
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .rounded(px(THEME.radius.control))
+                    .when(index == self.index, |s| s.bg(rgb(THEME.colors.selected())))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .cursor_pointer()
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {

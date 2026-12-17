@@ -4,7 +4,7 @@ use crate::{
     controls,
     divider::Resize,
     layout::{Pane, Rect},
-    theme::{self, GUTTER},
+    metrics::GUTTER,
     workspace::{Rename, Workspace},
     CloseWindow,
 };
@@ -52,7 +52,7 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
         reserve_window_controls: bool,
     ) -> Self {
-        theme::load_fonts(cx);
+        audio_toolkit_ui::theme::load_fonts(cx);
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let workspace = Workspace::default();
@@ -234,7 +234,7 @@ impl Render for AudioToolkitApp {
                 s.child(self.resize_layer(resize, cx))
             });
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
-        self.bind_actions(theme::workspace_style(root), cx)
+        self.bind_actions(audio_toolkit_ui::theme::root_style(root), cx)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::key_down))
             .when_some(self.drag, |root, drag| self.track_drag(root, drag, cx))

@@ -2,12 +2,13 @@
 use crate::{
     comparison::{frequency_at, frequency_x, NYQUIST_HZ},
     layout::Rect,
-    theme::*,
+    metrics::*,
     AudioToolkitApp,
 };
+use audio_toolkit_ui::theme::{with_alpha, THEME};
 use gpui::{
-    canvas, div, point, prelude::*, px, rgb, rgba, size, Bounds, Context, Div, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, RenderImage, ScrollEvent,
+    canvas, div, point, prelude::*, px, rgb, size, Bounds, Context, Div, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, RenderImage, ScrollEvent,
 };
 use image::{Frame, Rgba, RgbaImage};
 use std::sync::Arc;
@@ -16,17 +17,14 @@ const BINS: usize = 900;
 const FPS: usize = 20;
 const DURATION: f32 = 60.;
 const ROWS: usize = FPS * 60;
-const COLORS: [u32; 9] = [
-    0x000000, 0x10161c, 0x253846, 0x316e89, 0x47b3ac, 0xc1de76, 0xffaf54, 0xfb5941, 0xfff1b1,
-];
 
-fn palette(level: f32) -> Rgba<u8> {
+fn palette(level: f32, colors: &[u32; 9]) -> Rgba<u8> {
     let v = ((level + 85.) * 4.25).round().clamp(0., 255.) * 8. / 255.;
     let i = (v as usize).min(7);
     let mix = |shift: u32| {
         let channel = |rgb: u32| ((rgb >> shift) & 255) as f32;
-        let a = channel(COLORS[i]);
-        (a + (channel(COLORS[i + 1]) - a) * (v - i as f32)).round() as u8
+        let a = channel(colors[i]);
+        (a + (channel(colors[i + 1]) - a) * (v - i as f32)).round() as u8
     };
     Rgba([mix(0), mix(8), mix(16), 255])
 }
@@ -89,8 +87,9 @@ impl History {
         for (i, row) in samples.as_chunks_mut::<BINS>().0.iter_mut().enumerate() {
             generate_row((ROWS - i) as f32 / FPS as f32, row);
         }
+        let colors = &THEME.plot.spectrogram;
         let tape = RgbaImage::from_fn(BINS as u32, ROWS as u32, |x, y| {
-            palette(samples[y as usize * BINS + x as usize])
+            palette(samples[y as usize * BINS + x as usize], colors)
         });
         let overview = RgbaImage::from_fn(ROWS as u32, 32, |x, y| {
             *tape.get_pixel(BINS as u32 - 1 - y * BINS as u32 / 32, ROWS as u32 - 1 - x)
@@ -176,9 +175,9 @@ pub(crate) fn ramp() -> Div {
         .flex()
         .w(px(64.))
         .h(px(7.))
-        .rounded(px(2.))
+        .rounded(px(THEME.radius.small))
         .overflow_hidden()
-        .children(COLORS.windows(2).map(|pair| {
+        .children(THEME.plot.spectrogram.windows(2).map(|pair| {
             div().flex_1().h_full().bg(gpui::linear_gradient(
                 90.,
                 gpui::linear_color_stop(rgb(pair[0]), 0.),
@@ -273,15 +272,21 @@ impl AudioToolkitApp {
                                 false,
                             );
                         }
-                        window.paint_quad(gpui::fill(bounds, rgba(0x1010113d)));
+                        window.paint_quad(gpui::fill(
+                            bounds,
+                            with_alpha(THEME.colors.base, THEME.opacity.history_shade),
+                        ));
                         let mut thumb = bounds;
                         thumb.origin.x += bounds.size.width * (1. - (back + span) / DURATION);
                         thumb.size.width = bounds.size.width * (span / DURATION);
-                        window.paint_quad(gpui::fill(thumb, rgba(0xb39aff25)));
+                        window.paint_quad(gpui::fill(
+                            thumb,
+                            with_alpha(THEME.colors.accent, THEME.opacity.scrubber),
+                        ));
                         for x in [thumb.left(), thumb.right() - px(1.)] {
                             window.paint_quad(gpui::fill(
                                 Bounds::new(point(x, thumb.top()), size(px(1.), thumb.size.height)),
-                                rgb(ACTIVE),
+                                rgb(THEME.colors.accent),
                             ));
                         }
                     },
@@ -293,13 +298,13 @@ impl AudioToolkitApp {
                 .id(label)
                 .w(px(19.))
                 .h(px(18.))
-                .rounded(px(2.))
+                .rounded(px(THEME.radius.small))
                 .text_center()
-                .bg(rgb(BASE))
+                .bg(rgb(THEME.colors.base))
                 .border_1()
-                .border_color(rgb(0x3b3b3d))
+                .border_color(rgb(THEME.plot.zoom_border))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(HOVER)))
+                .hover(|s| s.bg(rgb(THEME.colors.hover)))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.history.zoom(span * multiplier);
@@ -312,15 +317,15 @@ impl AudioToolkitApp {
             .h(px(24.))
             .mt_auto()
             .flex_none()
-            .bg(rgb(BAR))
+            .bg(rgb(THEME.colors.surface))
             .px(px(6.))
             .gap(px(5.))
             .child(
                 div()
                     .w(px(27.))
                     .whitespace_nowrap()
-                    .text_size(px(11.))
-                    .text_color(rgb(DIM))
+                    .text_size(px(THEME.font.compact))
+                    .text_color(rgb(THEME.colors.muted))
                     .child("−60 s"),
             )
             .child(zoom("−", 2.))
@@ -332,7 +337,7 @@ impl AudioToolkitApp {
                     .w(px(30.))
                     .text_center()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(if self.transport.stopped() {
                         "0 s"
                     } else {
@@ -350,7 +355,7 @@ impl AudioToolkitApp {
                         .w(px(18.))
                         .text_center()
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(HOVER)))
+                        .hover(|s| s.bg(rgb(THEME.colors.hover)))
                         .child(if rect.h <= 46. { "⌃" } else { "⌄" })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace.layout_mut().fold_history = Some(rect.h > 46.);

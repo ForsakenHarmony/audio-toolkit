@@ -1,5 +1,5 @@
 //! Shared single-line editor with native text input, selection and clipboard support.
-use crate::theme::ACTIVE;
+use crate::theme::THEME;
 use gpui::{
     canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
     DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,
@@ -296,10 +296,13 @@ impl EntityInputHandler for InlineEditor {
 impl Render for InlineEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut run = window.text_style().to_run(self.text.len());
-        run.color = rgb(0xffffff).into();
-        let line = window
-            .text_system()
-            .shape_line(self.text.clone().into(), px(12.), &[run], None);
+        run.color = rgb(THEME.colors.emphasis).into();
+        let line = window.text_system().shape_line(
+            self.text.clone().into(),
+            px(THEME.font.title),
+            &[run],
+            None,
+        );
         self.line = Some(line.clone());
         let id = self.id;
         let editor = div()
@@ -325,10 +328,10 @@ impl Render for InlineEditor {
                     .pl(px(left - 1.))
                     .pr(px(right - 1.))
                     .h(px(21.))
-                    .rounded(px(3.))
-                    .bg(rgb(0x272729))
+                    .rounded(px(THEME.radius.control))
+                    .bg(rgb(THEME.controls.editor))
                     .border_1()
-                    .border_color(rgb(ACTIVE))
+                    .border_color(rgb(THEME.colors.accent))
             }
         };
         editor
@@ -386,15 +389,25 @@ impl InlineEditor {
                     Bounds::from_corners(point(start, y + px(top)), point(end, y + px(bottom)))
                 };
                 let color = if selection.is_empty() {
-                    0xffffff
+                    THEME.colors.emphasis
                 } else {
-                    0x594a88
+                    THEME.controls.editor_selection
                 };
-                window.paint_quad(fill(rect(selection, 0., 15.), rgb(color)));
+                window.paint_quad(fill(rect(selection, 0., THEME.font.title_line), rgb(color)));
                 if let Some(mark) = marked {
-                    window.paint_quad(fill(rect(mark, 14., 15.), rgb(ACTIVE)));
+                    window.paint_quad(fill(
+                        rect(mark, THEME.font.title_line - 1., THEME.font.title_line),
+                        rgb(THEME.colors.accent),
+                    ));
                 }
-                let _ = line.paint(point(x, y), px(15.), TextAlign::Left, None, window, cx);
+                let _ = line.paint(
+                    point(x, y),
+                    px(THEME.font.title_line),
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
             },
         )
         .size_full()

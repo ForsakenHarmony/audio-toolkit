@@ -1,8 +1,6 @@
-use super::{button, row, Drag, FIELD};
-use crate::{
-    theme::{ACTIVE, BRIGHT, SELECTED},
-    AudioToolkitApp,
-};
+use super::{button, row, Drag};
+use crate::AudioToolkitApp;
+use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 use gpui::{
     div, prelude::*, px, rgb, Context, CursorStyle, Div, Entity, Focusable, KeyDownEvent,
@@ -103,7 +101,10 @@ impl AudioToolkitApp {
             .aria_label(label)
             .focusable()
             .tab_stop(true)
-            .focus_visible(|s| s.bg(rgb(SELECTED)).text_color(rgb(ACTIVE)))
+            .focus_visible(|s| {
+                s.bg(rgb(THEME.colors.selected()))
+                    .text_color(rgb(THEME.colors.accent))
+            })
             .justify_center()
             .when(step == 0, |s| {
                 s.flex_1()
@@ -115,14 +116,14 @@ impl AudioToolkitApp {
                     .aria_numeric_value(value.into())
                     .aria_numeric_value_step(0.01)
                     .cursor(CursorStyle::ResizeLeftRight)
-                    .text_color(rgb(BRIGHT))
+                    .text_color(rgb(THEME.colors.bright))
                     .child(format!("{value:.2}"))
             })
             .when(step != 0, |s| {
                 s.w(px(22.))
                     .role(Role::Button)
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x49494c)))
+                    .hover(|s| s.bg(rgb(THEME.controls.button_hover)))
                     .child(if step < 0 { "−" } else { "+" })
             })
             .on_mouse_down(
@@ -158,9 +159,9 @@ impl AudioToolkitApp {
                 row()
                     .gap_0()
                     .flex_1()
-                    .rounded(px(3.))
-                    .bg(rgb(FIELD))
-                    .hover(|s| s.bg(rgb(0x3d3d40)))
+                    .rounded(px(THEME.radius.control))
+                    .bg(rgb(THEME.controls.field))
+                    .hover(|s| s.bg(rgb(THEME.controls.field_hover)))
                     .child(self.delay_part(-1, cx))
                     .child(self.delay_field(cx))
                     .child(self.delay_part(1, cx))
@@ -169,9 +170,9 @@ impl AudioToolkitApp {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded(px(3.))
+                                .rounded(px(THEME.radius.control))
                                 .border_1()
-                                .border_color(rgb(ACTIVE)),
+                                .border_color(rgb(THEME.colors.accent)),
                         )
                     }),
             )

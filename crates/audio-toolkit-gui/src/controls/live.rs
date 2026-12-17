@@ -1,12 +1,10 @@
 use super::{
     body, button, leader, row,
     transport::{MAX_LEVEL, MIN_LEVEL},
-    Drag, Spacing, CAPTION,
+    Drag, Spacing,
 };
-use crate::{
-    theme::{ACTIVE, SELECTED},
-    AudioToolkitApp,
-};
+use crate::AudioToolkitApp;
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     div, prelude::*, px, relative, rgb, Bounds, Context, KeyDownEvent, MouseButton, MouseDownEvent,
     Pixels, Role, Window,
@@ -47,7 +45,7 @@ impl AudioToolkitApp {
                         div()
                             .w(px(61.))
                             .text_right()
-                            .text_size(px(10.5))
+                            .text_size(px(THEME.font.caption))
                             .child(format!("{} dBFS", t.level)),
                     ),
                 )
@@ -55,8 +53,8 @@ impl AudioToolkitApp {
                     row()
                         .h(px(15.))
                         .justify_between()
-                        .text_color(rgb(CAPTION))
-                        .text_size(px(10.5))
+                        .text_color(rgb(THEME.colors.caption))
+                        .text_size(px(THEME.font.caption))
                         .child(if t.fade < 1. {
                             format!("Fade in · {:.0}%", t.fade * 100.)
                         } else {
@@ -86,22 +84,27 @@ impl AudioToolkitApp {
             .h_full()
             .focusable()
             .tab_stop(true)
-            .focus_visible(|s| s.bg(rgb(SELECTED)))
+            .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
             .cursor_pointer()
             .group("output")
             .child(probe)
             .child(
-                div().flex_1().h(px(4.)).pr(px(9.)).bg(rgb(0x515154)).child(
-                    div()
-                        .relative()
-                        .left(relative(fraction))
-                        .top(px(-4.))
-                        .w(px(9.))
-                        .h(px(12.))
-                        .rounded(px(2.))
-                        .bg(rgb(0xcccccc))
-                        .group_hover("output", |s| s.bg(rgb(ACTIVE))),
-                ),
+                div()
+                    .flex_1()
+                    .h(px(4.))
+                    .pr(px(9.))
+                    .bg(rgb(THEME.controls.slider_track))
+                    .child(
+                        div()
+                            .relative()
+                            .left(relative(fraction))
+                            .top(px(-4.))
+                            .w(px(9.))
+                            .h(px(12.))
+                            .rounded(px(THEME.radius.small))
+                            .bg(rgb(THEME.controls.slider_thumb))
+                            .group_hover("output", |s| s.bg(rgb(THEME.colors.accent))),
+                    ),
             )
             .on_mouse_down(
                 MouseButton::Left,

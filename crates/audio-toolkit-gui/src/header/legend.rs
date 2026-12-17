@@ -1,5 +1,7 @@
 use super::{row, setting};
-use crate::{comparison::signed, inspector::swatch, layout::Pane, theme::*, AudioToolkitApp};
+use crate::plots::trace_color;
+use crate::{comparison::signed, inspector::swatch, layout::Pane, AudioToolkitApp};
+use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div};
 
@@ -21,7 +23,7 @@ impl AudioToolkitApp {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .text_size(px(11.))
+            .text_size(px(THEME.font.compact))
             .children(c.visible().take(limit).map(|id| {
                 let trace = c.trace(id);
                 let r = c.current(id);
@@ -39,18 +41,22 @@ impl AudioToolkitApp {
                     .id((pane.key(), id))
                     .gap(px(5.))
                     .flex_none()
-                    .rounded(px(3.))
+                    .rounded(px(THEME.radius.control))
                     .px(px(6.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
-                    .child(swatch(trace.color, low))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
+                    .child(swatch(trace_color(id), low))
                     .child(trace.name.to_string())
                     .when(values, |s| {
                         s.child(
                             div()
                                 .w(px(56.))
                                 .text_right()
-                                .text_color(rgb(if low { DIM } else { trace.color }))
+                                .text_color(rgb(if low {
+                                    THEME.colors.muted
+                                } else {
+                                    trace_color(id)
+                                }))
                                 .child(value),
                         )
                     })
@@ -61,7 +67,7 @@ impl AudioToolkitApp {
             .when(limit < count, |s| {
                 s.child(
                     div()
-                        .text_color(rgb(DIM))
+                        .text_color(rgb(THEME.colors.muted))
                         .child(format!("+{} more", count - limit)),
                 )
             });
@@ -91,15 +97,15 @@ impl AudioToolkitApp {
                         .id("coherence")
                         .debug_selector(|| "coherence".into())
                         .px(px(5.))
-                        .rounded(px(3.))
+                        .rounded(px(THEME.radius.control))
                         .border_1()
-                        .border_color(rgb(0x444444))
+                        .border_color(rgb(THEME.plot.coherence_border))
                         .text_color(rgb(if c.display.coherence_overlay {
-                            0xeabb68
+                            THEME.plot.coherence
                         } else {
-                            0xbbbbbb
+                            THEME.plot.coherence_off
                         }))
-                        .hover(|s| s.bg(rgb(HOVER)))
+                        .hover(|s| s.bg(rgb(THEME.colors.hover)))
                         .cursor_pointer()
                         .child(if width < 350. { "Coh" } else { "Coherence" })
                         .on_click(cx.listener(|this, _, _, cx| {

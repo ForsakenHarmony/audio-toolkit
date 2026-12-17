@@ -1,6 +1,4 @@
-pub(crate) use audio_toolkit_ui::theme::root_style as workspace_style;
-pub use audio_toolkit_ui::theme::*;
-
+//! Workspace sizing and responsive layout breakpoints, in logical pixels.
 pub const WINDOW_WIDTH: f32 = 1440.0;
 pub const WINDOW_HEIGHT: f32 = 900.0;
 pub const MIN_WINDOW_WIDTH: f32 = 1000.;

@@ -1,4 +1,4 @@
-use crate::theme::{FOOTER_HEIGHT, GUTTER, TITLE_BAR_HEIGHT};
+use crate::metrics::{FOOTER_HEIGHT, GUTTER, TITLE_BAR_HEIGHT};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pane {
@@ -163,10 +163,10 @@ impl Layout {
             let height = workspace.h + TITLE_BAR_HEIGHT + FOOTER_HEIGHT;
             let viewport = Viewport {
                 width: workspace.w + 2. * GUTTER,
-                compact: height <= crate::theme::COMPACT_HEIGHT,
+                compact: height <= crate::metrics::COMPACT_HEIGHT,
                 fold_history: self
                     .fold_history
-                    .unwrap_or(height <= crate::theme::FOLDED_HISTORY_HEIGHT),
+                    .unwrap_or(height <= crate::metrics::FOLDED_HISTORY_HEIGHT),
             };
             self.root.arrange(viewport, workspace, &mut geometry);
         }

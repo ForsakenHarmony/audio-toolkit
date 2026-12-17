@@ -1,8 +1,9 @@
 use crate::{
     layout::{Axis, Divider},
-    theme::{ACTIVE, FOOTER_HEIGHT, GUTTER, TITLE_BAR_HEIGHT},
+    metrics::{FOOTER_HEIGHT, GUTTER, TITLE_BAR_HEIGHT},
     AudioToolkitApp,
 };
+use audio_toolkit_ui::theme::THEME;
 use gpui::{
     div, prelude::*, px, rgb, Context, CursorStyle, Div, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
@@ -46,9 +47,9 @@ impl AudioToolkitApp {
             .child(
                 div()
                     .size_full()
-                    .rounded(px(2.))
-                    .when(moving, |s| s.bg(rgb(ACTIVE)))
-                    .group_hover("divider", |s| s.bg(rgb(ACTIVE))),
+                    .rounded(px(THEME.radius.small))
+                    .when(moving, |s| s.bg(rgb(THEME.colors.accent)))
+                    .group_hover("divider", |s| s.bg(rgb(THEME.colors.accent))),
             )
             .on_mouse_down(
                 MouseButton::Left,

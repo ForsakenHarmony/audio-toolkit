@@ -9,17 +9,13 @@ mod tests;
 mod transfer;
 mod transport;
 
-use crate::theme::{BAR, INK};
+use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::{button, control_bounds, leader, row};
 use gpui::{div, prelude::*, px, rgb, Div, Window};
 
 pub(crate) use delay::DelayEdit;
 pub(crate) use drag::Drag;
 pub(crate) use transport::Transport;
-
-const VALUE: u32 = 0xbcbcbf;
-const CAPTION: u32 = 0xaaaaaa;
-const FIELD: u32 = 0x333335;
 
 struct Spacing {
     padding: f32,
@@ -29,7 +25,7 @@ struct Spacing {
 
 impl Spacing {
     fn for_window(window: &Window) -> Self {
-        if window.viewport_size().height <= px(crate::theme::COMPACT_HEIGHT) {
+        if window.viewport_size().height <= px(crate::metrics::COMPACT_HEIGHT) {
             Self {
                 padding: 3.,
                 gap: 2.,
@@ -51,8 +47,8 @@ impl Spacing {
             .flex_none()
             .px(px(7.))
             .py(px(self.padding))
-            .rounded(px(5.))
-            .bg(rgb(BAR))
+            .rounded(px(THEME.radius.group))
+            .bg(rgb(THEME.colors.surface))
     }
 }
 
@@ -64,6 +60,6 @@ fn body() -> Div {
         .px(px(7.))
         .pt(px(3.))
         .pb(px(4.))
-        .text_color(rgb(INK))
+        .text_color(rgb(THEME.colors.text))
         .whitespace_nowrap()
 }

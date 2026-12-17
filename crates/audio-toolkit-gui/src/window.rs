@@ -1,5 +1,5 @@
 //! Native window and application menu setup.
-use crate::{theme, AudioToolkitApp, CloseWindow};
+use crate::{metrics, AudioToolkitApp, CloseWindow};
 use gpui::{prelude::*, *};
 
 actions!(audio_toolkit, [Quit, Hide, HideOthers, ShowAll]);
@@ -7,7 +7,7 @@ actions!(audio_toolkit, [Quit, Hide, HideOthers, ShowAll]);
 pub fn open_main_window(cx: &mut App) {
     let bounds = Bounds::centered(
         None,
-        size(px(theme::WINDOW_WIDTH), px(theme::WINDOW_HEIGHT)),
+        size(px(metrics::WINDOW_WIDTH), px(metrics::WINDOW_HEIGHT)),
         cx,
     );
 
@@ -16,7 +16,7 @@ pub fn open_main_window(cx: &mut App) {
             titlebar: if cfg!(target_os = "macos") {
                 // GPUI takes the inset to the AppKit button frame, including its padding.
                 const BUTTON_HEIGHT: f32 = 16.;
-                let top = (theme::TITLE_BAR_HEIGHT - BUTTON_HEIGHT) / 2.;
+                let top = (metrics::TITLE_BAR_HEIGHT - BUTTON_HEIGHT) / 2.;
                 Some(TitlebarOptions {
                     title: None,
                     appears_transparent: true,
@@ -27,8 +27,8 @@ pub fn open_main_window(cx: &mut App) {
             },
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(
-                px(theme::MIN_WINDOW_WIDTH),
-                px(theme::MIN_WINDOW_HEIGHT),
+                px(metrics::MIN_WINDOW_WIDTH),
+                px(metrics::MIN_WINDOW_HEIGHT),
             )),
             ..Default::default()
         },

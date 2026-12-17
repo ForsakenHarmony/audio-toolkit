@@ -1,12 +1,14 @@
 //! Deterministic demo responses, independent of audio devices or project files.
 use crate::comparison::Reading;
-use std::borrow::Cow;
+use std::{borrow::Cow, ops::Range};
+
+pub(crate) const ANGLES: Range<usize> = 1..8;
+pub(crate) const LISTENING: Range<usize> = ANGLES.end..TRACES.len();
 
 #[derive(Clone)]
 pub(crate) struct Trace {
     pub name: Cow<'static, str>,
     pub source: Cow<'static, str>,
-    pub color: u32,
     pub angle: f32,
     pub arrival: f32,
     pub delay: f32,
@@ -14,11 +16,10 @@ pub(crate) struct Trace {
     pub time: f32,
 }
 
-const fn off_axis(name: &'static str, source: &'static str, color: u32, angle: f32) -> Trace {
+const fn off_axis(name: &'static str, source: &'static str, angle: f32) -> Trace {
     Trace {
         name: Cow::Borrowed(name),
         source: Cow::Borrowed(source),
-        color,
         angle,
         arrival: 2.94 + angle * 0.002,
         delay: 2.94,
@@ -31,24 +32,22 @@ pub(crate) static TRACES: [Trace; 11] = [
     Trace {
         name: Cow::Borrowed("Mic 1 · Live"),
         source: Cow::Borrowed("Live input"),
-        color: 0x70d6e5,
         angle: 0.,
         arrival: 2.94,
         delay: 2.90,
         input: 1,
         time: 0.,
     },
-    off_axis("0° On-axis", "C001", 0xffe2ef, 0.),
-    off_axis("15° Off-axis", "C002", 0xffb9e2, 15.),
-    off_axis("30° Off-axis", "C003", 0xf290dc, 30.),
-    off_axis("45° Off-axis", "C004", 0xdb82fa, 45.),
-    off_axis("60° Off-axis", "C005", 0xb099ff, 60.),
-    off_axis("75° Off-axis", "C006", 0x8d99ff, 75.),
-    off_axis("90° Off-axis", "C007", 0x678fff, 90.),
+    off_axis("0° On-axis", "C001", 0.),
+    off_axis("15° Off-axis", "C002", 15.),
+    off_axis("30° Off-axis", "C003", 30.),
+    off_axis("45° Off-axis", "C004", 45.),
+    off_axis("60° Off-axis", "C005", 60.),
+    off_axis("75° Off-axis", "C006", 75.),
+    off_axis("90° Off-axis", "C007", 90.),
     Trace {
         name: Cow::Borrowed("Front row"),
         source: Cow::Borrowed("C08"),
-        color: 0xf6c970,
         angle: 10.,
         arrival: 7.,
         delay: 6.96,
@@ -58,7 +57,6 @@ pub(crate) static TRACES: [Trace; 11] = [
     Trace {
         name: Cow::Borrowed("Center"),
         source: Cow::Borrowed("C09"),
-        color: 0x85d49e,
         angle: 23.,
         arrival: 11.,
         delay: 10.96,
@@ -68,7 +66,6 @@ pub(crate) static TRACES: [Trace; 11] = [
     Trace {
         name: Cow::Borrowed("Rear fill"),
         source: Cow::Borrowed("C010"),
-        color: 0xfa8f9b,
         angle: 36.,
         arrival: 15.,
         delay: 14.96,
@@ -90,11 +87,9 @@ impl Trace {
     }
 
     pub fn snapshot(&self, take: usize) -> Self {
-        const COLORS: [u32; 5] = [0x91b6ff, 0xde91d5, 0xc6da73, 0x60bdac, 0xe9a079];
         Self {
             name: format!("Mic {} · Take {take}", self.input).into(),
             source: format!("C{:03}", take + TRACES.len() - 1).into(),
-            color: COLORS[(take - 1) % COLORS.len()],
             ..self.clone()
         }
     }

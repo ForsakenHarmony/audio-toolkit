@@ -9,10 +9,10 @@ mod header;
 mod history;
 mod inspector;
 mod layout;
+mod metrics;
 mod pane;
 mod plots;
 mod project;
-mod theme;
 mod window;
 mod workspace;
 

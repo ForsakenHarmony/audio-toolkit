@@ -1,3 +1,4 @@
+use audio_toolkit_ui::theme::{with_alpha, THEME};
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
@@ -6,12 +7,9 @@ use gpui::{
     Pixels, StrokeOptions, TextAlign, Window,
 };
 
-use audio_toolkit_ui::{row, theme::BG};
-
-const CAPTION: u32 = 0xaaaaaa;
+use audio_toolkit_ui::row;
 
 const DEFAULTS: [f32; 2] = [-0.8, 4.0];
-const REF: u32 = 0xf4ce81;
 
 /// The sample function takes milliseconds relative to this trace's arrival.
 pub struct ImpulseTrace {
@@ -155,8 +153,8 @@ impl RenderOnce for ImpulsePlot {
                 .h(px(15.))
                 .mb(px(5.))
                 .px(px(8.))
-                .text_size(px(10.5))
-                .text_color(rgb(CAPTION))
+                .text_size(px(THEME.font.caption))
+                .text_color(rgb(THEME.colors.caption))
                 .child(caption),
         )
     }
@@ -181,7 +179,7 @@ fn handle(
             "Window end"
         })
         .aria_value(format!("{ms:.2} ms"))
-        .focus_visible(|s| s.bg(rgba(0xb39aff33)))
+        .focus_visible(|s| s.bg(with_alpha(THEME.colors.accent, THEME.opacity.window_focus)))
         .absolute()
         .debug_selector(move || format!("impulse-edge-{index}"))
         .left(relative(
@@ -223,8 +221,8 @@ fn handle(
                 .h_full()
                 .bg(linear_gradient(
                     180.,
-                    linear_color_stop(rgba(0x92afc699), 0.),
-                    linear_color_stop(rgba(0x92afc64d), 1.),
+                    linear_color_stop(rgba(THEME.plot.window_top_rgba), 0.),
+                    linear_color_stop(rgba(THEME.plot.window_bottom_rgba), 1.),
                 )),
         )
         .child(
@@ -234,9 +232,9 @@ fn handle(
                 .left(px(2.))
                 .w(px(8.))
                 .h(px(9.))
-                .rounded(px(2.))
-                .bg(rgb(0x95adc2))
-                .hover(|style| style.bg(rgb(0xffffff))),
+                .rounded(px(THEME.radius.small))
+                .bg(rgb(THEME.plot.window_handle))
+                .hover(|style| style.bg(rgb(THEME.colors.emphasis))),
         )
 }
 
@@ -258,21 +256,28 @@ fn draw(
     let x = |ms| width * axis.fraction(ms);
     let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
     for t in axis.ticks() {
-        window.paint_quad(fill(rect(x(t).round(), 0., 1., height), rgb(0x242427)));
+        window.paint_quad(fill(
+            rect(x(t).round(), 0., 1., height),
+            rgb(THEME.plot.minor),
+        ));
     }
     for value in [-0.5, 0., 0.5] {
-        let color = if value == 0. { 0x606062 } else { 0x323235 };
+        let color = if value == 0. {
+            THEME.plot.zero
+        } else {
+            THEME.plot.horizontal
+        };
         window.paint_quad(fill(rect(0., y(value).round(), width, 1.), rgb(color)));
     }
     let [left, right] = edges.map(|ms| x(axis.reference + ms).clamp(0., width));
     window.paint_quad(fill(
         rect(left, 20., right - left, height - 20.),
-        rgba(0x87b7df12),
+        rgba(THEME.plot.window_fill_rgba),
     ));
     for i in (20..height as usize).step_by(6) {
         window.paint_quad(fill(
             rect(x(axis.reference) - 0.5, i as f32, 1., 3.),
-            rgb(REF),
+            rgb(THEME.plot.reference),
         ));
     }
 
@@ -306,7 +311,7 @@ fn draw(
     let peak = &data.primary;
     window.paint_quad(fill(
         rect(x(axis.peak(peak)) - 0.5, 0., 1., height),
-        rgba(0xdadff090),
+        rgba(THEME.plot.arrival_rgba),
     ));
 
     for (bounds, angle) in [
@@ -319,8 +324,8 @@ fn draw(
             bounds,
             linear_gradient(
                 angle,
-                linear_color_stop(rgb(BG), 0.23),
-                linear_color_stop(rgba(BG << 8), 1.),
+                linear_color_stop(rgb(THEME.colors.panel), 0.23),
+                linear_color_stop(with_alpha(THEME.colors.panel, 0.), 1.),
             ),
         ));
     }
@@ -328,17 +333,20 @@ fn draw(
     let mut label = |text: &str, color: u32, x, y: f32, center| {
         let mut run = window.text_style().to_run(text.len());
         run.color = rgb(color).into();
-        let line = window
-            .text_system()
-            .shape_line(text.to_owned().into(), px(10.5), &[run], None);
+        let line = window.text_system().shape_line(
+            text.to_owned().into(),
+            px(THEME.font.plot),
+            &[run],
+            None,
+        );
         let offset = if center {
             f32::from(line.width) / 2.
         } else {
             0.
         };
         let _ = line.paint(
-            at(x - offset, y - 6.),
-            px(12.),
+            at(x - offset, y - THEME.font.plot_line / 2.),
+            px(THEME.font.plot_line),
             TextAlign::Left,
             None,
             window,
@@ -349,7 +357,7 @@ fn draw(
         .into_iter()
         .enumerate()
     {
-        label(text, 0xaaaab0, 8., y(1. - 0.5 * i as f32), false);
+        label(text, THEME.plot.label, 8., y(1. - 0.5 * i as f32), false);
     }
     for (i, t) in axis.ticks().into_iter().enumerate() {
         let is_ref = axis.relative && i == 0;
@@ -364,7 +372,11 @@ fn draw(
         if pos >= 39. {
             label(
                 &text,
-                if is_ref { REF } else { 0xaaaab0 },
+                if is_ref {
+                    THEME.plot.reference
+                } else {
+                    THEME.plot.label
+                },
                 pos.round() + 0.5,
                 height - 9.,
                 true,

@@ -1,4 +1,4 @@
-use crate::theme::{ACTIVE, SELECTED};
+use crate::theme::THEME;
 use gpui::{div, prelude::*, px, rgb};
 use gpui_base::Switch;
 
@@ -12,9 +12,12 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
         .flex_none()
         .items_center()
         .h(px(18.))
-        .focus_visible(|s| s.bg(rgb(SELECTED)).text_color(rgb(ACTIVE)))
+        .focus_visible(|s| {
+            s.bg(rgb(THEME.colors.selected()))
+                .text_color(rgb(THEME.colors.accent))
+        })
         .cursor_pointer()
-        .hover(|s| s.text_color(rgb(ACTIVE)))
+        .hover(|s| s.text_color(rgb(THEME.colors.accent)))
         .w(px(61.))
         .gap_0()
         .child(
@@ -30,12 +33,21 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
                 .p(px(2.))
                 .w(px(26.))
                 .h(px(14.))
-                .rounded(px(3.))
-                .bg(rgb(if on { SELECTED } else { 0x444447 }))
-                .child(div().size(px(10.)).rounded(px(2.)).bg(rgb(if on {
-                    ACTIVE
+                .rounded(px(THEME.radius.control))
+                .bg(rgb(if on {
+                    THEME.colors.selected()
                 } else {
-                    0xbcbcbf
-                }))),
+                    THEME.chrome.menu_border
+                }))
+                .child(
+                    div()
+                        .size(px(10.))
+                        .rounded(px(THEME.radius.small))
+                        .bg(rgb(if on {
+                            THEME.colors.accent
+                        } else {
+                            THEME.colors.value
+                        })),
+                ),
         )
 }

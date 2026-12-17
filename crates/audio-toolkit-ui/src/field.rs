@@ -1,3 +1,4 @@
+use crate::theme::THEME;
 use gpui::{canvas, div, fill, point, prelude::*, px, rgb, size, Bounds, Div, Pixels};
 use std::{cell::Cell, rc::Rc};
 
@@ -30,7 +31,7 @@ pub fn leader() -> impl IntoElement {
                 let length = px((width - x).min(3) as f32);
                 window.paint_quad(fill(
                     Bounds::new(start, size(length, px(1.))),
-                    rgb(0x414143),
+                    rgb(THEME.controls.leader),
                 ));
             }
         },

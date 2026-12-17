@@ -1,10 +1,12 @@
 mod legend;
+use crate::plots::trace_color;
 use crate::{
     inspector::swatch,
     layout::{Pane, Rect},
-    theme::*,
+    metrics::*,
     AudioToolkitApp,
 };
+use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, svg, Context, Div, IntoElement};
 
@@ -19,13 +21,17 @@ fn down(active: bool) -> impl IntoElement {
         .data(DOWN)
         .size(px(9.))
         .flex_none()
-        .text_color(rgb(if active { ACTIVE } else { DIM }))
+        .text_color(rgb(if active {
+            THEME.colors.accent
+        } else {
+            THEME.colors.muted
+        }))
 }
 
 fn setting(value: &'static str) -> Div {
     row()
         .gap(px(4.))
-        .rounded(px(3.))
+        .rounded(px(THEME.radius.control))
         .child(value)
         .child(down(false))
 }
@@ -36,10 +42,9 @@ fn grip() -> Div {
         .flex_col()
         .gap(px(2.))
         .children((0..3).map(|_| {
-            div()
-                .flex()
-                .gap(px(2.))
-                .children((0..2).map(|_| div().size(px(2.)).rounded_full().bg(rgb(0x838386))))
+            div().flex().gap(px(2.)).children(
+                (0..2).map(|_| div().size(px(2.)).rounded_full().bg(rgb(THEME.chrome.grip))),
+            )
         }))
 }
 
@@ -68,8 +73,8 @@ impl AudioToolkitApp {
             .pl(px(2.))
             .pr(px(6.))
             .flex_none()
-            .rounded(px(3.))
-            .hover(|s| s.bg(rgb(HOVER)))
+            .rounded(px(THEME.radius.control))
+            .hover(|s| s.bg(rgb(THEME.colors.hover)))
             .cursor_pointer()
             .when(wide && matches!(pane, Pane::Magnitude | Pane::Phase), |s| {
                 s.min_w(px(83.4))
@@ -123,7 +128,7 @@ impl AudioToolkitApp {
                         .flex_1()
                         .text_right()
                         .pr(px(6.))
-                        .text_color(rgb(DIM))
+                        .text_color(rgb(THEME.colors.muted))
                         .child(badge),
                 )
                 .when(rect.w > 330., |s| s.child("Input spectrum · dBFS"))
@@ -154,10 +159,11 @@ impl AudioToolkitApp {
                 head.child(div().flex_1())
                     .when(rect.w > 350., |s| {
                         s.child(
-                            row()
-                                .gap(px(7.))
-                                .child(time)
-                                .child(div().text_color(rgb(DIM)).child(h.level(c.cursor_hz))),
+                            row().gap(px(7.)).child(time).child(
+                                div()
+                                    .text_color(rgb(THEME.colors.muted))
+                                    .child(h.level(c.cursor_hz)),
+                            ),
                         )
                     })
                     .when(wide, |s| {
@@ -167,8 +173,8 @@ impl AudioToolkitApp {
                                 .pl(px(9.))
                                 .h(px(12.))
                                 .border_l_1()
-                                .border_color(rgb(HOVER))
-                                .text_color(rgb(DIM))
+                                .border_color(rgb(THEME.colors.hover))
+                                .text_color(rgb(THEME.colors.muted))
                                 .gap(px(5.))
                                 .child("−85")
                                 .child(crate::history::ramp())
@@ -196,7 +202,7 @@ impl AudioToolkitApp {
                     .unwrap_or(0);
                 head.child(row().gap(px(7.)).ml(px(5.)).children(
                     c.visible().take(2).enumerate().map(|(i, id)| {
-                        let color = c.trace(id).color;
+                        let color = trace_color(id);
                         row()
                             .gap(px(3.))
                             .text_color(rgb(color))
@@ -236,7 +242,7 @@ impl AudioToolkitApp {
                         .flex_1()
                         .text_right()
                         .pr(px(6.))
-                        .text_color(rgb(0xb4b4b6))
+                        .text_color(rgb(THEME.chrome.status))
                         .child(badge),
                 )
             }
@@ -251,12 +257,17 @@ impl AudioToolkitApp {
                 .opacity(0.)
                 .group_hover("title", |s| s.opacity(1.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(HOVER)))
+                .hover(|s| s.bg(rgb(THEME.colors.hover)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.workspace.layout_mut().toggle_maximize(pane);
                     cx.notify();
                 }))
-                .child(svg().data(MAXIMIZE).size(px(12.)).text_color(rgb(INK))),
+                .child(
+                    svg()
+                        .data(MAXIMIZE)
+                        .size(px(12.))
+                        .text_color(rgb(THEME.colors.text)),
+                ),
         )
     }
 }

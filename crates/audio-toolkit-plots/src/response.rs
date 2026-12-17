@@ -1,4 +1,5 @@
-use super::{frequency_at, frequency_x, Plot, Series, COHERENCE};
+use super::{frequency_at, frequency_x, Plot, Series};
+use audio_toolkit_ui::theme::THEME;
 use gpui::{point, px, rgb, PathBuilder, Window};
 
 #[derive(Clone, Copy)]
@@ -62,11 +63,18 @@ impl Plot {
             return Vec::new();
         };
         if self.series.shows_coherence() {
-            self.curve(window, primary, COHERENCE, 1.1, false, |sample| {
-                sample
-                    .coherence
-                    .map(|v| (self.bottom - v * (self.bottom - self.top), false))
-            });
+            self.curve(
+                window,
+                primary,
+                THEME.plot.coherence,
+                1.1,
+                false,
+                |sample| {
+                    sample
+                        .coherence
+                        .map(|v| (self.bottom - v * (self.bottom - self.top), false))
+                },
+            );
         }
         let mut dots = Vec::with_capacity(traces.len());
         let phase = matches!(axis, ResponseAxis::Phase { .. });
