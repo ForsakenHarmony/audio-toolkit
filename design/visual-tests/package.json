@@ -1,0 +1,15 @@
+{
+  "name": "audio-toolkit-visual-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "visual": "npm run reference && npm run compare",
+    "reference": "node capture.mjs",
+    "compare": "node compare.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "pngjs": "7.0.0"
+  }
+}
