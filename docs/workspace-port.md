@@ -1,0 +1,46 @@
+# Native workspace and visual reference
+
+Run `cargo run -p audio-toolkit` to open the native Compare workspace. [Q](../design/prototypes/workspace.html) remains the visual and interaction reference. The native app uses the same Atkinson Hyperlegible fonts, Volt artwork and Iris theme.
+
+## Native workspace
+
+Compare opens with the cursor pinned at 1,600 Hz. Select A in Project and Shift-click another row for B. Check the tree badges, legend, cursor dots and Inspector together. Select B as A to swap the pair and reverse the sign of the difference. Resize the window to check the pinned frequency.
+
+Drag a grip onto another pane or use a pane name to swap views. Drag a divider to resize the panes on either side. Double-click a divider to restore its default position, or use Reset layout to restore all sizes and pane positions. Double-click a header to maximize or restore a pane. Scrub the spectrograph history or drag the ends of the impulse window.
+
+Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the bars with the selected spectrograph row.
+
+Click **+** to copy the current layout. Double-click a tab or the project name to edit it in place. Press Enter or click away to save, or Escape to cancel. Cancelling a new copy discards it. **Reset layout** restores a copy to the arrangement it had when created. **Remove layout** in the project menu is available for copies only. Names and layouts last for the current session.
+
+## Try the simulated controls
+
+The app runs on [simulated responses](../crates/audio-toolkit-gui/src/demo.rs) and a looping minute of spectrograph history. No audio device is opened. The generator produces no sound. Device details, levels, alignment and captures are for exercising the UI.
+
+- In Live, use **Space** with the workspace focused to pause or resume. Turn pink noise off to hold the plots. Turning it back on ramps the meters up over one second. The output level is limited to −6 dBFS.
+- In Transfer, change the input, averaging and smoothing. Click the reference delay to type a value or drag sideways anywhere on the joined control. Each pixel adjusts the delay by 0.01 ms. **Escape** cancels a drag. **Find & align** uses the simulated input's arrival time.
+- Press **C** or click **Capture trace** to select a frozen take under **Measurements → Saved traces**. Takes retain the input, delay and simulated response at that instant. Averaging and smoothing are shared display settings. Takes last until the app closes.
+- Right-click a trace in Project to choose A or B, solo the row or toggle visibility. In a dropdown use the arrow keys to highlight an option, Enter to accept or Escape to cancel.
+- Choose an impulse time range in the pane header. Ref zoom aligns each peak to its reference delay. Fixed ranges show absolute time and expand to include the selected peaks. Drag the window edges or use Left and Right when focused. The visual window leaves the frequency response ungated.
+
+## Where to make changes
+
+| Area | Rust | HTML reference |
+| --- | --- | --- |
+| Project name, layout tabs and commands | [Workspace](../crates/audio-toolkit-gui/src/workspace.rs) and [title bar](../crates/audio-toolkit-gui/src/chrome/titlebar.rs) | [Title bar](../design/prototypes/titlebar.js) |
+| Pane placement, divider positions and compact layouts | [Layout](../crates/audio-toolkit-gui/src/layout.rs) and [pane frame](../crates/audio-toolkit-gui/src/pane.rs) | [Layout](../design/prototypes/layout.js) |
+| A/B selection, visible traces and cursor readings | [Comparison](../crates/audio-toolkit-gui/src/comparison.rs) and [selection](../crates/audio-toolkit-gui/src/comparison/selection.rs) | [Comparison](../design/prototypes/compare.js) |
+| Simulated data and presentation | [Demo](../crates/audio-toolkit-gui/src/demo.rs) and [plot adapters](../crates/audio-toolkit-gui/src/plots.rs) | [Demo](../design/prototypes/demo.js) |
+| Frequency axis, grid, response curves and edge fades | [Frequency plots](../crates/audio-toolkit-plots/src/lib.rs) | [Plot drawing](../design/prototypes/plots.js) |
+| Impulse overlay and draggable time window | [Impulse plot](../crates/audio-toolkit-plots/src/impulse.rs) | [Impulse](../design/prototypes/impulse.js) |
+| Live and Transfer | [Panels](../crates/audio-toolkit-gui/src/controls.rs) and [reusable controls](../crates/audio-toolkit-ui/src/lib.rs) | [Controls](../design/prototypes/controls.js) |
+| Spectrograph timeline | [History](../crates/audio-toolkit-gui/src/history.rs) | [History](../design/prototypes/history.js) |
+
+A layout stores pane positions and focus. Every layout reads the same comparison. The GUI supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
+
+The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
+
+## Visual checks
+
+The [capture example](../crates/audio-toolkit-gui/examples/capture_workspace.rs) uses a frozen first frame without OS window controls. Attaching a layout observer to a normal window only reports bounds. It leaves the clock and native control spacing alone.
+
+Follow the [visual comparison guide](../design/visual-tests/README.md) for the three reference sizes. Check geometry against the HTML reference. Check exact pixels against a previous native render at the same scale on the same platform. Test OS window controls and window dragging separately in the desktop app.

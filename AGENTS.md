@@ -2,9 +2,9 @@
 
 ## Project Overview
 
-Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. It is still early-stage and currently centered on a single crate, `crates/audio-toolkit`.
+Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. The current workspace runs on simulated data.
 
-The project uses `jj` for version control. New application code should live under `crates/audio-toolkit/src/`, with UI, state, and audio logic split into focused modules as the crate grows.
+The project uses `jj` for version control. Keep application state and behavior in `audio-toolkit-gui` and reusable rendering and controls in their respective libraries.
 
 ## Build & Run
 
@@ -12,15 +12,18 @@ The project uses `jj` for version control. New application code should live unde
 - `cargo check --workspace`: fast type-check for the whole workspace.
 - `cargo build --workspace` and `cargo build --release`: debug or optimized builds.
 - `cargo test --workspace`: run all Rust tests.
-- `cargo test -p audio-toolkit`: run tests only for the app crate.
+- `cargo test -p audio-toolkit-gui`: run tests only for the GUI crate.
 - `cargo clippy --workspace --all-targets`: lint for common correctness and style issues.
 - `cargo fmt --all`: format before opening a PR.
 
-The first build can be slow because `gpui` is fetched from the upstream Zed repository.
+The workspace uses GPUI Fast with the `gpui` dependency name.
 
 ## Workspace Structure
 
 - `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
+- `crates/audio-toolkit-gui/`: desktop workspace, layout, controls and simulated data.
+- `crates/audio-toolkit-plots/`: frequency and impulse plotting.
+- `crates/audio-toolkit-ui/`: GPUI controls, theme and bundled fonts.
 - `docs/roadmap.md`: internal product roadmap.
 - `docs/ideas.md`: unscheduled idea pool.
 - `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.
@@ -41,7 +44,7 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 ## Conventions
 
 - Standard Rust style: 4-space indentation, `snake_case` for functions/modules, `CamelCase` for types, and `SCREAMING_SNAKE_CASE` for constants.
-- Unit tests go in `#[cfg(test)]` modules; integration tests go under `crates/audio-toolkit/tests/`.
+- Unit tests go in `#[cfg(test)]` modules; integration tests go under the relevant crate’s `tests/` directory.
 - Commit messages should follow Conventional Commits, for example `feat(ui): add measurement workspace` or `fix(audio): clamp invalid channel count`.
 - Every change should pass `cargo check`, `cargo test`, `cargo clippy`, and `cargo fmt --all`.
 
