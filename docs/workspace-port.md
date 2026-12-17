@@ -4,6 +4,8 @@ Run `cargo run -p audio-toolkit` to open the native Compare workspace. [Q](../de
 
 ## Native workspace
 
+![Native Compare layout with two simulated traces at 1100 × 700](workspace.png)
+
 Compare opens with the cursor pinned at 1,600 Hz. Select A in Project and Shift-click another row for B. Check the tree badges, legend, cursor dots and Inspector together. Select B as A to swap the pair and reverse the sign of the difference. Resize the window to check the pinned frequency.
 
 Drag a grip onto another pane or use a pane name to swap views. Drag a divider to resize the panes on either side. Double-click a divider to restore its default position, or use Reset layout to restore all sizes and pane positions. Double-click a header to maximize or restore a pane. Scrub the spectrograph history or drag the ends of the impulse window.
