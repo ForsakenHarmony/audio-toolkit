@@ -1,0 +1,416 @@
+//! Shared single-line editor with native text input, selection and clipboard support.
+use crate::theme::ACTIVE;
+use gpui::{
+    canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
+    DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ShapedLine, TextAlign,
+    UTF16Selection, Window,
+};
+use std::{cell::Cell, ops::Range, rc::Rc};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Truncate at a Unicode scalar boundary within the platform's UTF-16 budget.
+pub fn utf16_prefix(text: &str, mut units: usize) -> &str {
+    for (index, ch) in text.char_indices() {
+        if ch.len_utf16() > units {
+            return &text[..index];
+        }
+        units -= ch.len_utf16();
+    }
+    text
+}
+
+#[derive(Clone, Copy)]
+pub enum EditorStyle {
+    /// Expand with the text, up to a fixed or viewport-relative width.
+    Text {
+        left: f32,
+        right: f32,
+        max_width: DefiniteLength,
+    },
+    /// A centered number that fills the available space in a composite control.
+    Number,
+}
+
+pub struct InlineEditor {
+    id: &'static str,
+    label: &'static str,
+    max_utf16: usize,
+    focus: FocusHandle,
+    text: String,
+    style: EditorStyle,
+    // These are UTF-8 byte offsets. Only the platform input interface uses UTF-16.
+    anchor: usize,
+    caret: usize,
+    marked: Option<Range<usize>>,
+    line: Option<ShapedLine>,
+    origin: Rc<Cell<Point<Pixels>>>,
+}
+
+impl Focusable for InlineEditor {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl InlineEditor {
+    /// Start with all text selected. The parent decides when to commit or cancel.
+    pub fn new(
+        id: &'static str,
+        label: &'static str,
+        text: &str,
+        style: EditorStyle,
+        max_utf16: usize,
+        cx: &Context<Self>,
+    ) -> Self {
+        let text = utf16_prefix(text, max_utf16);
+        Self {
+            id,
+            label,
+            max_utf16,
+            focus: cx
+                .focus_handle()
+                .tab_stop(matches!(style, EditorStyle::Number)),
+            text: text.into(),
+            style,
+            anchor: 0,
+            caret: text.len(),
+            marked: None,
+            line: None,
+            origin: Rc::default(),
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn composing(&self) -> bool {
+        self.marked.is_some()
+    }
+
+    fn selection(&self) -> Range<usize> {
+        self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    }
+
+    fn select(&mut self, index: usize, extend: bool, window: &Window, cx: &mut Context<Self>) {
+        self.caret = index;
+        if !extend {
+            self.anchor = index;
+        }
+        window.notify_text_selection_changed(&self.focus);
+        cx.notify();
+    }
+
+    fn index_at(&self, x: Pixels) -> usize {
+        self.line
+            .as_ref()
+            .map_or(0, |line| line.closest_index_for_x(x - self.origin.get().x))
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.marked.is_some() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        let command = modifiers.platform || modifiers.control;
+        let selection = self.selection();
+        match key {
+            "a" if command => {
+                self.anchor = 0;
+                self.select(self.text.len(), true, window, cx);
+            }
+            "c" | "x" if command => {
+                if !selection.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(self.text[selection].into()));
+                    if key == "x" {
+                        self.replace_text_in_range(None, "", window, cx);
+                    }
+                }
+            }
+            "v" if command => {
+                if let Some(item) = cx.read_from_clipboard() {
+                    self.paste(item, window, cx);
+                }
+            }
+            "left" | "right" | "home" | "end" | "backspace" | "delete" => {
+                let left = matches!(key, "left" | "home" | "backspace");
+                let delete = matches!(key, "backspace" | "delete");
+                let next = if command || matches!(key, "home" | "end") {
+                    if left {
+                        0
+                    } else {
+                        self.text.len()
+                    }
+                } else if !selection.is_empty() && !modifiers.shift {
+                    if left {
+                        selection.start
+                    } else {
+                        selection.end
+                    }
+                } else if left {
+                    self.text[..self.caret]
+                        .grapheme_indices(true)
+                        .next_back()
+                        .map_or(0, |(i, _)| i)
+                } else {
+                    self.caret
+                        + self.text[self.caret..]
+                            .graphemes(true)
+                            .next()
+                            .map_or(0, str::len)
+                };
+                if delete {
+                    if selection.is_empty() {
+                        self.anchor = next;
+                    }
+                    self.replace_text_in_range(None, "", window, cx);
+                } else {
+                    self.select(next, modifiers.shift, window, cx);
+                }
+            }
+            // Printable keys must propagate to the platform input handler.
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn to_bytes(&self, range: Range<usize>) -> Range<usize> {
+        utf16_prefix(&self.text, range.start).len()..utf16_prefix(&self.text, range.end).len()
+    }
+
+    fn to_utf16(&self, range: Range<usize>) -> Range<usize> {
+        self.text[..range.start].encode_utf16().count()
+            ..self.text[..range.end].encode_utf16().count()
+    }
+
+    fn replace(&mut self, range: Option<Range<usize>>, text: &str) -> Range<usize> {
+        let range = range
+            .map(|r| self.to_bytes(r))
+            .or(self.marked.take())
+            .unwrap_or_else(|| self.selection());
+        let remaining = self.text[..range.start].encode_utf16().count()
+            + self.text[range.end..].encode_utf16().count();
+        let clean = text.replace(['\n', '\r'], " ");
+        let inserted = utf16_prefix(&clean, self.max_utf16.saturating_sub(remaining));
+        let start = range.start;
+        self.text.replace_range(range, inserted);
+        self.caret = start + inserted.len();
+        self.anchor = self.caret;
+        start..self.caret
+    }
+}
+
+impl EntityInputHandler for InlineEditor {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let range = self.to_bytes(range);
+        *adjusted = Some(self.to_utf16(range.clone()));
+        Some(self.text[range].into())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.to_utf16(self.selection()),
+            reversed: self.anchor > self.caret,
+        })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked.clone().map(|range| self.to_utf16(range))
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace(range, text);
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let inserted = self.replace(range, text);
+        if let Some(selection) = selected {
+            let marked = &self.text[inserted.clone()];
+            self.anchor = inserted.start + utf16_prefix(marked, selection.start).len();
+            self.caret = inserted.start + utf16_prefix(marked, selection.end).len();
+        }
+        self.marked = (!inserted.is_empty()).then_some(inserted);
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let line = self.line.as_ref()?;
+        let bytes = self.to_bytes(range);
+        let x = self.origin.get().x;
+        Some(Bounds::from_corners(
+            point(x + line.x_for_index(bytes.start), bounds.top()),
+            point(x + line.x_for_index(bytes.end), bounds.bottom()),
+        ))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        Some(self.to_utf16(0..self.index_at(point.x)).end)
+    }
+}
+
+impl Render for InlineEditor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut run = window.text_style().to_run(self.text.len());
+        run.color = rgb(0xffffff).into();
+        let line = window
+            .text_system()
+            .shape_line(self.text.clone().into(), px(12.), &[run], None);
+        self.line = Some(line.clone());
+        let id = self.id;
+        let editor = div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .track_focus(&self.focus)
+            .aria_label(self.label)
+            .aria_value(self.text.clone());
+        let editor = match self.style {
+            EditorStyle::Number => editor.size_full().role(gpui::Role::NumberInput),
+            EditorStyle::Text {
+                left,
+                right,
+                max_width,
+            } => {
+                let max =
+                    max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
+                let width = (line.width + px(left + right)).max(px(60.)).min(max);
+                editor
+                    .role(gpui::Role::TextInput)
+                    .flex_none()
+                    .w(width)
+                    .pl(px(left - 1.))
+                    .pr(px(right - 1.))
+                    .h(px(21.))
+                    .rounded(px(3.))
+                    .bg(rgb(0x272729))
+                    .border_1()
+                    .border_color(rgb(ACTIVE))
+            }
+        };
+        editor
+            .cursor_text()
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.select(
+                        this.index_at(event.position.x),
+                        event.modifiers.shift,
+                        window,
+                        cx,
+                    );
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if event.dragging() {
+                    this.select(this.index_at(event.position.x), true, window, cx);
+                }
+            }))
+            .child(
+                div()
+                    .size_full()
+                    .overflow_hidden()
+                    .child(self.text_surface(line, cx)),
+            )
+    }
+}
+
+impl InlineEditor {
+    fn text_surface(&self, line: ShapedLine, cx: &Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let focus = self.focus.clone();
+        let origin = self.origin.clone();
+        let selection = self.selection();
+        let marked = self.marked.clone();
+        let caret = line.x_for_index(self.caret);
+        let numeric = matches!(self.style, EditorStyle::Number);
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, cx| {
+                window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
+                let x = bounds.left() - (caret - bounds.size.width + px(1.)).max(px(0.))
+                    + if numeric {
+                        ((bounds.size.width - line.width) / 2.).max(px(0.))
+                    } else {
+                        px(0.)
+                    };
+                let y = bounds.top() + px(2.);
+                origin.set(point(x, y));
+                let rect = |range: Range<usize>, top, bottom| {
+                    let start = x + line.x_for_index(range.start);
+                    let end = (x + line.x_for_index(range.end)).max(start + px(1.));
+                    Bounds::from_corners(point(start, y + px(top)), point(end, y + px(bottom)))
+                };
+                let color = if selection.is_empty() {
+                    0xffffff
+                } else {
+                    0x594a88
+                };
+                window.paint_quad(fill(rect(selection, 0., 15.), rgb(color)));
+                if let Some(mark) = marked {
+                    window.paint_quad(fill(rect(mark, 14., 15.), rgb(ACTIVE)));
+                }
+                let _ = line.paint(point(x, y), px(15.), TextAlign::Left, None, window, cx);
+            },
+        )
+        .size_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_limit_never_splits_a_surrogate_pair() {
+        let text = "A𝄞BC";
+        assert_eq!(utf16_prefix(text, 0), "");
+        assert_eq!(utf16_prefix(text, 2), "A");
+        assert_eq!(utf16_prefix(text, 3), "A𝄞");
+        assert_eq!(utf16_prefix(text, 5), text);
+    }
+}

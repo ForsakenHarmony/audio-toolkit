@@ -1,0 +1,224 @@
+//! Frequency and impulse plots for GPUI.
+//! Callers supply display data. Plotting never queries a project or a live source.
+
+mod fade;
+mod frequency;
+mod grid;
+mod impulse;
+mod response;
+
+use audio_toolkit_ui::theme;
+use gpui::{
+    canvas, fill, point, px, rgb, rgba, size, App, Bounds, ContentMask, IntoElement, Pixels,
+    Styled, TextAlign, Window,
+};
+
+use fade::Edge;
+pub use frequency::{format_hz, frequency_at, frequency_x};
+use grid::label;
+pub use impulse::{ImpulsePlot, ImpulseTrace};
+pub use response::{ResponseAxis, Sample, Trace};
+
+const COHERENCE: u32 = 0xeabb68;
+const SPECTRUM_MAX_DB: f32 = -18.;
+const SPECTRUM_RANGE_DB: f32 = 72.;
+
+/// Common horizontal scale and cursor for the stacked frequency views.
+pub struct FrequencyPlot {
+    pub cursor_hz: f32,
+    pub nyquist_hz: f32,
+    pub minor_grid: bool,
+}
+
+enum Series {
+    Response(ResponseAxis, Vec<Trace>),
+    History { back: f32, span: f32, stopped: bool },
+    Spectrum(Vec<Option<f32>>),
+}
+
+impl FrequencyPlot {
+    /// The first trace is emphasized and drawn on top of the others.
+    pub fn response(self, axis: ResponseAxis, traces: Vec<Trace>) -> impl IntoElement {
+        self.canvas(Series::Response(axis, traces))
+    }
+
+    /// Transparent axes over a spectrograph. Offset and visible span are in seconds.
+    pub fn history(self, back: f32, span: f32, stopped: bool) -> impl IntoElement {
+        self.canvas(Series::History {
+            back,
+            span,
+            stopped,
+        })
+    }
+
+    /// Levels in dB for equal-width logarithmic bands. Missing bands are left blank.
+    pub fn spectrum(self, levels: Vec<Option<f32>>) -> impl IntoElement {
+        self.canvas(Series::Spectrum(levels))
+    }
+
+    fn canvas(self, series: Series) -> impl IntoElement {
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, cx| {
+                if bounds.size.width < px(80.) || bounds.size.height < px(48.) {
+                    return;
+                }
+                window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    Plot::new(self, series, bounds).paint(window, cx);
+                });
+            },
+        )
+        .size_full()
+    }
+}
+
+struct Plot {
+    scale: FrequencyPlot,
+    series: Series,
+    bounds: Bounds<Pixels>,
+    width: f32,
+    height: f32,
+    top: f32,
+    bottom: f32,
+    overlap: f32,
+    cursor: f32,
+}
+
+impl Plot {
+    fn new(scale: FrequencyPlot, series: Series, bounds: Bounds<Pixels>) -> Self {
+        let width = f32::from(bounds.size.width).round();
+        let height = f32::from(bounds.size.height).round();
+        let overlap = if series.is_phase() {
+            ((height - 40.) * 0.12).min(18.)
+        } else {
+            0.
+        };
+        let (top, bottom) = match series {
+            Series::History { .. } => (20., height),
+            Series::Spectrum(_) => (30., height),
+            _ => (30. + overlap / 2., height - 10. - overlap / 2.),
+        };
+        Self {
+            series,
+            bounds,
+            width,
+            height,
+            top,
+            bottom,
+            overlap,
+            cursor: frequency_x(scale.cursor_hz) * width,
+            scale,
+        }
+    }
+
+    fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds::new(self.bounds.origin + point(px(x), px(y)), size(px(w), px(h)))
+    }
+
+    fn paint(&self, window: &mut Window, cx: &mut App) {
+        let tag = label(window, format_hz(self.scale.cursor_hz), theme::ACTIVE);
+        let half = f32::from(tag.width) / 2. + 4.;
+        let tag_x = self.cursor.clamp(half + 1., self.width - half - 1.);
+        let inset = self.width * frequency_x(20.);
+        let mut labels = Vec::new();
+        self.rows(window, &mut labels, tag_x, half, inset);
+        self.columns(window, &mut labels, tag_x, half, inset);
+        let dots = match &self.series {
+            Series::History { back, .. } => {
+                if *back > 0. {
+                    window.paint_quad(fill(
+                        self.rect(0., (self.top + self.bottom) / 2. - 0.5, self.width, 1.),
+                        rgb(0xffe9cc),
+                    ));
+                }
+                Vec::new()
+            }
+            Series::Spectrum(levels) => {
+                self.fade_grid(window, inset);
+                self.draw_spectrum(window, levels);
+                Vec::new()
+            }
+            Series::Response(axis, traces) => {
+                self.fade_grid(window, inset);
+                self.draw_traces(window, *axis, traces)
+            }
+        };
+        self.paint_cursor(window, inset);
+        for (y, color) in dots {
+            let dot = self.rect(self.cursor - 3.2, y - 3.2, 6.4, 6.4);
+            window.paint_quad(fill(dot, rgb(color)).corner_radii(px(3.2)));
+        }
+        let chip = self.rect(tag_x - half, self.height - 19., 2. * half, 18.);
+        window.paint_quad(fill(chip, rgb(theme::SELECTED)).corner_radii(px(3.)));
+        for (text, x, y) in labels {
+            let origin = self.bounds.origin + point(px(x), px(y - 6.5));
+            if matches!(self.series, Series::History { .. } | Series::Spectrum(_)) {
+                // Darken the outline behind the time and frequency scales on bright bins.
+                let outline = label(window, text.text.to_string(), theme::BG);
+                for (dx, dy) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)] {
+                    let _ = outline.paint(
+                        origin + point(px(dx), px(dy)),
+                        px(12.),
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+            }
+            let _ = text.paint(origin, px(12.), TextAlign::Left, None, window, cx);
+        }
+        let origin = chip.origin + point(px(4.), px(3.5));
+        let _ = tag.paint(origin, px(12.), TextAlign::Left, None, window, cx);
+    }
+
+    fn draw_spectrum(&self, window: &mut Window, levels: &[Option<f32>]) {
+        let step = self.width / levels.len().max(1) as f32;
+        for (i, level) in levels.iter().enumerate() {
+            let Some(db) = level else { continue };
+            let y =
+                self.top + (SPECTRUM_MAX_DB - db) / SPECTRUM_RANGE_DB * (self.bottom - self.top);
+            if y < self.bottom {
+                let bar = self.rect(i as f32 * step, y, (step - 1.).max(1.), self.bottom - y);
+                window.paint_quad(fill(bar, rgb(0x60cfdf)));
+            }
+        }
+    }
+
+    fn paint_cursor(&self, window: &mut Window, inset: f32) {
+        let blank = self.width * (1. - frequency_x(self.scale.nyquist_hz));
+        self.fade(window, Edge::Left, 1., inset);
+        self.fade(window, Edge::Right, blank.max(1.).min(inset), inset);
+        let history = matches!(self.series, Series::History { .. });
+        let start = if history { self.top as usize } else { 0 };
+        for y in (start..self.height as usize).step_by(6) {
+            window.paint_quad(fill(
+                self.rect(self.cursor - 0.5, y as f32, 1., 3.),
+                rgba(0xe5e5e5aa),
+            ));
+        }
+        if history {
+            let reach = 14f32.min((self.height - self.top) * 0.24);
+            self.fade(window, Edge::Top, self.top + 1., self.top + reach);
+            self.fade(window, Edge::Bottom, 1., reach);
+        } else if self.series.is_phase() {
+            self.fade(
+                window,
+                Edge::Top,
+                self.top - self.overlap + 1.,
+                self.top + 4.,
+            );
+            let margin = self.height - self.bottom - self.overlap;
+            self.fade(
+                window,
+                Edge::Bottom,
+                margin + 1.,
+                margin + self.overlap + 4.,
+            );
+        } else {
+            for edge in [Edge::Top, Edge::Bottom] {
+                self.fade(window, edge, 7., 28f32.min(0.24 * self.height));
+            }
+        }
+    }
+}
