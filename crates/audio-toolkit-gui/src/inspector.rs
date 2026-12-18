@@ -1,4 +1,3 @@
-use crate::plots::trace_color;
 use crate::{
     comparison::{format_hz, signed, Comparison, Reading, COHERENCE_LIMIT},
     AudioToolkitApp,
@@ -83,7 +82,7 @@ impl AudioToolkitApp {
                                     _ => "",
                                 },
                             ))
-                            .child(swatch(trace_color(id), false))
+                            .child(swatch(c.trace_color(id), false))
                             .child(div().truncate().child(trace.name.to_string()));
                         table_row(name, c.current(id))
                             .id(("reading", id))
@@ -152,7 +151,7 @@ fn details(c: &Comparison, width: f32) -> Div {
         .border_color(rgb(THEME.table.separator))
         .child(label("Details"))
         .children(ids.clone().enumerate().map(|(i, id)| {
-            let color = trace_color(id);
+            let color = c.trace_color(id);
             row(20.)
                 .flex_1()
                 .justify_end()

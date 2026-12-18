@@ -556,6 +556,7 @@ dependencies = [
 name = "audio-toolkit-ui"
 version = "0.1.0"
 dependencies = [
+ "color",
  "gpui-base",
  "gpui-fast",
  "unicode-segmentation",
@@ -980,6 +981,12 @@ dependencies = [
  "termcolor",
  "unicode-width",
 ]
+
+[[package]]
+name = "color"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 
 [[package]]
 name = "color_quant"

@@ -44,7 +44,7 @@ Each layout stores tile positions, plot settings, focus and its own undo history
 
 The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
 
-The demo cycles through five saved-take colors. Take 6 repeats Take 1, and Take 2 can look similar to the 15° trace. Check the A/B labels and trace names in the Inspector to identify the pair. Assigning distinct colors to visible traces is deferred until the workspace handles real measurements.
+Each saved take keeps the color it received at capture. The demo chooses from the theme’s lightness and chroma ranges, aiming for the largest OKLab distance from existing traces and giving visible traces priority. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
 
 ## Visual checks
 

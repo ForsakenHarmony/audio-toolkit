@@ -164,5 +164,8 @@ pub struct TraceColors {
     pub live: u32,
     pub sequential: &'static [u32],
     pub categorical: &'static [u32],
-    pub alternate: &'static [u32],
+    /// OKLCH samples for new traces, chosen to fit the surrounding palette.
+    pub generated_lightness: &'static [f32],
+    pub generated_chroma: &'static [f32],
+    pub min_contrast: f32,
 }

@@ -1,4 +1,5 @@
 //! Shared desktop styles for the workspace, controls and plots.
+mod trace_colors;
 mod types;
 
 use gpui::{px, rgb, App, Div, FontFeatureTag, FontFeatures, FontWeight, Styled};
@@ -158,7 +159,9 @@ pub static THEME: Theme = Theme {
             0xffe2ef, 0xffb9e2, 0xf290dc, 0xdb82fa, 0xb099ff, 0x8d99ff, 0x678fff,
         ],
         categorical: &[0xf6c970, 0x85d49e, 0xfa8f9b],
-        alternate: &[0x91b6ff, 0xde91d5, 0xc6da73, 0x60bdac, 0xe9a079],
+        generated_lightness: &[0.70, 0.78, 0.86],
+        generated_chroma: &[0.10, 0.15],
+        min_contrast: 6.,
     },
 };
 

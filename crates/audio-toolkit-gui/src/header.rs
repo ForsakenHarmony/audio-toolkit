@@ -1,5 +1,4 @@
 mod legend;
-use crate::plots::trace_color;
 use crate::{
     inspector::swatch,
     layout::{Pane, Rect, Tile},
@@ -228,7 +227,7 @@ impl AudioToolkitApp {
                     head.when(rect.w > 260., |h| {
                         h.child(row().gap(px(7.)).ml(px(5.)).children(
                             c.visible().take(2).enumerate().map(|(i, id)| {
-                                let color = trace_color(id);
+                                let color = c.trace_color(id);
                                 row()
                                     .gap(px(3.))
                                     .text_color(rgb(color))

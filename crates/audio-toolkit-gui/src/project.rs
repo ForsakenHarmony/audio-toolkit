@@ -1,5 +1,4 @@
 mod menu;
-use crate::plots::trace_color;
 use crate::{
     comparison::Comparison,
     demo::{ANGLES, LISTENING},
@@ -185,7 +184,7 @@ impl AudioToolkitApp {
         let b = state.b() == Some(id);
         let visible = state.visible().any(|i| i == id);
         let badge = div()
-            .bg(rgb(trace_color(id)))
+            .bg(rgb(state.trace_color(id)))
             .flex_none()
             .when(a || b, |el| {
                 el.size(px(14.))

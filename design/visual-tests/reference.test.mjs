@@ -45,6 +45,27 @@ test('the HTML reference is repeatable and detects one physical pixel of grip mo
   }
 });
 
+test('saved takes keep distinct swatches through solo and show all', async t => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await openReference(browser, 1440, 900);
+  const { initial, saved, restored } = await page.evaluate(() => {
+    const initial = [...files.keys()].map(trace => trace.color);
+    const saved = [];
+    for (let i = 0; i < 12; i++) {
+      $('#capture').click();
+      saved.push(selected.color);
+    }
+    $('#solo').click();
+    $('#all').click();
+    const restored = [...files.values()].slice(initial.length)
+      .map(row => row.style.getPropertyValue('--color'));
+    return { initial, saved, restored };
+  });
+  assert.deepEqual(restored, saved);
+  assert.equal(new Set([...initial, ...saved]).size, initial.length + saved.length);
+});
+
 test('docking undoes each plot setting before undoing a duplicate', async t => {
   const browser = await launch();
   t.after(() => browser.close());

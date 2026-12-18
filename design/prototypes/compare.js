@@ -3,7 +3,6 @@ const angles = ['#ffe2ef', '#ffb9e2', '#f290dc', '#db82fa', '#b099ff', '#8d99ff'
 const threshold = 0.8;
 const lowCoherence = (u, m) => quality(u, m) < threshold;
 const seats = ['#f6c970', '#85d49e', '#fa8f9b'];
-const captures = ['#91b6ff', '#de91d5', '#c6da73', '#60bdac', '#e9a079'];
 const legends = [];
 let second;
 let readings = [];
@@ -106,12 +105,12 @@ $('#all').onclick = () => showOnly(files.keys());
 $('#solo').onclick = () => showOnly([selected]);
 $('#capture').onclick = () => {
   counter++;
-  const colors = captures;
+  const background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   const m = {
     ...live,
     source: 'C' + String(counter + 10).padStart(3, '0'),
     name: 'Mic ' + live.input + ' · Take ' + counter,
-    color: colors[(counter - 1) % colors.length],
+    color: nextTraceColor(files.keys(), shown, background),
   };
   addFile(takes, m);
   selected = m;

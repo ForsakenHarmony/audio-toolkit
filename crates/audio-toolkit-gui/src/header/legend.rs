@@ -1,5 +1,4 @@
 use super::{row, setting};
-use crate::plots::trace_color;
 use crate::{
     comparison::signed,
     inspector::swatch,
@@ -52,7 +51,7 @@ impl AudioToolkitApp {
                     .px(px(6.))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                    .child(swatch(trace_color(id), low))
+                    .child(swatch(c.trace_color(id), low))
                     .child(trace.name.to_string())
                     .when(values, |s| {
                         s.child(
@@ -62,7 +61,7 @@ impl AudioToolkitApp {
                                 .text_color(rgb(if low {
                                     THEME.colors.muted
                                 } else {
-                                    trace_color(id)
+                                    c.trace_color(id)
                                 }))
                                 .child(value),
                         )

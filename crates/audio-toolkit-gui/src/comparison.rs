@@ -1,4 +1,5 @@
 //! Shared comparison state. Frequencies are stored in Hz, independent of the plot width.
+mod colors;
 mod selection;
 use crate::demo::{self, TraceSource, TRACES};
 use selection::Selection;
@@ -34,9 +35,15 @@ impl Reading {
 }
 
 #[derive(Clone)]
+struct SavedTake {
+    trace: demo::Trace,
+    color: u32,
+}
+
+#[derive(Clone)]
 pub(crate) struct Comparison {
     live: demo::Trace,
-    saved: Rc<Vec<demo::Trace>>,
+    saved: Rc<Vec<SavedTake>>,
     selection: Selection,
     pub cursor_hz: f32,
     pub pinned: bool,
@@ -93,7 +100,7 @@ impl Comparison {
         match TraceSource::from(id) {
             TraceSource::Live => &self.live,
             TraceSource::Seeded(row) => &TRACES[row],
-            TraceSource::Take(index) => &self.saved[index],
+            TraceSource::Take(index) => &self.saved[index].trace,
         }
     }
 
@@ -102,7 +109,10 @@ impl Comparison {
     }
 
     pub fn capture(&mut self) {
-        let take = self.live.snapshot(self.saved.len() + 1);
+        let take = SavedTake {
+            trace: self.live.snapshot(self.saved.len() + 1),
+            color: self.next_take_color(),
+        };
         let id = self.saved_ids().end;
         Rc::make_mut(&mut self.saved).push(take);
         self.choose(id, false);
