@@ -14,7 +14,7 @@ Choose a view from a tile’s name. Several tiles can show the same view. Each k
 - Open **…** or right-click a header to maximize, duplicate or close that tile. Double-click the grip or header to maximize or restore. If you close the last tile, choose a view to start again.
 - Drag a divider to resize or double-click to reset its position. **Undo** (Cmd/Ctrl+Z) reverses layout changes in the active tab. **Reset** restores the tab’s initial layout.
 
-Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the bars with the selected spectrograph row.
+Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the spectrum line with the selected spectrograph row.
 
 Click **+** to copy the current layout. Double-click a tab or the project name to edit it in place. Press Enter or click away to save, or Escape to cancel. Cancelling a new copy discards it. **Reset layout** restores a copy to the arrangement it had when created. **Remove layout** in the project menu is available for copies only. Names and layouts last for the current session.
 

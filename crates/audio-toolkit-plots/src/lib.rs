@@ -9,8 +9,8 @@ mod response;
 
 use audio_toolkit_ui::theme::THEME;
 use gpui::{
-    canvas, fill, point, px, rgb, rgba, size, App, Bounds, ContentMask, IntoElement, Pixels,
-    Styled, TextAlign, Window,
+    canvas, fill, point, px, rgb, rgba, size, App, Bounds, ContentMask, IntoElement, LineJoin,
+    PathBuilder, PathStyle, Pixels, StrokeOptions, Styled, TextAlign, Window,
 };
 
 use fade::Edge;
@@ -195,15 +195,37 @@ impl Plot {
     }
 
     fn draw_spectrum(&self, window: &mut Window, levels: &[Option<f32>]) {
+        let mut path = PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
+            line_width: 1.6,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        }));
         let step = self.width / levels.len().max(1) as f32;
+        let end = self.width * frequency_x(self.scale.nyquist_hz);
+        let mut connected = false;
         for (i, level) in levels.iter().enumerate() {
-            let Some(db) = level else { continue };
+            let left = i as f32 * step;
+            if left >= end {
+                break;
+            }
+            let Some(db) = level.filter(|db| db.is_finite()) else {
+                connected = false;
+                continue;
+            };
+            // Center each point in its band, including a partial band at Nyquist.
+            let x = (left + (left + step).min(end)) * 0.5;
             let y =
                 self.top + (SPECTRUM_MAX_DB - db) / SPECTRUM_RANGE_DB * (self.bottom - self.top);
-            if y < self.bottom {
-                let bar = self.rect(i as f32 * step, y, (step - 1.).max(1.), self.bottom - y);
-                window.paint_quad(fill(bar, rgb(THEME.plot.spectrum)));
+            let p = self.bounds.origin + point(px(x), px(y));
+            if connected {
+                path.line_to(p);
+            } else {
+                path.move_to(p);
+                connected = true;
             }
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, rgb(THEME.plot.spectrum));
         }
     }
 

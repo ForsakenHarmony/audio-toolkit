@@ -215,15 +215,28 @@ function draw(id, panel = panels[id]) {
     }
   } else if (rta) {
     const n = round(+panel.querySelector('#band').value * 10 * frequencySpan);
+    const row = plotData();
+    c.beginPath();
+    c.lineWidth = 1.6;
+    c.lineJoin = 'round';
+    c.strokeStyle = '#60cfdf';
+    let connected = false;
     for (let i = 0; i < n * dataEnd; i++) {
       let sum = 0;
       const start = Math.floor((i * bins) / n),
         end = Math.min(dataBins, Math.floor(((i + 1) * bins) / n));
-      for (let j = start; j < end; j++) sum += plotData()[j];
-      const p = y(sum / (end - start));
-      c.fillStyle = '#60cfdf';
-      c.fillRect(X(i / n), p, Math.max(1, w / n - 1), h - p);
+      for (let j = start; j < end; j++) sum += row[j];
+      const db = sum / (end - start);
+      if (!Number.isFinite(db)) {
+        connected = false;
+        continue;
+      }
+      const x = X((i / n + Math.min((i + 1) / n, dataEnd)) / 2);
+      if (connected) c.lineTo(x, y(db));
+      else c.moveTo(x, y(db));
+      connected = true;
     }
+    c.stroke();
   } else {
     if (showCoh) curve((u) => low - (low - high) * quality(u, selected), '#eabb68', 1.1);
     const value = mag ? magnitude : (u, m) => phase(u, m, limit);
