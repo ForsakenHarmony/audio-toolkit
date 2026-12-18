@@ -1,13 +1,20 @@
 use super::{row, setting};
 use crate::plots::trace_color;
-use crate::{comparison::signed, inspector::swatch, layout::Pane, AudioToolkitApp};
+use crate::{
+    comparison::signed,
+    inspector::swatch,
+    layout::{Pane, Tile},
+    AudioToolkitApp,
+};
 use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div};
 
 impl AudioToolkitApp {
-    pub(super) fn legend(&self, pane: Pane, width: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn legend(&self, tile: Tile, width: f32, cx: &mut Context<Self>) -> Div {
+        let pane = tile.pane;
         let c = &self.comparison;
+        let coherence = tile.coherence.unwrap_or(c.display.coherence_overlay);
         let mag = pane == Pane::Magnitude;
         let available = (width - if mag { 278. } else { 210. }).max(0.);
         let count = c.visible().count();
@@ -26,7 +33,7 @@ impl AudioToolkitApp {
             .text_size(px(THEME.font.compact))
             .children(c.visible().take(limit).map(|id| {
                 let trace = c.trace(id);
-                let r = c.current(id);
+                let r = c.reading_wrapped(id, c.cursor_hz, tile.wrap);
                 let low = r.is_some_and(|r| r.low());
                 let value = r
                     .map(|r| {
@@ -60,6 +67,11 @@ impl AudioToolkitApp {
                                 .child(value),
                         )
                     })
+                    .on_mouse_down(gpui::MouseButton::Left, |event, _, cx| {
+                        if event.click_count > 1 {
+                            cx.stop_propagation();
+                        }
+                    })
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                         this.edit(cx, |c| c.choose(id, e.modifiers().shift))
                     }))
@@ -76,14 +88,14 @@ impl AudioToolkitApp {
                 "range",
                 "Magnitude range",
                 &["±12 dB", "±18 dB", "±24 dB"],
-                (c.display.range as usize - 12) / 6,
+                (tile.range as usize - 12) / 6,
             )
         } else {
             Dropdown::new(
                 "wrap",
                 "Phase wrap",
                 &["±180°", "−360 … 0°"],
-                usize::from(c.display.wrap == 360.),
+                usize::from(tile.wrap == 360.),
             )
         };
         row()
@@ -91,7 +103,7 @@ impl AudioToolkitApp {
             .min_w_0()
             .gap(px(7.))
             .child(keys)
-            .when(mag, |s| {
+            .when(mag && width > 245., |s| {
                 s.child(
                     row()
                         .id("coherence")
@@ -100,7 +112,7 @@ impl AudioToolkitApp {
                         .rounded(px(THEME.radius.control))
                         .border_1()
                         .border_color(rgb(THEME.plot.coherence_border))
-                        .text_color(rgb(if c.display.coherence_overlay {
+                        .text_color(rgb(if coherence {
                             THEME.plot.coherence
                         } else {
                             THEME.plot.coherence_off
@@ -108,26 +120,35 @@ impl AudioToolkitApp {
                         .hover(|s| s.bg(rgb(THEME.colors.hover)))
                         .cursor_pointer()
                         .child(if width < 350. { "Coh" } else { "Coherence" })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit(cx, |c| {
-                                c.display.coherence_overlay = !c.display.coherence_overlay
-                            })
+                        .on_mouse_down(gpui::MouseButton::Left, |e, _, cx| {
+                            if e.click_count > 1 {
+                                cx.stop_propagation()
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.workspace
+                                .layout_mut()
+                                .edit_tile(tile.id, |t| t.coherence = Some(!coherence));
+                            cx.notify();
                         })),
                 )
             })
-            .child(self.dropdown(
-                scale,
-                setting(scale.value()).px(px(3.)),
-                cx,
-                move |this, index, cx| {
-                    this.edit(cx, |c| {
-                        if mag {
-                            c.display.range = [12., 18., 24.][index];
-                        } else {
-                            c.display.wrap = [180., 360.][index];
-                        }
-                    })
-                },
-            ))
+            .when(width > 215., |s| {
+                s.child(self.dropdown(
+                    tile.id,
+                    scale,
+                    setting(scale.value()).px(px(3.)),
+                    cx,
+                    move |this, index, _| {
+                        this.workspace.layout_mut().edit_tile(tile.id, |tile| {
+                            if mag {
+                                tile.range = [12., 18., 24.][index];
+                            } else {
+                                tile.wrap = [180., 360.][index];
+                            }
+                        })
+                    },
+                ))
+            })
     }
 }

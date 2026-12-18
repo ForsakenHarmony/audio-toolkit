@@ -20,8 +20,8 @@ const axes = {
 };
 const plotFont = '10.5px ' + styles.getPropertyValue('--ui');
 
-function draw(id) {
-  const canvas = body(id).querySelector('canvas'),
+function draw(id, panel = panels[id]) {
+  const canvas = panel.querySelector('.surface canvas'),
     w = canvas.clientWidth,
     h = canvas.clientHeight;
   if (!w || h < 35) return;
@@ -42,6 +42,8 @@ function draw(id) {
     history = id === 'history',
     mag = id === 'magnitude',
     rta = id === 'rta';
+  const showCoh = mag && panel.querySelector('#coh').getAttribute('aria-pressed') === 'true';
+  const limit = id === 'phase' ? +panel.querySelector('#wrap').value : wrap;
   const inset = w * toPlot(0);
   const line = (x, y, a, b, color) => {
     c.strokeStyle = color;
@@ -68,13 +70,13 @@ function draw(id) {
   }
   const labels = [];
   const text = (s, x, y, align = 'center', color = axes.label) => labels.push({ s, x, y, align, color });
-  const max = ir ? 1 : mag ? +$('#range').value : rta ? -18 : 360 - wrap;
-  const min = ir ? -1 : mag ? -max : rta ? -90 : -wrap;
+  const max = ir ? 1 : mag ? +panel.querySelector('#range').value : rta ? -18 : 360 - limit;
+  const min = ir ? -1 : mag ? -max : rta ? -90 : -limit;
   const overlap = id === 'phase' ? clamp((h - 40) * 0.12, 0, 18) : 0;
   const high = !history ? 30 + overlap / 2 : top,
     low = !history && !rta ? h - 10 - overlap / 2 : h;
   const y = (v) => low - ((v - min) / (max - min)) * (low - high);
-  const irView = ir ? impulseView() : null;
+  const irView = ir ? impulseView(panel.querySelector('#duration')) : null;
   const duration = irView?.duration;
   const marker = X(toPlot(cursor));
   if (history) {
@@ -116,7 +118,7 @@ function draw(id) {
         : round(v) + (id === 'phase' ? '°' : '');
     const labelY = clamp(p, 30, h - 10);
     text(label, 8, labelY, 'left');
-    if (mag && coh && w >= 340 && i % (ticks === 6 ? 2 : 1) === 0)
+    if (showCoh && w >= 340 && i % (ticks === 6 ? 2 : 1) === 0)
       text(round(100 - 100 * t) + '%', w - 8, labelY, 'right', '#eabb68');
   }
   const cursorLabel = format(cursor),
@@ -195,7 +197,7 @@ function draw(id) {
       line(0, sy, w, sy, '#ffe9cc');
     }
   } else if (ir) {
-    drawWindow(c, w, h, irView);
+    drawWindow(c, w, h, irView, panel);
     const pulse = (t) =>
       cos(t * 20) * exp(t < 0 ? 27 * t : -2 * t) + (t > 0 ? 0.16 * sin(47 * t) * exp(-t * 0.54) : 0);
     for (const trace of irView.traces) {
@@ -212,7 +214,7 @@ function draw(id) {
       );
     }
   } else if (rta) {
-    const n = round(+$('#band').value * 10 * frequencySpan);
+    const n = round(+panel.querySelector('#band').value * 10 * frequencySpan);
     for (let i = 0; i < n * dataEnd; i++) {
       let sum = 0;
       const start = Math.floor((i * bins) / n),
@@ -223,8 +225,8 @@ function draw(id) {
       c.fillRect(X(i / n), p, Math.max(1, w / n - 1), h - p);
     }
   } else {
-    if (mag && coh) curve((u) => low - (low - high) * quality(u, selected), '#eabb68', 1.1);
-    const value = mag ? magnitude : phase;
+    if (showCoh) curve((u) => low - (low - high) * quality(u, selected), '#eabb68', 1.1);
+    const value = mag ? magnitude : (u, m) => phase(u, m, limit);
     for (const m of [...shown].sort((a, b) => (a === selected) - (b === selected))) {
       curve((u) => y(value(u, m)), m.color, m === selected ? 1.8 : 1.35, m);
     }

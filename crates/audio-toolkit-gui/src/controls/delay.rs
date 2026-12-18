@@ -1,5 +1,5 @@
 use super::{button, row, Drag};
-use crate::AudioToolkitApp;
+use crate::{layout::TileId, AudioToolkitApp};
 use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 use gpui::{
@@ -48,9 +48,9 @@ impl AudioToolkitApp {
         self.edit(cx, |c| c.set_delay(c.trace(0).delay + steps as f32 / 100.));
     }
 
-    fn delay_field(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn delay_field(&self, tile: TileId, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(edit) = &self.delay_edit else {
-            return self.delay_part(0, cx).into_any_element();
+            return self.delay_part(tile, 0, cx).into_any_element();
         };
         div()
             .flex_1()
@@ -88,7 +88,7 @@ impl AudioToolkitApp {
             .into_any_element()
     }
 
-    fn delay_part(&self, step: i32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn delay_part(&self, tile: TileId, step: i32, cx: &mut Context<Self>) -> impl IntoElement {
         let (id, label) = match step {
             -1 => ("less", "Decrease reference delay"),
             1 => ("more", "Increase reference delay"),
@@ -129,6 +129,7 @@ impl AudioToolkitApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.workspace.layout_mut().focused = Some(tile);
                     this.drag = Some(Drag::Delay {
                         start: event.position.x,
                         original: this.comparison.trace(0).delay,
@@ -140,7 +141,10 @@ impl AudioToolkitApp {
             )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
-                    "enter" | "space" if step == 0 => this.begin_delay(window, cx),
+                    "enter" | "space" if step == 0 => {
+                        this.workspace.layout_mut().focused = Some(tile);
+                        this.begin_delay(window, cx)
+                    }
                     "enter" | "space" => this.step_delay(step, cx),
                     "up" => this.step_delay(1, cx),
                     "down" => this.step_delay(-1, cx),
@@ -150,9 +154,10 @@ impl AudioToolkitApp {
             }))
     }
 
-    pub(super) fn delay(&self, cx: &mut Context<Self>) -> Div {
-        let active =
-            self.delay_edit.is_some() || matches!(self.drag, Some(Drag::Delay { moved: true, .. }));
+    pub(super) fn delay(&self, tile: TileId, cx: &mut Context<Self>) -> Div {
+        let active = self.workspace.layout().focused == Some(tile)
+            && (self.delay_edit.is_some()
+                || matches!(self.drag, Some(Drag::Delay { moved: true, .. })));
         row()
             .gap(px(5.))
             .child(
@@ -162,9 +167,13 @@ impl AudioToolkitApp {
                     .rounded(px(THEME.radius.control))
                     .bg(rgb(THEME.controls.field))
                     .hover(|s| s.bg(rgb(THEME.controls.field_hover)))
-                    .child(self.delay_part(-1, cx))
-                    .child(self.delay_field(cx))
-                    .child(self.delay_part(1, cx))
+                    .child(self.delay_part(tile, -1, cx))
+                    .child(if active {
+                        self.delay_field(tile, cx).into_any_element()
+                    } else {
+                        self.delay_part(tile, 0, cx).into_any_element()
+                    })
+                    .child(self.delay_part(tile, 1, cx))
                     .when(active, |s| {
                         s.child(
                             div()

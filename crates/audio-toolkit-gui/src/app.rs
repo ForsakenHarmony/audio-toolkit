@@ -3,7 +3,7 @@ use crate::{
     comparison::Comparison,
     controls,
     divider::Resize,
-    layout::{Pane, Rect},
+    layout::{Rect, TileId},
     metrics::GUTTER,
     workspace::{Rename, Workspace},
     CloseWindow,
@@ -21,16 +21,17 @@ pub struct AudioToolkitApp {
     pub(crate) comparison: Rc<Comparison>,
     pub(crate) transport: controls::Transport,
     pub(crate) history: crate::history::History,
-    pub(crate) banding: u8,
+    pub(crate) docking: Option<crate::docking::DockDrag>,
+    pub(crate) tile_menu: Option<crate::tile_menu::TileMenu>,
 
     pub(crate) focus_handle: FocusHandle,
     pub(crate) title: chrome::TitleBar,
     pub(crate) tree: crate::project::ProjectTree,
-    pub(crate) dropdown: Option<audio_toolkit_ui::OpenDropdown>,
+    pub(crate) dropdown: Option<(TileId, audio_toolkit_ui::OpenDropdown)>,
     pub(crate) drag: Option<controls::Drag>,
     pub(crate) delay_edit: Option<controls::DelayEdit>,
     pub(crate) resize: Option<Resize>,
-    pub(crate) picker: Option<Pane>,
+    pub(crate) picker: Option<TileId>,
 
     reserve_window_controls: bool,
     layout_observer: Option<LayoutObserver>,
@@ -58,7 +59,12 @@ impl AudioToolkitApp {
         let workspace = Workspace::default();
         window.set_window_title(&workspace.title());
         cx.observe_window_bounds(window, |this, _, cx| {
-            if this.dropdown.take().is_some() {
+            if this.dropdown.is_some()
+                || this.tile_menu.is_some()
+                || this.docking.is_some()
+                || this.picker.is_some()
+            {
+                this.clear_tile_interactions();
                 cx.notify();
             }
         })
@@ -68,7 +74,8 @@ impl AudioToolkitApp {
             comparison: Rc::new(Comparison::default()),
             transport: controls::Transport::default(),
             history: crate::history::History::new(),
-            banding: 12,
+            docking: None,
+            tile_menu: None,
             focus_handle,
             title: chrome::TitleBar::new(cx.focus_handle()),
             tree: crate::project::ProjectTree::default(),
@@ -104,13 +111,14 @@ impl AudioToolkitApp {
             }))
             .on_action(cx.listener(|this, _: &chrome::ToggleMaximize, _, cx| {
                 let layout = this.workspace.layout_mut();
-                layout.toggle_maximize(layout.focused);
+                if let Some(id) = layout.focused {
+                    layout.toggle_maximize(id);
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &chrome::ResetLayout, _, cx| {
                 this.workspace.reset();
-                this.resize = None;
-                this.picker = None;
+                this.clear_tile_interactions();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &chrome::RenameProject, window, cx| {
@@ -133,6 +141,24 @@ impl AudioToolkitApp {
         }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
+        if self.tile_menu.is_some() {
+            self.tile_menu_key(key, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.docking.is_some() {
+            if key == "escape" {
+                self.docking = None;
+                cx.notify();
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if key == "z" && (modifiers.platform || modifiers.control) && !modifiers.shift {
+            self.undo_layout(cx);
+            cx.stop_propagation();
+            return;
+        }
         if key == "tab" && !modifiers.control && !modifiers.platform && !modifiers.alt {
             if modifiers.shift {
                 window.focus_prev(cx);
@@ -154,7 +180,10 @@ impl AudioToolkitApp {
                     cx.notify();
                     return;
                 }
-                self.workspace.layout_mut().maximized = None;
+                if self.workspace.layout_mut().maximized.take().is_some() {
+                    cx.notify();
+                    return;
+                }
                 self.edit(cx, |c| c.pinned = false);
             }
             _ if self.picker.is_some() || self.drag.is_some() => return,
@@ -197,8 +226,17 @@ impl AudioToolkitApp {
         cx.notify();
     }
 
-    pub(crate) fn swap(&mut self, from: Pane, to: Pane, cx: &mut Context<Self>) {
-        self.workspace.layout_mut().swap(from, to);
+    pub(crate) fn clear_tile_interactions(&mut self) {
+        self.docking = None;
+        self.resize = None;
+        self.tile_menu = None;
+        self.picker = None;
+        self.dropdown = None;
+    }
+
+    pub(crate) fn undo_layout(&mut self, cx: &mut Context<Self>) {
+        self.clear_tile_interactions();
+        self.workspace.undo();
         cx.notify();
     }
 }
@@ -209,14 +247,14 @@ impl Render for AudioToolkitApp {
         let workspace = Rect::workspace(size.width.into(), size.height.into());
         let geometry = self.workspace.layout().geometry(workspace);
         let panes = self
-            .layout_group(geometry.panes.iter().map(|(pane, _)| pane.key()))
+            .layout_group(geometry.panes.iter().map(|(tile, _)| tile.pane.key()))
             .absolute()
             .inset_0()
             .children(
                 geometry
                     .panes
                     .into_iter()
-                    .map(|(pane, rect)| self.pane(pane, rect, window, cx)),
+                    .map(|(tile, rect)| self.pane(tile, rect, window, cx)),
             );
         let content = div()
             .relative()
@@ -224,6 +262,9 @@ impl Render for AudioToolkitApp {
             .min_h_0()
             .mx(px(GUTTER))
             .child(panes)
+            .when(self.workspace.layout().focused.is_none(), |s| {
+                s.child(self.empty_layout(cx))
+            })
             .children(
                 geometry
                     .dividers
@@ -232,7 +273,11 @@ impl Render for AudioToolkitApp {
             )
             .when_some(self.resize, |s, resize| {
                 s.child(self.resize_layer(resize, cx))
-            });
+            })
+            .when_some(self.docking.as_ref(), |s, drag| {
+                s.child(drag.layer(workspace, cx))
+            })
+            .when_some(self.tile_menu.as_ref(), |s, menu| s.child(menu.render(cx)));
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
         self.bind_actions(audio_toolkit_ui::theme::root_style(root), cx)
             .track_focus(&self.focus_handle)
@@ -245,9 +290,15 @@ impl Render for AudioToolkitApp {
             .child(self.titlebar(self.reserve_window_controls, window, cx))
             .child(content)
             .child(chrome::footer(
-                self.workspace.layout().focused.name(),
+                self.workspace
+                    .layout()
+                    .active()
+                    .map_or("No tiles", |t| t.pane.name()),
+                self.workspace.can_undo(),
+                self.workspace.layout().maximized.is_some(),
                 self.comparison.pinned,
                 self.transport.status(),
+                cx,
             ))
     }
 }

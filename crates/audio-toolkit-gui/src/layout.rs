@@ -55,6 +55,35 @@ impl Pane {
     }
 }
 
+/// A tile's identity survives changing its view and moving it between splits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(crate) struct TileId(pub usize);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Tile {
+    pub id: TileId,
+    pub pane: Pane,
+    pub range: f32,
+    pub wrap: f32,
+    pub banding: u8,
+    pub impulse_duration: Option<u8>,
+    pub coherence: Option<bool>,
+}
+
+impl Tile {
+    fn new(id: TileId, pane: Pane) -> Self {
+        Self {
+            id,
+            pane,
+            range: 18.,
+            wrap: 180.,
+            banding: 12,
+            impulse_duration: None,
+            coherence: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rect {
     pub x: f32,
@@ -121,6 +150,7 @@ pub(crate) enum SplitId {
     Response,
     Live,
     Transfer,
+    Custom(usize),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,7 +165,7 @@ pub(crate) struct Divider {
 
 #[derive(Default)]
 pub(crate) struct Geometry {
-    pub panes: Vec<(Pane, Rect)>,
+    pub panes: Vec<(Tile, Rect)>,
     pub dividers: Vec<Divider>,
 }
 
@@ -149,15 +179,16 @@ struct Viewport {
 #[derive(Clone)]
 pub(crate) struct Layout {
     root: Node,
-    pub focused: Pane,
-    pub maximized: Option<Pane>,
+    next_id: usize,
+    pub focused: Option<TileId>,
+    pub maximized: Option<TileId>,
     pub fold_history: Option<bool>,
 }
 
 impl Layout {
     pub fn geometry(&self, workspace: Rect) -> Geometry {
         let mut geometry = Geometry::default();
-        if let Some(pane) = self.maximized {
+        if let Some(pane) = self.maximized.and_then(|id| self.tile(id)) {
             geometry.panes.push((pane, workspace));
         } else {
             let height = workspace.h + TITLE_BAR_HEIGHT + FOOTER_HEIGHT;
@@ -173,17 +204,50 @@ impl Layout {
         geometry
     }
 
-    pub fn can_fold_history(&self) -> bool {
-        self.maximized.is_none() && self.root.has_history_strip()
+    pub fn can_fold_history(&self, id: TileId) -> bool {
+        self.maximized.is_none() && self.root.history_strip() == Some(id)
     }
 
-    pub fn toggle_maximize(&mut self, pane: Pane) {
-        self.focused = pane;
-        self.maximized = self.maximized.is_none().then_some(pane);
+    pub fn toggle_maximize(&mut self, id: TileId) {
+        self.focused = Some(id);
+        self.maximized = self.maximized.is_none().then_some(id);
     }
 
-    pub fn contains(&self, pane: Pane) -> bool {
-        self.root.contains(pane)
+    pub fn tile(&self, id: TileId) -> Option<Tile> {
+        self.root.tile(id).copied()
+    }
+
+    pub fn active(&self) -> Option<Tile> {
+        self.focused.and_then(|id| self.tile(id))
+    }
+
+    pub fn edit_tile(&mut self, id: TileId, edit: impl FnOnce(&mut Tile)) {
+        if let Some(Node::Leaf(tile)) = self.root.leaf_mut(id) {
+            edit(tile);
+        }
+    }
+
+    pub fn change_view(&mut self, id: TileId, pane: Pane) {
+        self.edit_tile(id, |tile| *tile = Tile::new(id, pane));
+        self.focused = Some(id);
+    }
+
+    pub fn close(&mut self, id: TileId) {
+        self.maximized = None;
+        self.root.remove(id);
+        self.focused = self.root.first();
+    }
+
+    pub fn add(&mut self, pane: Pane) {
+        let id = self.new_id();
+        self.root = Node::Leaf(Tile::new(id, pane));
+        self.focused = Some(id);
+    }
+
+    fn new_id(&mut self) -> TileId {
+        let id = TileId(self.next_id);
+        self.next_id += 1;
+        id
     }
 
     pub fn snapshot(&self, compact: bool) -> Self {
@@ -192,14 +256,6 @@ impl Layout {
         layout.fold_history.get_or_insert(compact);
         layout.root.remember_sizes();
         layout
-    }
-
-    pub fn swap(&mut self, from: Pane, to: Pane) {
-        self.root.swap(from, to);
-        self.focused = from;
-        if self.maximized.is_some() {
-            self.maximized = Some(from);
-        }
     }
 
     pub fn resize(&mut self, divider: Divider, delta: f32) {
@@ -226,7 +282,8 @@ fn constrained(first: f32, span: f32, [a, b]: [f32; 2]) -> f32 {
 
 #[derive(Clone)]
 enum Node {
-    Leaf(Pane),
+    Empty,
+    Leaf(Tile),
     Split(Box<Split>),
 }
 
@@ -242,11 +299,47 @@ struct Split {
 }
 
 impl Node {
-    fn contains(&self, target: Pane) -> bool {
+    fn first(&self) -> Option<TileId> {
         match self {
-            Self::Leaf(pane) => *pane == target,
-            Self::Split(split) => split.children.iter().any(|child| child.contains(target)),
+            Self::Empty => None,
+            Self::Leaf(tile) => Some(tile.id),
+            Self::Split(split) => split.children[0].first(),
         }
+    }
+
+    fn tile(&self, id: TileId) -> Option<&Tile> {
+        match self {
+            Self::Leaf(tile) if tile.id == id => Some(tile),
+            Self::Split(split) => split.children.iter().find_map(|child| child.tile(id)),
+            _ => None,
+        }
+    }
+
+    fn leaf_mut(&mut self, id: TileId) -> Option<&mut Node> {
+        match self {
+            Self::Leaf(tile) if tile.id == id => Some(self),
+            Self::Split(split) => split
+                .children
+                .iter_mut()
+                .find_map(|child| child.leaf_mut(id)),
+            _ => None,
+        }
+    }
+
+    fn remove(&mut self, id: TileId) -> bool {
+        match self {
+            Self::Leaf(tile) if tile.id == id => *self = Self::Empty,
+            Self::Split(split) => {
+                let Some(i) = split.children.iter_mut().position(|node| node.remove(id)) else {
+                    return false;
+                };
+                if matches!(split.children[i], Self::Empty) {
+                    *self = std::mem::replace(&mut split.children[1 - i], Self::Empty);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     // A copy's divider reset returns to the position at duplication.
@@ -255,19 +348,6 @@ impl Node {
             split.initial_ratio = split.ratio;
             for child in &mut split.children {
                 child.remember_sizes();
-            }
-        }
-    }
-
-    fn swap(&mut self, from: Pane, to: Pane) {
-        match self {
-            Self::Leaf(pane) if *pane == from => *pane = to,
-            Self::Leaf(pane) if *pane == to => *pane = from,
-            Self::Leaf(_) => {}
-            Self::Split(split) => {
-                for child in &mut split.children {
-                    child.swap(from, to);
-                }
             }
         }
     }
@@ -284,21 +364,22 @@ impl Node {
         }
     }
 
-    fn has_history_strip(&self) -> bool {
-        match self {
-            Self::Leaf(_) => false,
-            Self::Split(split) => {
-                split.has_history_strip() || split.children.iter().any(Self::has_history_strip)
-            }
-        }
+    fn history_strip(&self) -> Option<TileId> {
+        let Self::Split(split) = self else {
+            return None;
+        };
+        split
+            .history_strip()
+            .or_else(|| split.children.iter().find_map(Self::history_strip))
     }
 
     fn arrange(&self, viewport: Viewport, bounds: Rect, out: &mut Geometry) {
         match self {
+            Self::Empty => (),
             Self::Leaf(pane) => out.panes.push((*pane, bounds)),
             Self::Split(split) => {
                 let span = split.axis.span(bounds);
-                let strip = viewport.fold_history && split.has_history_strip();
+                let strip = viewport.fold_history && split.history_strip().is_some();
                 let first = if strip {
                     span - GUTTER - 45.
                 } else {
@@ -340,11 +421,15 @@ impl Split {
         constrained(first, span, minimum)
     }
 
-    fn has_history_strip(&self) -> bool {
-        self.id == SplitId::History && matches!(self.children[1], Node::Leaf(Pane::History))
+    fn history_strip(&self) -> Option<TileId> {
+        match (self.id, &self.children[1]) {
+            (SplitId::History, Node::Leaf(t)) if t.pane == Pane::History => Some(t.id),
+            _ => None,
+        }
     }
 }
 
+pub(crate) mod docking;
 mod presets;
 #[cfg(test)]
 mod tests;

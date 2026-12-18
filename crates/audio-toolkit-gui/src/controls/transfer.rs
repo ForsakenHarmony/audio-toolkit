@@ -9,7 +9,12 @@ const AVERAGES: [u8; 4] = [1, 4, 8, 16];
 const SMOOTHING: [f32; 4] = [1.6, 1., 0.6, 0.25];
 
 impl AudioToolkitApp {
-    pub(crate) fn transfer(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn transfer(
+        &self,
+        tile: crate::layout::TileId,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let spacing = Spacing::for_window(window);
         let heading = |label| {
             row()
@@ -30,8 +35,8 @@ impl AudioToolkitApp {
                 spacing
                     .group()
                     .child(self.field(
-                        "input",
-                        "Input",
+                        tile,
+                        ("input", "Input"),
                         INPUTS,
                         live.input as usize - 1,
                         cx,
@@ -63,7 +68,7 @@ impl AudioToolkitApp {
                 ),
             )
             .child(
-                spacing.group().pb_0().child(self.delay(cx)).child(
+                spacing.group().pb_0().child(self.delay(tile, cx)).child(
                     row().h(px(21.)).child("Offset").child(leader()).child(
                         div()
                             .text_color(rgb(THEME.colors.value))
@@ -78,8 +83,8 @@ impl AudioToolkitApp {
                     .gap(px(spacing.gap))
                     .child(
                         self.field(
-                            "avg",
-                            "Averaging",
+                            tile,
+                            ("avg", "Averaging"),
                             &["1", "4", "8", "16"],
                             AVERAGES
                                 .iter()
@@ -91,8 +96,8 @@ impl AudioToolkitApp {
                     )
                     .child(
                         self.field(
-                            "smooth",
-                            "Smoothing",
+                            tile,
+                            ("smooth", "Smoothing"),
                             &["Off", "1/24 oct", "1/12 oct", "1/3 oct"],
                             SMOOTHING
                                 .iter()
@@ -132,8 +137,8 @@ impl AudioToolkitApp {
 
     fn field(
         &self,
-        id: &'static str,
-        label: &'static str,
+        tile: crate::layout::TileId,
+        (id, label): (&'static str, &'static str),
         options: &'static [&'static str],
         current: usize,
         cx: &mut Context<Self>,
@@ -155,6 +160,7 @@ impl AudioToolkitApp {
             .child(div().min_w_0().truncate().child(options[current]))
             .child(chevron);
         row().child(label).child(leader()).child(self.dropdown(
+            tile,
             Dropdown::new(id, label, options, current),
             trigger,
             cx,

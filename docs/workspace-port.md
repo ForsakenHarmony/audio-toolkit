@@ -1,6 +1,6 @@
 # Native workspace and visual reference
 
-Run `cargo run -p audio-toolkit` to open the native Compare workspace. [Q](../design/prototypes/workspace.html) remains the visual and interaction reference. The native app uses the same Atkinson Hyperlegible fonts, Volt artwork and Iris theme.
+Run `cargo run -p audio-toolkit` to open the native Compare workspace. [Q](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts, Volt artwork and Iris theme.
 
 ## Native workspace
 
@@ -8,7 +8,11 @@ Run `cargo run -p audio-toolkit` to open the native Compare workspace. [Q](../de
 
 Compare opens with the cursor pinned at 1,600 Hz. Select A in Project and Shift-click another row for B. Check the tree badges, legend, cursor dots and Inspector together. Select B as A to swap the pair and reverse the sign of the difference. Resize the window to check the pinned frequency.
 
-Drag a grip onto another pane or use a pane name to swap views. Drag a divider to resize the panes on either side. Double-click a divider to restore its default position, or use Reset layout to restore all sizes and pane positions. Double-click a header to maximize or restore a pane. Scrub the spectrograph history or drag the ends of the impulse window.
+Choose a view from a tile’s name. Several tiles can show the same view. Each keeps its own magnitude range, phase wrap, coherence override, RTA banding and impulse zoom. The cursor, trace selection, spectrograph history and live controls are shared.
+
+- Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. Escape cancels a drag.
+- Open **…** or right-click a header to maximize, duplicate or close that tile. Double-click the grip or header to maximize or restore. If you close the last tile, choose a view to start again.
+- Drag a divider to resize or double-click to reset its position. **Undo** (Cmd/Ctrl+Z) reverses layout changes in the active tab. **Reset** restores the tab’s initial layout.
 
 Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the bars with the selected spectrograph row.
 
@@ -30,6 +34,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-gui/src/demo.rs) a
 | --- | --- | --- |
 | Project name, layout tabs and commands | [Workspace](../crates/audio-toolkit-gui/src/workspace.rs) and [title bar](../crates/audio-toolkit-gui/src/chrome/titlebar.rs) | [Title bar](../design/prototypes/titlebar.js) |
 | Pane placement, divider positions and compact layouts | [Layout](../crates/audio-toolkit-gui/src/layout.rs) and [pane frame](../crates/audio-toolkit-gui/src/pane.rs) | [Layout](../design/prototypes/layout.js) |
+| Tile actions and drop targets | [Menu](../crates/audio-toolkit-gui/src/tile_menu.rs), [targets](../crates/audio-toolkit-gui/src/layout/docking.rs) and [overlay](../crates/audio-toolkit-gui/src/docking.rs) | [Docking](../design/prototypes/docking.js) |
 | A/B selection, visible traces and cursor readings | [Comparison](../crates/audio-toolkit-gui/src/comparison.rs) and [selection](../crates/audio-toolkit-gui/src/comparison/selection.rs) | [Comparison](../design/prototypes/compare.js) |
 | Simulated data and presentation | [Demo](../crates/audio-toolkit-gui/src/demo.rs) and [plot adapters](../crates/audio-toolkit-gui/src/plots.rs) | [Demo](../design/prototypes/demo.js) |
 | Frequency axis, grid, response curves and edge fades | [Frequency plots](../crates/audio-toolkit-plots/src/lib.rs) | [Plot drawing](../design/prototypes/plots.js) |

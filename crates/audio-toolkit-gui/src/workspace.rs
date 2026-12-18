@@ -11,6 +11,7 @@ struct Tab {
     name: String,
     custom: bool,
     initial: Layout,
+    undo: Vec<Layout>,
     layout: Layout,
 }
 
@@ -20,6 +21,7 @@ impl Tab {
             name,
             custom,
             initial: layout.clone(),
+            undo: Vec::new(),
             layout,
         }
     }
@@ -106,7 +108,29 @@ impl Workspace {
         }
     }
 
+    pub fn remember(&mut self) {
+        let tab = &mut self.tabs[self.selected];
+        let mut previous = tab.layout.clone();
+        previous.maximized = None;
+        if tab.undo.len() == 40 {
+            tab.undo.remove(0);
+        }
+        tab.undo.push(previous);
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.tabs[self.selected].undo.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        let tab = &mut self.tabs[self.selected];
+        if let Some(layout) = tab.undo.pop() {
+            tab.layout = layout;
+        }
+    }
+
     pub fn reset(&mut self) {
+        self.remember();
         let tab = &mut self.tabs[self.selected];
         tab.layout = tab.initial.clone();
     }
@@ -134,7 +158,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{Pane, Rect, SplitId};
+    use crate::layout::{Pane, Rect, SplitId, TileId};
 
     #[test]
     fn copying_snapshots_current_dividers_focus_panes_and_fold_state() {
@@ -151,10 +175,11 @@ mod tests {
         let sidebar = divider(&workspace);
         let source = workspace.layout_mut();
         source.resize(sidebar, 33.);
-        source.swap(Pane::Phase, Pane::Magnitude);
+        let id = TileId(Pane::Magnitude as usize);
+        source.change_view(id, Pane::Phase);
         source.fold_history = Some(true);
         let original = source.geometry(bounds).panes;
-        source.toggle_maximize(Pane::Phase);
+        source.toggle_maximize(id);
         let target = workspace.duplicate(false);
         assert_eq!(workspace.name(), "Compare copy");
         assert_eq!(workspace.layout().geometry(bounds).panes, original);
@@ -165,15 +190,20 @@ mod tests {
         workspace.layout_mut().reset_divider(SplitId::Sidebar);
         assert_eq!(workspace.layout().geometry(bounds).panes, original);
 
-        workspace.layout_mut().swap(Pane::Rta, Pane::Phase);
+        workspace.layout_mut().change_view(id, Pane::Rta);
         workspace.layout_mut().fold_history = Some(false);
         workspace.select(0);
-        assert_eq!(workspace.layout().focused, Pane::Phase);
+        assert_eq!(workspace.layout().active().unwrap().pane, Pane::Phase);
         assert_eq!(workspace.layout().geometry(bounds).panes, original);
         workspace.reset();
         workspace.select(4);
-        assert!(!workspace.layout().contains(Pane::Phase));
-        assert_eq!(workspace.layout().focused, Pane::Rta);
+        assert!(workspace
+            .layout()
+            .geometry(bounds)
+            .panes
+            .iter()
+            .any(|(t, _)| t.pane == Pane::Phase));
+        assert_eq!(workspace.layout().active().unwrap().pane, Pane::Rta);
         workspace.reset();
         assert_eq!(workspace.name(), "Tweaked");
         assert_eq!(workspace.layout().geometry(bounds).panes, original);

@@ -1,7 +1,7 @@
 //! A looping one-minute demo spectrograph. Upload once and pan the texture when seeking.
 use crate::{
     comparison::{frequency_at, frequency_x, NYQUIST_HZ},
-    layout::Rect,
+    layout::{Rect, TileId},
     metrics::*,
     AudioToolkitApp,
 };
@@ -187,7 +187,7 @@ pub(crate) fn ramp() -> Div {
 }
 
 impl AudioToolkitApp {
-    pub(crate) fn history_view(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn history_view(&self, id: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
         let history = &self.history;
         let plot = self
             .cursor_surface(rect, cx)
@@ -217,10 +217,10 @@ impl AudioToolkitApp {
             .flex()
             .flex_col()
             .when(rect.h > 46., |s| s.child(plot))
-            .child(self.scrubber(rect, cx))
+            .child(self.scrubber(id, rect, cx))
     }
 
-    fn scrubber(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
+    fn scrubber(&self, id: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
         let history = &self.history;
         let preview = history.overview.clone();
         let offset = history.head as f32 / ROWS as f32;
@@ -348,7 +348,7 @@ impl AudioToolkitApp {
                         cx.notify();
                     })),
             )
-            .when(self.workspace.layout().can_fold_history(), |s| {
+            .when(self.workspace.layout().can_fold_history(id), |s| {
                 s.child(
                     div()
                         .id("fold-history")
@@ -358,6 +358,7 @@ impl AudioToolkitApp {
                         .hover(|s| s.bg(rgb(THEME.colors.hover)))
                         .child(if rect.h <= 46. { "⌃" } else { "⌄" })
                         .on_click(cx.listener(move |this, _, _, cx| {
+                            this.workspace.remember();
                             this.workspace.layout_mut().fold_history = Some(rect.h > 46.);
                             cx.notify();
                         })),

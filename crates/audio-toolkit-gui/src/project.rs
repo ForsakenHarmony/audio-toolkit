@@ -48,7 +48,12 @@ impl AudioToolkitApp {
         self.tree.scroll.scroll_to_bottom();
     }
 
-    pub(crate) fn project(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn project(
+        &self,
+        tile: crate::layout::TileId,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let header = row()
             .pl(px(6.))
             .pr(px(27.))
@@ -62,15 +67,15 @@ impl AudioToolkitApp {
         let inputs = self.folder(
             Folder::Live,
             "Live inputs",
-            div().child(self.leaf(0, false, cx)),
+            div().child(self.leaf(tile, 0, false, cx)),
             cx,
         );
-        let angles = div().children(ANGLES.map(|id| self.leaf(id, id % 2 == 0, cx)));
-        let seats = div().children(LISTENING.map(|id| self.leaf(id, id % 2 == 1, cx)));
+        let angles = div().children(ANGLES.map(|id| self.leaf(tile, id, id % 2 == 0, cx)));
+        let seats = div().children(LISTENING.map(|id| self.leaf(tile, id, id % 2 == 1, cx)));
         let saved = div().children(
             self.comparison
                 .saved_ids()
-                .map(|id| self.leaf(id, id % 2 == 0, cx)),
+                .map(|id| self.leaf(tile, id, id % 2 == 0, cx)),
         );
         let measurements = div()
             .child(self.folder(Folder::Horizontal, "Horizontal · 1 m", angles, cx))
@@ -120,9 +125,13 @@ impl AudioToolkitApp {
             .child(header)
             .child(tree)
             .child(buttons)
-            .when_some(self.tree.menu.as_ref(), |el, menu| {
-                el.child(menu.render(cx))
-            })
+            .when_some(
+                self.tree
+                    .menu
+                    .as_ref()
+                    .filter(|_| self.workspace.layout().focused == Some(tile)),
+                |el, menu| el.child(menu.render(cx)),
+            )
     }
 
     fn folder(
@@ -172,7 +181,13 @@ impl AudioToolkitApp {
             })
     }
 
-    fn leaf(&self, id: usize, alternate: bool, cx: &mut Context<Self>) -> Div {
+    fn leaf(
+        &self,
+        tile: crate::layout::TileId,
+        id: usize,
+        alternate: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let state = &self.comparison;
         let trace = state.trace(id);
         let a = state.a() == id;
@@ -255,7 +270,7 @@ impl AudioToolkitApp {
                     cx.stop_propagation();
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
-                    this.workspace.layout_mut().focused = crate::layout::Pane::Project;
+                    this.workspace.layout_mut().focused = Some(tile);
                     this.tree.menu =
                         Some(TraceMenu::new(id, event.position, focus, &this.comparison));
                     cx.notify();

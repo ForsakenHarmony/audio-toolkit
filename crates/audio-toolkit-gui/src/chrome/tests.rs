@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::{Pane, TileId};
 use crate::test_support::{click, setup};
 use gpui::{px, VisualTestContext};
 
@@ -43,7 +44,14 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
     click(&mut ui, "range");
     ui.simulate_keystrokes("end escape");
     assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().comparison.display.range),
+        cx.read(|cx| window
+            .read(cx)
+            .unwrap()
+            .workspace
+            .layout()
+            .active()
+            .unwrap()
+            .range),
         18.
     );
     click(&mut ui, "range");
@@ -56,10 +64,15 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
     click(&mut ui, "duration-option-3");
     cx.read(|cx| {
         let app = window.read(cx).unwrap();
-        assert_eq!(app.comparison.display.range, 24.);
-        assert_eq!(app.comparison.display.wrap, 360.);
+        let tile = |p: Pane| app.workspace.layout().tile(TileId(p as usize)).unwrap();
+        assert_eq!(tile(Pane::Magnitude).range, 24.);
+        assert_eq!(tile(Pane::Phase).wrap, 360.);
         assert_eq!(app.history.span, 5.);
-        assert_eq!(app.comparison.impulse_duration(), Some(24));
+        assert_eq!(
+            app.comparison
+                .impulse_duration(tile(Pane::Impulse).impulse_duration),
+            Some(24)
+        );
         assert!(app.comparison.pinned);
         assert_eq!(app.comparison.cursor_hz, 1600.);
     });
@@ -149,7 +162,17 @@ fn layouts_share_comparison_and_keyboard_navigation_is_scoped_to_tabs() {
     ui.simulate_keystrokes("left");
     click(&mut ui, "banding");
     ui.simulate_keystrokes("home enter");
-    assert_eq!(cx.read(|cx| window.read(cx).unwrap().banding), 3);
+    assert_eq!(
+        cx.read(|cx| window
+            .read(cx)
+            .unwrap()
+            .workspace
+            .layout()
+            .active()
+            .unwrap()
+            .banding),
+        3
+    );
     assert!(ui.debug_bounds("grip-rta").is_some());
     click(&mut ui, "layout-3");
     ui.simulate_keystrokes("home");

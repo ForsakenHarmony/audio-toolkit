@@ -1,5 +1,7 @@
-//! the prototype's presets share the same branches. The responsive sizes apply until a divider is moved.
-use super::{Axis, Layout, Node, Pane, Rect, Split, SplitId, Viewport};
+//! Presets share responsive branches until the user moves a divider.
+use super::{Axis, Layout, Node, Pane, Rect, Split, SplitId, Tile, TileId, Viewport};
+use Axis::{X, Y};
+use Pane::*;
 
 fn split(
     id: SplitId,
@@ -19,9 +21,9 @@ fn split(
     }))
 }
 
-use Axis::{X, Y};
-use Node::Leaf;
-use Pane::*;
+fn leaf(pane: Pane) -> Node {
+    Node::Leaf(Tile::new(TileId(pane as usize), pane))
+}
 
 fn sidebar(main: Node) -> Node {
     let sidebar = split(
@@ -29,7 +31,7 @@ fn sidebar(main: Node) -> Node {
         Y,
         [170., 135.],
         |viewport, bounds| (bounds.h - if viewport.compact { 299. } else { 314. }).min(390.),
-        [Leaf(Project), Leaf(Inspector)],
+        [leaf(Project), leaf(Inspector)],
     );
     split(
         SplitId::Sidebar,
@@ -46,12 +48,12 @@ fn response() -> Node {
         Y,
         [140., 124.],
         |_, bounds| bounds.h * 0.55,
-        [Leaf(Magnitude), Leaf(Phase)],
+        [leaf(Magnitude), leaf(Phase)],
     )
 }
 
 fn stack(top: Node, bottom: Pane, size: fn(Viewport, Rect) -> f32) -> Node {
-    split(SplitId::History, Y, [268., 90.], size, [top, Leaf(bottom)])
+    split(SplitId::History, Y, [268., 90.], size, [top, leaf(bottom)])
 }
 
 fn controls(center: Node, lower: Pane) -> Node {
@@ -60,14 +62,14 @@ fn controls(center: Node, lower: Pane) -> Node {
         Y,
         [128., 105.],
         |viewport, _| if viewport.compact { 275. } else { 293. },
-        [Leaf(Transfer), Leaf(lower)],
+        [leaf(Transfer), leaf(lower)],
     );
     let controls = split(
         SplitId::Live,
         Y,
         [112., 332.],
         |viewport, _| if viewport.compact { 111. } else { 117. },
-        [Leaf(Live), bottom],
+        [leaf(Live), bottom],
     );
     split(
         SplitId::Controls,
@@ -82,7 +84,8 @@ impl Layout {
     fn preset(root: Node, focused: Pane) -> Self {
         Self {
             root,
-            focused,
+            next_id: Pane::ALL.len(),
+            focused: Some(TileId(focused as usize)),
             maximized: None,
             fold_history: Some(false),
         }
@@ -93,12 +96,12 @@ impl Layout {
     }
 
     pub fn impulse() -> Self {
-        let center = stack(Leaf(Impulse), Magnitude, |_, bounds| bounds.h * 0.60);
+        let center = stack(leaf(Impulse), Magnitude, |_, bounds| bounds.h * 0.60);
         Self::preset(sidebar(center), Impulse)
     }
 
     pub fn spectrum() -> Self {
-        let center = stack(Leaf(Rta), History, |_, bounds| bounds.h * 0.47);
+        let center = stack(leaf(Rta), History, |_, bounds| bounds.h * 0.47);
         Self::preset(controls(center, Project), Rta)
     }
 }

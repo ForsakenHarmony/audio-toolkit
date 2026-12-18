@@ -48,7 +48,7 @@ function magnitude(u, m) {
   );
 }
 
-function phase(u, m) {
+function phase(u, m, limit = wrap) {
   const deg =
     145 -
     590 * u -
@@ -57,7 +57,7 @@ function phase(u, m) {
     15 * sin(51 * u) +
     8 * sin(95 * u + m.angle / 15) +
     smoothing * 6 * cos(281 * u);
-  return deg - 360 * Math.floor((deg + wrap) / 360);
+  return deg - 360 * Math.floor((deg + limit) / 360);
 }
 
 function quality(u, m = live) {

@@ -134,8 +134,7 @@ impl AudioToolkitApp {
     }
 
     pub(crate) fn layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.resize = None;
+        self.clear_tile_interactions();
         self.title
             .tabs_scroll
             .scroll_to_item(self.workspace.selected());

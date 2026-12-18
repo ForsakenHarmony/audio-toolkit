@@ -7,6 +7,7 @@ impl AudioToolkitApp {
     /// on a click, Enter or Space, so Escape always restores the prior value.
     pub(crate) fn dropdown(
         &self,
+        tile: crate::layout::TileId,
         dropdown: Dropdown,
         trigger: Div,
         cx: &mut Context<Self>,
@@ -14,9 +15,16 @@ impl AudioToolkitApp {
     ) -> impl IntoElement {
         dropdown.render(
             trigger,
-            self.dropdown,
+            self.dropdown
+                .filter(|(id, _)| *id == tile)
+                .map(|(_, menu)| menu),
             cx,
-            |this, menu| this.dropdown = menu,
+            move |this, menu| {
+                this.dropdown = menu.map(|menu| (tile, menu));
+                if menu.is_some() {
+                    this.workspace.layout_mut().focused = Some(tile);
+                }
+            },
             choose,
         )
     }

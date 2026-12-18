@@ -38,7 +38,12 @@ fn response(data: &Rc<Comparison>, axis: ResponseAxis) -> impl IntoElement {
             Trace {
                 color: trace_color(id),
                 sample: Box::new(move |hz| {
-                    let reading = data.reading(id, hz)?;
+                    let reading = match axis {
+                        ResponseAxis::Phase { wrap_degrees } => {
+                            data.reading_wrapped(id, hz, wrap_degrees)
+                        }
+                        _ => data.reading(id, hz),
+                    }?;
                     Some(Sample {
                         value: match axis {
                             ResponseAxis::Magnitude { .. } => reading.db,
@@ -54,23 +59,18 @@ fn response(data: &Rc<Comparison>, axis: ResponseAxis) -> impl IntoElement {
     frequency_plot(data).response(axis, traces)
 }
 
-pub(crate) fn magnitude_plot(data: Rc<Comparison>) -> impl IntoElement {
+pub(crate) fn magnitude_plot(data: Rc<Comparison>, tile: crate::layout::Tile) -> impl IntoElement {
     response(
         &data,
         ResponseAxis::Magnitude {
-            range_db: data.display.range,
-            show_coherence: data.display.coherence_overlay,
+            range_db: tile.range,
+            show_coherence: tile.coherence.unwrap_or(data.display.coherence_overlay),
         },
     )
 }
 
-pub(crate) fn phase_plot(data: Rc<Comparison>) -> impl IntoElement {
-    response(
-        &data,
-        ResponseAxis::Phase {
-            wrap_degrees: data.display.wrap,
-        },
-    )
+pub(crate) fn phase_plot(data: Rc<Comparison>, wrap_degrees: f32) -> impl IntoElement {
+    response(&data, ResponseAxis::Phase { wrap_degrees })
 }
 
 pub(crate) fn history_axes(
@@ -82,7 +82,7 @@ pub(crate) fn history_axes(
     frequency_plot(&data).history(back, span, stopped)
 }
 
-pub(crate) fn impulse_plot(data: &Comparison, width: f32) -> ImpulsePlot {
+pub(crate) fn impulse_plot(data: &Comparison, width: f32, duration: Option<u8>) -> ImpulsePlot {
     let trace = |id| {
         let source = data.trace(id);
         let angle = source.angle;
@@ -96,7 +96,7 @@ pub(crate) fn impulse_plot(data: &Comparison, width: f32) -> ImpulsePlot {
     ImpulsePlot {
         primary: trace(data.a()),
         secondary: data.b().map(trace),
-        duration_ms: data.impulse_duration(),
+        duration_ms: data.impulse_duration(duration),
         width,
     }
 }

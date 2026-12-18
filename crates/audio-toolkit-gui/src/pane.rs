@@ -1,6 +1,6 @@
 use crate::{
     comparison::frequency_at,
-    layout::{Pane, Rect},
+    layout::{Pane, Rect, Tile},
     metrics::*,
     plots, AudioToolkitApp,
 };
@@ -35,13 +35,19 @@ impl AudioToolkitApp {
 
     pub(crate) fn pane(
         &self,
-        pane: Pane,
+        tile: Tile,
         rect: Rect,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let active = pane == self.workspace.layout().focused;
+    ) -> impl IntoElement {
+        let pane = tile.pane;
+        let active = Some(tile.id) == self.workspace.layout().focused;
         let mut frame = div()
+            .id((pane.key(), tile.id.0))
+            .when(
+                self.docking.as_ref().is_some_and(|drag| drag.lifting(tile)),
+                |s| s.opacity(0.36),
+            )
             .debug_selector(move || format!("pane-{}", pane.key()))
             .absolute()
             .left(px(rect.x))
@@ -59,34 +65,43 @@ impl AudioToolkitApp {
                     if !window.default_prevented() {
                         window.focus(&this.focus_handle, cx);
                     }
-                    this.workspace.layout_mut().focused = pane;
+                    this.workspace.layout_mut().focused = Some(tile.id);
                     cx.notify()
                 }),
-            )
-            .on_drop(cx.listener(move |this, from: &Pane, _, cx| this.swap(*from, pane, cx)));
+            );
         frame = match pane {
             Pane::Magnitude | Pane::Phase | Pane::Rta => {
                 let graph = match pane {
                     Pane::Magnitude => {
-                        plots::magnitude_plot(self.comparison.clone()).into_any_element()
+                        plots::magnitude_plot(self.comparison.clone(), tile).into_any_element()
                     }
-                    Pane::Phase => plots::phase_plot(self.comparison.clone()).into_any_element(),
-                    _ => plots::rta_plot(self.comparison.clone(), &self.history, self.banding)
+                    Pane::Phase => {
+                        plots::phase_plot(self.comparison.clone(), tile.wrap).into_any_element()
+                    }
+                    _ => plots::rta_plot(self.comparison.clone(), &self.history, tile.banding)
                         .into_any_element(),
                 };
                 frame.child(self.cursor_surface(rect, cx).size_full().child(graph))
             }
-            Pane::Impulse => frame.child(plots::impulse_plot(&self.comparison, rect.w)),
-            Pane::Transfer => frame.pt(px(HEADER)).child(self.transfer(window, cx)),
+            Pane::Impulse => frame.child(plots::impulse_plot(
+                &self.comparison,
+                rect.w,
+                tile.impulse_duration,
+            )),
+            Pane::Transfer => frame
+                .pt(px(HEADER))
+                .child(self.transfer(tile.id, window, cx)),
             Pane::Live => frame.pt(px(HEADER)).child(self.live(window, cx)),
-            Pane::Project => frame.pt(px(HEADER)).child(self.project(rect.w <= 224., cx)),
+            Pane::Project => frame
+                .pt(px(HEADER))
+                .child(self.project(tile.id, rect.w <= 224., cx)),
             Pane::Inspector => frame
                 .pt(px(HEADER))
                 .child(self.inspector(rect.w, rect.h, cx)),
-            Pane::History => frame.child(self.history_view(rect, cx)),
+            Pane::History => frame.child(self.history_view(tile.id, rect, cx)),
         };
         frame
-            .child(self.header(pane, rect, cx))
+            .child(self.header(tile, rect, cx))
             .child(
                 div()
                     .absolute()
@@ -97,15 +112,14 @@ impl AudioToolkitApp {
                         THEME.colors.focus()
                     } else {
                         THEME.colors.border
-                    }))
-                    .drag_over::<Pane>(|s, _, _, _| s.border_color(rgb(THEME.colors.accent))),
+                    })),
             )
-            .when(self.picker == Some(pane), |s| {
-                s.child(self.picker_menu(pane, rect, cx))
+            .when(self.picker == Some(tile.id), |s| {
+                s.child(self.picker_menu(tile, rect, cx))
             })
     }
 
-    fn picker_menu(&self, pane: Pane, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+    fn picker_menu(&self, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let list = div()
             .flex()
             .flex_col()
@@ -133,15 +147,15 @@ impl AudioToolkitApp {
                     .rounded(px(THEME.radius.small))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                    .when(target == pane, |s| s.bg(rgb(THEME.colors.selected())))
+                    .when(target == tile.pane, |s| s.bg(rgb(THEME.colors.selected())))
                     .child(target.name())
-                    .when(
-                        target != pane && self.workspace.layout().contains(target),
-                        |s| s.child(div().text_color(rgb(THEME.colors.muted)).child("↔")),
-                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.picker = None;
-                        this.swap(target, pane, cx);
+                        if target != tile.pane {
+                            this.workspace.remember();
+                            this.workspace.layout_mut().change_view(tile.id, target);
+                        }
+                        cx.notify();
                     }))
             }));
         let anchor = point(
@@ -149,17 +163,5 @@ impl AudioToolkitApp {
             px(TITLE_BAR_HEIGHT + rect.y + HEADER),
         );
         deferred(anchored().position(anchor).snap_to_window().child(list))
-    }
-}
-
-impl Render for Pane {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(8.))
-            .py(px(4.))
-            .rounded(px(THEME.radius.control))
-            .bg(rgb(THEME.colors.surface))
-            .text_color(rgb(THEME.colors.text))
-            .child(self.name())
     }
 }

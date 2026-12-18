@@ -4,7 +4,7 @@ impl Geometry {
     fn pane(&self, target: Pane) -> Rect {
         self.panes
             .iter()
-            .find(|(pane, _)| *pane == target)
+            .find(|(pane, _)| pane.pane == target)
             .unwrap()
             .1
     }
@@ -98,21 +98,22 @@ fn history_folds_only_in_its_slot_and_restores_the_expanded_split() {
     assert!(!folded.dividers.iter().any(|d| d.id == SplitId::History));
     close(folded.pane(Pane::History).h, 45.);
 
-    layout.swap(Pane::History, Pane::Impulse);
-    assert!(!layout.can_fold_history());
-    assert_eq!(layout.focused, Pane::History);
+    let id = TileId(Pane::History as usize);
+    layout.change_view(id, Pane::Rta);
+    assert!(!layout.can_fold_history(id));
+    assert_eq!(layout.active().unwrap().pane, Pane::Rta);
     assert_eq!(
-        layout.geometry(workspace).pane(Pane::Impulse),
+        layout.geometry(workspace).pane(Pane::Rta),
         expanded.pane(Pane::History)
     );
-    layout.toggle_maximize(Pane::History);
+    layout.toggle_maximize(id);
     let maximized = layout.geometry(workspace);
-    assert_eq!(maximized.panes, [(Pane::History, workspace)]);
+    assert_eq!(maximized.panes, [(layout.active().unwrap(), workspace)]);
     assert!(maximized.dividers.is_empty());
-    layout.swap(Pane::Impulse, Pane::History);
-    assert_eq!(layout.maximized, Some(Pane::Impulse));
-    layout.toggle_maximize(Pane::Impulse);
-    assert!(layout.can_fold_history());
+    layout.change_view(id, Pane::History);
+    assert_eq!(layout.maximized, Some(id));
+    layout.toggle_maximize(id);
+    assert!(layout.can_fold_history(id));
     assert_eq!(layout.geometry(workspace).panes, folded.panes);
     layout.fold_history = Some(false);
     assert_eq!(layout.geometry(workspace).panes, expanded.panes);
@@ -141,10 +142,14 @@ fn presets_collapse_empty_branches_and_leave_only_functional_dividers() {
     ] {
         let geometry = layout.geometry(bounds);
         assert_eq!(
-            geometry.panes.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+            geometry
+                .panes
+                .iter()
+                .map(|(p, _)| p.pane)
+                .collect::<Vec<_>>(),
             panes
         );
-        assert_eq!(layout.focused, focus);
+        assert_eq!(layout.active().unwrap().pane, focus);
         assert_eq!(geometry.dividers.len(), panes.len() - 1);
         let area = |rect: Rect| rect.w * rect.h;
         let covered = geometry
@@ -162,5 +167,97 @@ fn presets_collapse_empty_branches_and_leave_only_functional_dividers() {
     close(
         Layout::spectrum().geometry(bounds).pane(Rta).h,
         bounds.h * 0.47,
+    );
+}
+
+#[test]
+fn shared_rails_follow_the_full_split_and_suppress_equivalent_compass_points() {
+    use docking::{Kind, Side, Targets};
+    let layout = Layout::default();
+    let bounds = Rect::workspace(1440., 900.);
+    let geometry = layout.geometry(bounds);
+    let tile = layout.tile(TileId(Pane::Impulse as usize)).unwrap();
+    let mut targets = Targets::new(&layout, tile, false, bounds);
+    let mag = geometry.pane(Pane::Magnitude);
+    targets.update(mag.x + mag.w / 2., mag.y + mag.h / 2.);
+    assert_eq!(targets.outer.len(), 4);
+    // Inserting above Phase and splitting below Magnitude are the same row.
+    assert!(!targets
+        .iter()
+        .any(|t| matches!(t.kind, Kind::Compass(Side::Bottom))));
+    let divider = geometry.divider(SplitId::Controls).rect;
+    let rail = targets
+        .iter()
+        .find(|t| matches!(t.kind,Kind::Shared(Axis::X,edge) if edge==divider))
+        .unwrap()
+        .rect;
+    let x = rail.x + rail.w / 2.;
+    let y = rail.y + rail.h / 2.;
+    close(x, divider.x + divider.w / 2.);
+    close(y, bounds.h / 2.);
+    targets.update(x - 8., y);
+    let landing = targets.preview().unwrap();
+    close(landing.h, bounds.h);
+    targets.update(x + 8., y);
+    assert_eq!(targets.preview(), Some(landing));
+    let result = targets.choice().unwrap().result.geometry(bounds);
+    assert_eq!(result.pane(Pane::Impulse), landing);
+    assert_eq!(result.panes.len(), geometry.panes.len());
+    assert!(
+        result.pane(Pane::Magnitude).x < landing.x && result.pane(Pane::Transfer).x > landing.x
+    );
+}
+
+#[test]
+fn all_presets_offer_distinct_drop_results_and_preserve_tile_identities() {
+    use docking::Targets;
+    use std::collections::HashSet;
+    for layout in [
+        Layout::default(),
+        Layout::transfer(),
+        Layout::spectrum(),
+        Layout::impulse(),
+    ] {
+        let bounds = Rect::workspace(1100., 700.);
+        let original = layout.geometry(bounds);
+        let ids: HashSet<_> = original.panes.iter().map(|(t, _)| t.id).collect();
+        for &(source, _) in &original.panes {
+            for copy in [true, false] {
+                let mut targets = Targets::new(&layout, source, copy, bounds);
+                for (_, rect) in &original.panes {
+                    targets.update(rect.x + rect.w / 2., rect.y + rect.h / 2.);
+                    let mut placements = HashSet::new();
+                    for t in targets.iter() {
+                        assert!(placements.insert(t.result.root.arrangement()));
+                        let result = t.result.geometry(bounds);
+                        let after: HashSet<_> = result.panes.iter().map(|(t, _)| t.id).collect();
+                        assert!(ids.is_subset(&after));
+                        assert_eq!(after.len(), ids.len() + usize::from(copy));
+                        assert_eq!(result.panes.len(), after.len());
+                        assert_eq!(t.result.active().unwrap().pane, source.pane);
+                        assert_eq!(result.dividers.len() + 1, after.len());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn closing_the_last_tile_leaves_an_empty_layout_that_can_be_reused() {
+    let mut layout = Layout::default();
+    let bounds = Rect::workspace(1100., 700.);
+    while let Some(tile) = layout.active() {
+        let n = layout.geometry(bounds).panes.len();
+        layout.toggle_maximize(tile.id);
+        layout.close(tile.id);
+        assert!(layout.maximized.is_none());
+        assert_eq!(layout.geometry(bounds).panes.len(), n - 1);
+    }
+    assert!(layout.geometry(bounds).dividers.is_empty());
+    layout.add(Pane::Live);
+    assert_eq!(
+        layout.geometry(bounds).panes,
+        [(layout.active().unwrap(), bounds)]
     );
 }

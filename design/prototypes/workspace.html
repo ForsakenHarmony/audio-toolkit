@@ -376,5 +376,12 @@
     <script src="history.js"></script>
     <script src="plots.js"></script>
     <script src="workspace.js"></script>
+    <script>
+      if (new URLSearchParams(location.search).has('docking')) {
+        const prototype = document.createElement('script');
+        prototype.src = 'docking.js';
+        document.body.append(prototype);
+      }
+    </script>
   </body>
 </html>

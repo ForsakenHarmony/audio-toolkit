@@ -13,6 +13,7 @@ use gpui::{
 pub(crate) struct Resize {
     divider: Divider,
     start: Point<Pixels>,
+    moved: bool,
 }
 
 fn cursor(axis: Axis) -> CursorStyle {
@@ -32,7 +33,7 @@ impl AudioToolkitApp {
         };
         let rect = divider.rect;
         div()
-            .id(("divider", divider.id as usize))
+            .id(format!("divider-{:?}", divider.id))
             .debug_selector(move || format!("divider-{:?}", divider.id))
             .absolute()
             .left(px(rect.x - dx))
@@ -55,11 +56,13 @@ impl AudioToolkitApp {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     if event.click_count == 2 {
+                        this.workspace.remember();
                         this.workspace.layout_mut().reset_divider(divider.id);
                     } else {
                         this.resize = Some(Resize {
                             divider,
                             start: event.position,
+                            moved: false,
                         });
                     }
                     cx.notify();
@@ -80,6 +83,12 @@ impl AudioToolkitApp {
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.dragging() {
                     let delta = event.position - resize.start;
+                    if let Some(r) = &mut this.resize {
+                        if !r.moved {
+                            r.moved = true;
+                            this.workspace.remember();
+                        }
+                    }
                     this.workspace.layout_mut().resize(
                         resize.divider,
                         match resize.divider.axis {

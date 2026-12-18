@@ -46,13 +46,10 @@ pub(crate) struct Comparison {
 /// Display settings are shared by all layouts and apply to frozen takes as well.
 #[derive(Clone)]
 pub(crate) struct DisplaySettings {
-    pub range: f32,
-    pub wrap: f32,
     pub coherence_overlay: bool,
     pub minor_grid: bool,
     pub averages: u8,
     pub smoothing: f32,
-    pub impulse_duration: Option<u8>,
 }
 
 impl Default for Comparison {
@@ -71,13 +68,10 @@ impl Default for Comparison {
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
-            range: 18.,
-            wrap: 180.,
             coherence_overlay: false,
             minor_grid: true,
             averages: 4,
             smoothing: 0.6,
-            impulse_duration: None,
         }
     }
 }
@@ -131,16 +125,16 @@ impl Comparison {
     }
 
     /// Keep both impulse peaks on screen if a delay or selection changes.
-    pub fn impulse_duration(&self) -> Option<u8> {
+    pub fn impulse_duration(&self, requested: Option<u8>) -> Option<u8> {
         let mut pair = [Some(self.a()), self.b()]
             .into_iter()
             .flatten()
             .map(|id| self.trace(id));
-        if pair.clone().all(|t| match self.display.impulse_duration {
+        if pair.clone().all(|t| match requested {
             None => (-1.5..7.5).contains(&(t.arrival - t.delay)),
             Some(ms) => t.arrival < f32::from(ms),
         }) {
-            return self.display.impulse_duration;
+            return requested;
         }
         Some(if pair.any(|t| t.arrival >= 12.) {
             24
@@ -150,11 +144,15 @@ impl Comparison {
     }
 
     pub fn reading(&self, id: usize, hz: f32) -> Option<Reading> {
+        self.reading_wrapped(id, hz, 180.)
+    }
+
+    pub fn reading_wrapped(&self, id: usize, hz: f32, wrap: f32) -> Option<Reading> {
         (hz > 0. && hz <= NYQUIST_HZ).then(|| {
             demo::response(
                 self.trace(id),
                 hz,
-                self.display.wrap,
+                wrap,
                 self.display.averages,
                 self.display.smoothing,
             )
@@ -225,12 +223,12 @@ mod tests {
         assert_ne!(initial.phase, c.current(0).unwrap().phase);
         c.set_delay(30.);
         assert_eq!(c.trace(0).delay, 25.);
-        assert_eq!(c.impulse_duration(), Some(12));
+        assert_eq!(c.impulse_duration(None), Some(12));
         c.set_delay(2.94);
-        assert_eq!(c.impulse_duration(), None);
-        c.display.impulse_duration = Some(6);
+        assert_eq!(c.impulse_duration(None), None);
+
         c.choose(10, true);
-        assert_eq!(c.impulse_duration(), Some(24));
+        assert_eq!(c.impulse_duration(Some(6)), Some(24));
     }
 
     #[test]

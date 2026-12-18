@@ -1,4 +1,7 @@
-use crate::test_support::setup;
+use crate::{
+    layout::{Pane, Rect},
+    test_support::{click, setup},
+};
 use gpui::{point, px, size, Modifiers, MouseButton};
 
 #[test]
@@ -49,25 +52,148 @@ fn tree_and_stacked_plots_share_roles_and_cursor() {
 }
 
 #[test]
-fn swap_panes_by_picker_and_grip() {
+fn picker_changes_one_view_and_actions_address_the_clicked_copy() {
     let (cx, window, mut ui) = setup();
-    let original = ui.debug_bounds("grip-magnitude").unwrap();
-    let pos = ui.debug_bounds("name-magnitude").unwrap().center();
-    ui.simulate_click(pos, Modifiers::default());
-    let choice = ui.debug_bounds("pick-phase").unwrap().center();
-    ui.simulate_click(choice, Modifiers::default());
-    assert_eq!(ui.debug_bounds("grip-phase").unwrap(), original);
+    let original = cx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .workspace
+            .layout()
+            .geometry(Rect::workspace(1100., 700.))
+            .panes
+            .into_iter()
+            .find(|(t, _)| t.pane == Pane::Phase)
+            .unwrap()
+    });
+    let first = ui.debug_bounds("actions-magnitude").unwrap();
+    let count = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .geometry(Rect::workspace(1100., 700.))
+                .panes
+                .iter()
+                .filter(|(t, _)| t.pane == Pane::Phase)
+                .count()
+        })
+    };
+    click(&mut ui, "name-magnitude");
+    click(&mut ui, "pick-phase");
+    assert_eq!(count(), 2);
+    ui.simulate_click(first.center(), Default::default());
+    click(&mut ui, "Duplicate below");
+    assert_eq!(count(), 3);
+    ui.simulate_click(first.center(), Default::default());
+    click(&mut ui, "Close tile");
+    assert_eq!(count(), 2);
+    assert!(cx.read(|cx| window
+        .read(cx)
+        .unwrap()
+        .workspace
+        .layout()
+        .geometry(Rect::workspace(1100., 700.))
+        .panes
+        .contains(&original)));
+    click(&mut ui, "layout-Undo");
+    assert_eq!(count(), 3);
+    click(&mut ui, "layout-Reset");
+    assert_eq!(count(), 1);
+}
+
+#[test]
+fn actions_menu_and_header_zoom_do_not_shift_controls() {
+    let (cx, window, mut ui) = setup();
+    let max = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .maximized
+                .is_some()
+        })
+    };
+    let range = ui.debug_bounds("range").unwrap();
+    click(&mut ui, "actions-magnitude");
+    assert_eq!(range, ui.debug_bounds("range").unwrap());
+    click(&mut ui, "Maximize tile");
+    assert!(max());
+    click(&mut ui, "actions-magnitude");
+    ui.simulate_keystrokes("escape");
+    assert!(max());
+    assert!(ui.debug_bounds("Restore tile").is_none());
+    ui.simulate_keystrokes("escape");
+    assert!(!max());
     let grip = ui.debug_bounds("grip-magnitude").unwrap().center();
-    ui.simulate_mouse_down(grip, MouseButton::Left, Modifiers::default());
-    ui.simulate_mouse_move(
-        grip + point(px(7.), px(0.)),
-        MouseButton::Left,
-        Modifiers::default(),
-    );
-    let dest = ui.debug_bounds("pane-phase").unwrap().center();
-    ui.simulate_mouse_move(dest, MouseButton::Left, Modifiers::default());
-    ui.simulate_mouse_up(dest, MouseButton::Left, Modifiers::default());
-    assert_eq!(ui.debug_bounds("grip-magnitude").unwrap(), original);
+    ui.simulate_mouse_down(grip, MouseButton::Right, Default::default());
+    ui.simulate_mouse_up(grip, MouseButton::Right, Default::default());
+    ui.simulate_keystrokes("home enter");
+    assert!(max());
+    let grip = ui.debug_bounds("grip-magnitude").unwrap().center();
+    ui.simulate_event(gpui::MouseDownEvent {
+        button: MouseButton::Left,
+        position: grip,
+        click_count: 2,
+        modifiers: Default::default(),
+        first_mouse: false,
+    });
+    ui.simulate_mouse_up(grip, MouseButton::Left, Default::default());
+    assert!(!max());
+}
+
+#[test]
+fn drag_to_workspace_rail_and_alt_copy_and_cancel() {
+    let (cx, window, mut ui) = setup();
+    let tiles = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .geometry(Rect::workspace(1100., 700.))
+                .panes
+                .len()
+        })
+    };
+    let original = tiles();
+    for (copy, cancel) in [(false, true), (false, false), (true, false)] {
+        let grip = ui.debug_bounds("grip-phase").unwrap().center();
+        let modifiers = Modifiers {
+            alt: copy,
+            ..Default::default()
+        };
+        ui.simulate_mouse_down(grip, MouseButton::Left, modifiers);
+        ui.simulate_mouse_move(grip + point(px(7.), px(0.)), MouseButton::Left, modifiers);
+        let dest = ui.debug_bounds("dock-Outer(Left)").unwrap().center();
+        ui.simulate_mouse_move(dest, MouseButton::Left, modifiers);
+        if cancel {
+            ui.simulate_keystrokes("escape");
+        }
+        ui.simulate_mouse_up(dest, MouseButton::Left, modifiers);
+        assert!(ui.debug_bounds("dock-Outer(Left)").is_none());
+        assert_eq!(tiles(), original + usize::from(copy));
+        let active = cx.read(|cx| {
+            let layout = window.read(cx).unwrap().workspace.layout();
+            layout
+                .geometry(Rect::workspace(1100., 700.))
+                .panes
+                .into_iter()
+                .find(|(tile, _)| Some(tile.id) == layout.focused)
+                .unwrap()
+        });
+        assert_eq!(active.0.pane, Pane::Phase, "copy={copy} cancel={cancel}");
+        assert_eq!(
+            active.1.x == 0.,
+            !cancel,
+            "copy={copy} cancel={cancel} active={active:?}"
+        );
+    }
     assert_eq!(
         cx.read(|cx| window.read(cx).unwrap().comparison.cursor_hz),
         1600.
@@ -149,4 +275,52 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
     ui.dispatch_action(crate::chrome::ResetLayout);
     assert_eq!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);
     assert_eq!(state(), unpinned);
+}
+
+#[test]
+fn copies_have_independent_range_menus_and_plot_settings() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "range");
+    click(&mut ui, "range-option-2");
+    let range = ui.debug_bounds("range").unwrap();
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Duplicate below");
+    ui.simulate_click(range.center(), Default::default());
+    click(&mut ui, "range-option-0");
+    let ranges = cx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .workspace
+            .layout()
+            .geometry(Rect::workspace(1100., 700.))
+            .panes
+            .into_iter()
+            .filter(|(t, _)| t.pane == Pane::Magnitude)
+            .map(|(t, _)| t.range)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(ranges, [12., 24.]);
+}
+
+#[test]
+fn compass_drop_splits_only_the_hovered_tile_and_undo_restores_the_layout() {
+    let (cx, window, mut ui) = setup();
+    let original = ui.debug_bounds("pane-magnitude").unwrap();
+    let grip = ui.debug_bounds("grip-impulse").unwrap().center();
+    ui.simulate_mouse_down(grip, MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(original.center(), MouseButton::Left, Default::default());
+    let right = ui.debug_bounds("dock-Compass(Right)").unwrap().center();
+    ui.simulate_mouse_move(right, MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(right, MouseButton::Left, Default::default());
+    let mag = ui.debug_bounds("pane-magnitude").unwrap();
+    let impulse = ui.debug_bounds("pane-impulse").unwrap();
+    assert_eq!(mag.left(), original.left());
+    assert_eq!(impulse.right(), original.right());
+    assert_eq!(impulse.top(), original.top());
+    assert_eq!(impulse.bottom(), original.bottom());
+    assert!(mag.right() < impulse.left());
+    ui.simulate_keystrokes("ctrl-z");
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), original);
+    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.can_undo()));
 }

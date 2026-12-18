@@ -5,6 +5,7 @@ mod comparison;
 mod controls;
 mod demo;
 mod divider;
+mod docking;
 mod header;
 mod history;
 mod inspector;
@@ -13,6 +14,7 @@ mod metrics;
 mod pane;
 mod plots;
 mod project;
+mod tile_menu;
 mod window;
 mod workspace;
 

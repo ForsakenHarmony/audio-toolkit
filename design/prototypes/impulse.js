@@ -1,11 +1,10 @@
 // Window offsets are relative to A's reference, independently of display zoom.
-const offsets = [-0.8, 4],
-  handles = [];
+const offsets = [-0.8, 4];
 const windowLength = () => offsets[1] - offsets[0];
 
-function impulseView() {
-  const relative = $('#duration').value === 'ref';
-  const duration = relative ? 9 : parseInt($('#duration').value);
+function impulseView(menu = $('#duration')) {
+  const relative = menu.value === 'ref';
+  const duration = relative ? 9 : parseInt(menu.value);
   const start = relative ? -1.5 : 0;
   const ref = relative ? 0 : selected.delay;
   const peak = (m) => m.arrival - (relative ? m.delay : 0) - start;
@@ -60,7 +59,6 @@ function setupImpulse() {
     };
     handle.ondblclick = () => move(i === 0 ? -0.8 : 4);
     surface.append(handle);
-    handles.push(handle);
   }
   body('impulse').insertAdjacentHTML(
     'beforeend',
@@ -69,7 +67,7 @@ function setupImpulse() {
   );
 }
 
-function drawWindow(c, w, h, view) {
+function drawWindow(c, w, h, view, panel) {
   const { start, duration, ref } = view;
   const x = (t) => ((t - start) / duration) * w;
   const left = x(ref + offsets[0]),
@@ -77,7 +75,7 @@ function drawWindow(c, w, h, view) {
   c.save();
   c.fillStyle = '#87b7df12';
   c.fillRect(left, 20, right - left, h - 20);
-  handles.forEach((handle, i) => {
+  panel.querySelectorAll('.window-edge').forEach((handle, i) => {
     const min = i ? offsets[0] + 0.25 : Math.min(start - ref, offsets[0]);
     const max = i ? Math.max(start + duration - ref, offsets[1]) : offsets[1] - 0.25;
     handle.style.left = clamp(i ? right : left, 6, w - 6) + 'px';
@@ -95,8 +93,8 @@ function drawWindow(c, w, h, view) {
   c.stroke();
   c.restore();
   const reference = 'Ref ' + selected.delay.toFixed(2) + ' ms';
-  $('#windowLabel').textContent = reference;
-  $('#windowRange').textContent =
+  panel.querySelector('#windowLabel').textContent = reference;
+  panel.querySelector('#windowRange').textContent =
     'Window ' +
     signed(offsets[0], 2) +
     ' → ' +
@@ -104,7 +102,7 @@ function drawWindow(c, w, h, view) {
     ' ms (' +
     windowLength().toFixed(2) +
     ')';
-  $('#windowRange').title =
+  panel.querySelector('#windowRange').title =
     'A · ' +
     reference +
     ' · Drag either edge to adjust the Impulse window. Magnitude and Phase remain ungated.';
