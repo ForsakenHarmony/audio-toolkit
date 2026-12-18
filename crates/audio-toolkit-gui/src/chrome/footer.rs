@@ -72,13 +72,13 @@ pub(crate) fn footer(
                         .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                        .on_click(move |_, window, cx| {
                             if label == "Undo" {
-                                this.undo_layout(cx)
+                                window.dispatch_action(Box::new(super::UndoLayout), cx);
                             } else {
                                 window.dispatch_action(Box::new(super::ResetLayout), cx);
                             }
-                        }))
+                        })
                 })
         }))
         .child("Simulated audio")

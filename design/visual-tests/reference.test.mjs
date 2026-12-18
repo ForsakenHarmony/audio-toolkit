@@ -44,3 +44,27 @@ test('the HTML reference is repeatable and detects one physical pixel of grip mo
     await fresh.close();
   }
 });
+
+test('docking undoes each plot setting before undoing a duplicate', async t => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, offline: true });
+  await page.goto(new URL('../prototypes/workspace.html?docking', import.meta.url).href);
+  const magnitude = page.locator('#workspace .slot[data-view="magnitude"]');
+  const range = magnitude.locator('#range');
+  const undo = page.locator('[data-undo]');
+  await magnitude.locator('.tile-actions').click();
+  await page.getByRole('menuitem', { name: 'Duplicate below' }).click();
+  assert.equal(await magnitude.count(), 2);
+  await range.last().selectOption('24');
+  await magnitude.last().locator('#coh').click();
+  await page.keyboard.press('Control+z');
+  assert.equal(await magnitude.last().locator('#coh').getAttribute('aria-pressed'), 'false');
+  assert.equal(await range.last().inputValue(), '24');
+  await undo.click();
+  assert.equal(await range.last().inputValue(), '18');
+  assert.equal(await magnitude.count(), 2);
+  await undo.click();
+  assert.equal(await magnitude.count(), 1);
+  assert.ok(await undo.isDisabled());
+});

@@ -115,6 +115,7 @@ impl Menus {
         let keys = menus.clone();
         let popup = div()
             .id("title-menu")
+            .key_context("TitleMenu")
             .role(gpui::Role::Group)
             .absolute()
             .top(px(TITLE_BAR_HEIGHT - 1.))

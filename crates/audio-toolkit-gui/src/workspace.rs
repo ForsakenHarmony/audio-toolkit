@@ -1,5 +1,5 @@
 //! A project has one shared comparison and a set of independently resettable layouts.
-use crate::layout::Layout;
+use crate::layout::{Layout, Tile, TileId};
 
 pub(crate) struct Workspace {
     pub project: String,
@@ -11,11 +11,23 @@ struct Tab {
     name: String,
     custom: bool,
     initial: Layout,
-    undo: Vec<Layout>,
+    undo: Vec<UndoStep>,
     layout: Layout,
 }
 
+enum UndoStep {
+    Layout(Layout),
+    PlotSettings(Tile),
+}
+
 impl Tab {
+    fn record(&mut self, step: UndoStep) {
+        if self.undo.len() == 40 {
+            self.undo.remove(0);
+        }
+        self.undo.push(step);
+    }
+
     fn new(name: String, layout: Layout, custom: bool) -> Self {
         Self {
             name,
@@ -112,10 +124,21 @@ impl Workspace {
         let tab = &mut self.tabs[self.selected];
         let mut previous = tab.layout.clone();
         previous.maximized = None;
-        if tab.undo.len() == 40 {
-            tab.undo.remove(0);
+        tab.record(UndoStep::Layout(previous));
+    }
+
+    /// Setting changes are independent of docking, focus and maximization.
+    pub fn edit_plot(&mut self, id: TileId, change: impl FnOnce(&mut Tile)) {
+        let tab = &mut self.tabs[self.selected];
+        let Some(previous) = tab.layout.tile(id) else {
+            return;
+        };
+        let mut next = previous;
+        change(&mut next);
+        if next != previous {
+            tab.record(UndoStep::PlotSettings(previous));
+            tab.layout.edit_tile(id, |tile| *tile = next);
         }
-        tab.undo.push(previous);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -124,8 +147,12 @@ impl Workspace {
 
     pub fn undo(&mut self) {
         let tab = &mut self.tabs[self.selected];
-        if let Some(layout) = tab.undo.pop() {
-            tab.layout = layout;
+        match tab.undo.pop() {
+            Some(UndoStep::Layout(layout)) => tab.layout = layout,
+            Some(UndoStep::PlotSettings(previous)) => {
+                tab.layout.edit_tile(previous.id, |tile| *tile = previous);
+            }
+            None => {}
         }
     }
 

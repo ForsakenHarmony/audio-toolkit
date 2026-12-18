@@ -110,8 +110,14 @@ impl Dropdown {
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
-                if key == "tab" {
+                if key == "tab" && open.is_some() {
                     set_active(this, None);
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
                     cx.notify();
                     return;
                 }

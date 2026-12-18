@@ -159,8 +159,7 @@ impl AudioToolkitApp {
                         cx,
                         move |this, index, _| {
                             this.workspace
-                                .layout_mut()
-                                .edit_tile(id, |t| t.banding = [3, 6, 12][index])
+                                .edit_plot(id, |t| t.banding = [3, 6, 12][index])
                         },
                     ))
                 }
@@ -247,8 +246,7 @@ impl AudioToolkitApp {
                             cx,
                             move |this, index, _| {
                                 this.workspace
-                                    .layout_mut()
-                                    .edit_tile(id, |t| t.impulse_duration = DURATIONS[index]);
+                                    .edit_plot(id, |t| t.impulse_duration = DURATIONS[index]);
                             },
                         ))
                     })

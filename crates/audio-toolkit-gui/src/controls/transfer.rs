@@ -111,7 +111,9 @@ impl AudioToolkitApp {
             .child(
                 button("capture", "Capture trace")
                     .aria_keyshortcuts("C")
-                    .on_click(cx.listener(|this, _, _, cx| this.capture_trace(cx)))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(crate::chrome::CaptureTrace), cx)
+                    })
                     .mt(px(spacing.gap * 2.))
                     .relative()
                     .h(px(23.))

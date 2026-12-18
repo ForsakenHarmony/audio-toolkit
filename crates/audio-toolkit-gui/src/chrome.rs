@@ -10,6 +10,8 @@ gpui::actions!(
     chrome,
     [
         CaptureTrace,
+        TogglePause,
+        UndoLayout,
         SoloSelected,
         ShowAll,
         LiveOnly,

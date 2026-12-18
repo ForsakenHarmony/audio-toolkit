@@ -68,13 +68,19 @@
   const panelFor = (key) => frames.get(key)?.panel;
   const undoStack = () => (current.undo ??= []);
   const updateUndo = () => (bar.querySelector('[data-undo]').disabled = !undoStack().length);
-  function remember() {
-    undoStack().push(snapshot());
+  function remember(step = snapshot()) {
+    undoStack().push(step);
     if (undoStack().length > 40) undoStack().shift();
     updateUndo();
   }
   function undo() {
-    if (undoStack().length) applyLayout(undoStack().pop());
+    const step = undoStack().pop();
+    if (!step) return;
+    if (step.setting) {
+      const t = items(state.root).find((t) => t.key === step.key);
+      t.options[step.setting] = step.previous;
+      render();
+    } else applyLayout(step);
   }
   bar.querySelector('[data-undo]').onclick = undo;
   bar.querySelector('[data-reset]').onclick = () => resetLayout();
@@ -623,6 +629,19 @@
       handle.title = 'Drag to dock · Alt-drag to copy · Double-click to maximize or restore';
       handle.onpointerdown = (e) => beginDrag(e, t, handle);
     });
+    const recordSetting = (setting, value) => {
+      const previous = t.options[setting] ?? (setting === 'coh' ? false : defaults[setting]);
+      if (value === previous) return;
+      remember({ key: t.key, setting, previous });
+      t.options[setting] = value;
+    };
+    title.onchange = ({ target }) => {
+      if (Object.hasOwn(defaults, target.id)) recordSetting(target.id, target.value);
+    };
+    title.onclick = ({ target }) => {
+      const button = target.closest('#coh');
+      if (button) recordSetting('coh', button.getAttribute('aria-pressed') === 'true');
+    };
     for (const field of title.querySelectorAll('#range,#wrap,#duration,#band')) {
       if (t.options[field.id] !== undefined) field.value = t.options[field.id];
       else field.value = defaults[field.id];
@@ -898,11 +917,11 @@
       if (
         e
           .composedPath()[0]
-          .closest?.('input,select,textarea,[contenteditable],dialog,#layouts,[role=slider]') ||
+          .closest?.('input,textarea,[contenteditable],dialog,#layouts,[role=slider]') ||
         drag
       )
         return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
       }

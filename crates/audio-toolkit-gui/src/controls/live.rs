@@ -31,7 +31,9 @@ impl AudioToolkitApp {
                             .disabled(!on)
                             .aria_keyshortcuts("Space")
                             .w(px(61.))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_pause(cx))),
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(crate::chrome::TogglePause), cx)
+                            }),
                     ),
                 )
                 .child(

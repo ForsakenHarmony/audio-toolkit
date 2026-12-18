@@ -127,6 +127,12 @@ fn actions_menu_and_header_zoom_do_not_shift_controls() {
     ui.simulate_keystrokes("escape");
     assert!(max());
     assert!(ui.debug_bounds("Restore tile").is_none());
+    ui.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("escape").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert!(max());
     ui.simulate_keystrokes("escape");
     assert!(!max());
     let grip = ui.debug_bounds("grip-magnitude").unwrap().center();
@@ -320,6 +326,25 @@ fn compass_drop_splits_only_the_hovered_tile_and_undo_restores_the_layout() {
     assert_eq!(impulse.top(), original.top());
     assert_eq!(impulse.bottom(), original.bottom());
     assert!(mag.right() < impulse.left());
+    // Changing a setting after moving a tile must not undo the move with it.
+    click(&mut ui, "range");
+    click(&mut ui, "range-option-2");
+    let range = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .active()
+                .unwrap()
+                .range
+        })
+    };
+    assert_eq!(range(), 24.);
+    ui.simulate_keystrokes("ctrl-z");
+    assert_eq!(range(), 18.);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), mag);
     ui.simulate_keystrokes("ctrl-z");
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), original);
     assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.can_undo()));
@@ -352,4 +377,51 @@ fn switching_popup_triggers_dismisses_the_previous_menu() {
     click(&mut ui, "name-magnitude");
     click(&mut ui, "name-magnitude");
     assert!(ui.debug_bounds("pick-phase").is_none());
+}
+
+#[test]
+fn plot_undo_skips_no_ops_and_is_scoped_to_the_active_layout() {
+    let (cx, window, mut ui) = setup();
+    let can_undo = || cx.read(|cx| window.read(cx).unwrap().workspace.can_undo());
+    click(&mut ui, "range");
+    click(&mut ui, "range-option-1");
+    assert!(!can_undo());
+    click(&mut ui, "coherence");
+    click(&mut ui, "wrap");
+    ui.simulate_keystrokes("end enter");
+    click(&mut ui, "layout-3");
+    assert!(!can_undo());
+    click(&mut ui, "banding");
+    ui.simulate_keystrokes("home enter");
+    assert!(can_undo());
+    ui.simulate_keystrokes("cmd-z");
+    assert!(!can_undo());
+    click(&mut ui, "layout-0");
+    ui.simulate_keystrokes("ctrl-z");
+    assert!(can_undo());
+    click(&mut ui, "layout-Undo");
+    assert!(!can_undo());
+}
+
+#[test]
+fn workspace_bindings_respect_editors_menus_and_key_repeat() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "coherence");
+    click(&mut ui, "name-magnitude");
+    ui.simulate_keystrokes("ctrl-z c escape");
+    click(&mut ui, "project-menu");
+    ui.simulate_keystrokes("ctrl-z c escape");
+    click(&mut ui, "delay");
+    ui.simulate_keystrokes("ctrl-z c space escape");
+    ui.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    cx.read(|cx| {
+        let app = window.read(cx).unwrap();
+        assert!(app.workspace.can_undo());
+        assert_eq!(app.comparison.saved_ids().len(), 0);
+        assert!(!app.transport.paused);
+    });
 }

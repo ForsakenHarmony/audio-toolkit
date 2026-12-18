@@ -127,8 +127,7 @@ impl AudioToolkitApp {
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
-                                .layout_mut()
-                                .edit_tile(tile.id, |t| t.coherence = Some(!coherence));
+                                .edit_plot(tile.id, |t| t.coherence = Some(!coherence));
                             cx.notify();
                         })),
                 )
@@ -140,7 +139,7 @@ impl AudioToolkitApp {
                     setting(scale.value()).px(px(3.)),
                     cx,
                     move |this, index, _| {
-                        this.workspace.layout_mut().edit_tile(tile.id, |tile| {
+                        this.workspace.edit_plot(tile.id, |tile| {
                             if mag {
                                 tile.range = [12., 18., 24.][index];
                             } else {

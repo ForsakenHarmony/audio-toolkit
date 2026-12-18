@@ -15,6 +15,7 @@ mod metrics;
 mod pane;
 mod plots;
 mod project;
+mod shortcuts;
 mod tile_menu;
 mod window;
 mod workspace;
