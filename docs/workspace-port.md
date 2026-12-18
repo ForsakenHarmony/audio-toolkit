@@ -4,8 +4,6 @@ Run `cargo run -p audio-toolkit` to open the native Compare workspace. The [HTML
 
 ## Native workspace
 
-![Native Compare layout with two simulated traces at 1100 × 700](workspace.png)
-
 Compare opens with the cursor pinned at 1,600 Hz. Select A in Project and Shift-click another row for B. Check the tree badges, legend, cursor dots and Inspector together. Select B as A to swap the pair and reverse the sign of the difference. Resize the window to check the pinned frequency.
 
 Choose a view from a tile’s name. Several tiles can show the same view. Each keeps its own magnitude range, phase wrap, coherence override, RTA banding and impulse zoom. The cursor, trace selection, spectrograph history and live controls are shared.
@@ -46,8 +44,16 @@ Each layout stores tile positions, plot settings, focus and its own undo history
 
 The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
 
+The demo cycles through five saved-take colors. Take 6 repeats Take 1, and Take 2 can look similar to the 15° trace. Check the A/B labels and trace names in the Inspector to identify the pair. Assigning distinct colors to visible traces is deferred until the workspace handles real measurements.
+
 ## Visual checks
 
 The [capture example](../crates/audio-toolkit-gui/examples/capture_workspace.rs) uses a frozen first frame without OS window controls. Attaching a layout observer to a normal window only reports bounds. It leaves the clock and native control spacing alone.
+
+To generate the 1100 × 700 Compare screenshot locally, run this from the repository root on a Mac with Metal.
+
+```sh
+cargo run --locked -p audio-toolkit-gui --example capture_workspace -- 1100 700 target/workspace.png
+```
 
 Follow the [visual comparison guide](../design/visual-tests/README.md) for the three reference sizes. Check geometry against the HTML reference. Check exact pixels against a previous native render at the same scale on the same platform. Test OS window controls and window dragging separately in the desktop app.

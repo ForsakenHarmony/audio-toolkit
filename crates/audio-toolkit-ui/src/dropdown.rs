@@ -1,5 +1,5 @@
-use crate::control_bounds;
 use crate::theme::THEME;
+use crate::{control_bounds, Navigation};
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, rgb, AccessibleAction, Anchor, Bounds, Context,
     Div, KeyDownEvent, MouseButton, Pixels, Role,
@@ -133,9 +133,14 @@ impl Dropdown {
                     }
                     (Some(mut menu), _) => {
                         // Consume other keys while open to keep workspace shortcuts out.
-                        menu.highlighted =
-                            next_highlight(key, menu.highlighted, self.options.len());
-                        set_active(this, Some(menu));
+                        if let Some(index) = Navigation::Dropdown.next_highlight(
+                            key,
+                            Some(menu.highlighted),
+                            self.options.len(),
+                        ) {
+                            menu.highlighted = index;
+                            set_active(this, Some(menu));
+                        }
                     }
                 }
                 window.prevent_default();
@@ -230,29 +235,5 @@ impl Dropdown {
                 .snap_to_window_with_margin(px(3.))
                 .child(list),
         )
-    }
-}
-
-pub(crate) fn next_highlight(key: &str, index: usize, count: usize) -> usize {
-    match key {
-        "up" => index.saturating_sub(1),
-        "down" => (index + 1).min(count - 1),
-        "home" => 0,
-        "end" => count - 1,
-        _ => index,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn navigating_a_menu_stops_at_each_end() {
-        assert_eq!(next_highlight("up", 0, 3), 0);
-        assert_eq!(next_highlight("down", 2, 3), 2);
-        assert_eq!(next_highlight("end", 0, 3), 2);
-        assert_eq!(next_highlight("home", 2, 3), 0);
-        assert_eq!(next_highlight("down", 0, 1), 0);
     }
 }

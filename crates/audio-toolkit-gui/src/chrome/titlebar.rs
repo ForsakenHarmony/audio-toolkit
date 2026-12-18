@@ -9,7 +9,7 @@ use gpui::{
 use super::menus::{Menu, Menus};
 use crate::metrics::TITLE_BAR_HEIGHT;
 use crate::{workspace::Rename, AudioToolkitApp};
-use audio_toolkit_ui::{EditorStyle, InlineEditor};
+use audio_toolkit_ui::{EditorStyle, InlineEditor, Navigation};
 
 const CHEVRON: &[u8] = include_bytes!("../../assets/icons/project-down.svg");
 const PLUS: &[u8] = include_bytes!("../../assets/icons/plus.svg");
@@ -271,14 +271,12 @@ impl AudioToolkitApp {
                 if this.title.editing.is_some() {
                     return;
                 }
-                let index = this.workspace.selected();
-                let len = this.workspace.names().len();
-                let next = match event.keystroke.key.as_str() {
-                    "left" => (index + len - 1) % len,
-                    "right" => (index + 1) % len,
-                    "home" => 0,
-                    "end" => len - 1,
-                    _ => return,
+                let Some(next) = Navigation::Tabs.next_highlight(
+                    &event.keystroke.key,
+                    Some(this.workspace.selected()),
+                    this.workspace.names().len(),
+                ) else {
+                    return;
                 };
                 this.workspace.select(next);
                 this.layout_changed(window, cx);

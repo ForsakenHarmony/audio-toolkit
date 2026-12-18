@@ -2,7 +2,6 @@
 use crate::{
     comparison::{frequency_at, frequency_x, NYQUIST_HZ},
     layout::{Rect, TileId},
-    metrics::*,
     AudioToolkitApp,
 };
 use audio_toolkit_ui::theme::{with_alpha, THEME};
@@ -224,24 +223,30 @@ impl AudioToolkitApp {
         let preview = history.overview.clone();
         let offset = history.head as f32 / ROWS as f32;
         let (back, span) = (history.back, history.span);
-        let seek = move |x: f32| {
-            let fraction = (x - rect.x - GUTTER - 86.) / (rect.w - 156.).max(1.);
+        let (bounds, probe) = audio_toolkit_ui::control_bounds();
+        let seek = move |x: gpui::Pixels| {
+            let track = bounds.get();
+            let fraction = (x - track.left()) / track.size.width.max(px(1.));
             DURATION * (1. - fraction) - span / 2.
         };
+        let drag_seek = seek.clone();
         let overview = div()
+            .debug_selector(|| "history-overview".into())
+            .relative()
+            .child(probe)
             .flex_1()
             .h_full()
             .cursor(gpui::CursorStyle::ResizeLeftRight)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    this.history.seek(seek(e.position.x.into()));
+                    this.history.seek(seek(e.position.x));
                     cx.notify();
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 if e.dragging() && this.drag.is_none() {
-                    this.history.seek(seek(e.position.x.into()));
+                    this.history.seek(drag_seek(e.position.x));
                     cx.notify();
                 }
             }))
@@ -369,6 +374,29 @@ impl AudioToolkitApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn scrubber_midpoint_seeks_to_half_the_buffer_with_and_without_fold_button() {
+        use crate::test_support::{click, setup};
+        let (cx, window, mut ui) = setup();
+        for maximized in [false, true] {
+            if maximized {
+                click(&mut ui, "actions-history");
+                click(&mut ui, "Maximize tile");
+            }
+            let track = ui.debug_bounds("history-overview").unwrap();
+            ui.simulate_click(track.center(), Default::default());
+            let age = cx.read(|cx| window.read(cx).unwrap().history.age());
+            assert!((age - DURATION / 2.).abs() < 0.01, "age = {age}");
+            ui.simulate_click(
+                point(track.left() + track.size.width * 0.25, track.center().y),
+                Default::default(),
+            );
+            let age = cx.read(|cx| window.read(cx).unwrap().history.age());
+            assert!((age - DURATION * 0.75).abs() < 0.01, "age = {age}");
+        }
+    }
 
     #[test]
     fn history_readout_respects_buffer_bounds_and_the_nyquist_limit() {

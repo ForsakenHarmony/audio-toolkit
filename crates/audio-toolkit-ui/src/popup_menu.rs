@@ -1,5 +1,5 @@
 //! Anchored action menus. Each open menu owns its focus and keyboard selection.
-use crate::{dropdown::next_highlight, theme::THEME};
+use crate::{theme::THEME, Navigation};
 use gpui::{
     anchored, deferred, div, prelude::*, px, rgb, svg, App, Context, Div, FocusHandle,
     KeyDownEvent, MouseButton, Pixels, Point, Role, Stateful, Window,
@@ -128,16 +128,15 @@ impl<A: Copy + 'static> PopupMenu<A> {
                 let action = self.spec.items[self.spec.highlighted.unwrap_or(0)].action;
                 (self.finish)(&Some(action), window, cx);
             }
-            "up" | "down" | "home" | "end" => {
-                self.spec.highlighted = Some(match (key, self.spec.highlighted) {
-                    ("up", Some(0) | None) => count - 1,
-                    ("down", None) => 0,
-                    ("down", Some(i)) if i == count - 1 => 0,
-                    _ => next_highlight(key, self.spec.highlighted.unwrap_or(0), count),
-                });
+            _ => {
+                let Some(index) =
+                    Navigation::Menu.next_highlight(key, self.spec.highlighted, count)
+                else {
+                    return;
+                };
+                self.spec.highlighted = Some(index);
                 cx.notify();
             }
-            _ => return,
         }
         window.prevent_default();
     }
