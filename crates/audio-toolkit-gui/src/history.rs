@@ -207,9 +207,8 @@ impl AudioToolkitApp {
             }))
             .child(history.raster())
             .child(crate::plots::history_axes(
-                self.comparison.clone(),
-                history.back,
-                history.span,
+                &self.comparison,
+                history,
                 self.transport.stopped(),
             ));
         div()

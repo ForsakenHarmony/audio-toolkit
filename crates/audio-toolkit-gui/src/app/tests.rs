@@ -324,3 +324,32 @@ fn compass_drop_splits_only_the_hovered_tile_and_undo_restores_the_layout() {
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), original);
     assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.can_undo()));
 }
+
+#[test]
+fn tile_picker_navigates_from_the_current_view_and_returns_focus() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "name-magnitude");
+    ui.simulate_keystrokes("down escape");
+    assert!(ui.debug_bounds("pick-phase").is_none());
+    assert!(ui.debug_bounds("pane-magnitude").is_some());
+    click(&mut ui, "name-magnitude");
+    ui.simulate_keystrokes("down enter");
+    assert!(ui.debug_bounds("pane-magnitude").is_none());
+    ui.simulate_keystrokes("ctrl-z");
+    assert!(ui.debug_bounds("pane-magnitude").is_some());
+    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.can_undo()));
+}
+
+#[test]
+fn switching_popup_triggers_dismisses_the_previous_menu() {
+    let (_cx, _window, mut ui) = setup();
+    click(&mut ui, "name-magnitude");
+    click(&mut ui, "actions-phase");
+    assert!(ui.debug_bounds("pick-phase").is_none());
+    assert!(ui.debug_bounds("Close tile").is_some());
+    click(&mut ui, "actions-phase");
+    assert!(ui.debug_bounds("Close tile").is_none());
+    click(&mut ui, "name-magnitude");
+    click(&mut ui, "name-magnitude");
+    assert!(ui.debug_bounds("pick-phase").is_none());
+}

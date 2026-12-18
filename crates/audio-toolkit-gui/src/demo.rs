@@ -5,6 +5,23 @@ use std::{borrow::Cow, ops::Range};
 pub(crate) const ANGLES: Range<usize> = 1..8;
 pub(crate) const LISTENING: Range<usize> = ANGLES.end..TRACES.len();
 
+/// Row zero is live. Saved takes follow the seeded project rows.
+pub(crate) enum TraceSource {
+    Live,
+    Seeded(usize),
+    Take(usize),
+}
+
+impl From<usize> for TraceSource {
+    fn from(row: usize) -> Self {
+        match row {
+            0 => Self::Live,
+            id if id < TRACES.len() => Self::Seeded(id),
+            id => Self::Take(id - TRACES.len()),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Trace {
     pub name: Cow<'static, str>,

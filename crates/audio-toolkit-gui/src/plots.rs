@@ -2,9 +2,9 @@
 mod rta;
 
 use crate::comparison::{Comparison, NYQUIST_HZ};
-use crate::demo::{ANGLES, LISTENING, TRACES};
+use crate::demo::{TraceSource, ANGLES, LISTENING};
 use audio_toolkit_plots::{FrequencyPlot, ImpulsePlot, ImpulseTrace, ResponseAxis, Sample, Trace};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_ui::theme::{TraceColors, THEME};
 use gpui::IntoElement;
 use std::rc::Rc;
 
@@ -12,12 +12,27 @@ pub(crate) use rta::rta_plot;
 
 /// Keep the same trace color in the project tree, inspector, legend and plots.
 pub(crate) fn trace_color(id: usize) -> u32 {
-    let palette = &THEME.traces;
-    match id {
-        0 => palette.live,
-        id if ANGLES.contains(&id) => palette.angles[id - ANGLES.start],
-        id if LISTENING.contains(&id) => palette.listening[id - LISTENING.start],
-        _ => palette.takes[(id - TRACES.len()) % palette.takes.len()],
+    color_for(TraceSource::from(id), &THEME.traces)
+}
+
+fn color_for(source: TraceSource, palette: &TraceColors) -> u32 {
+    let (colors, index) = match source {
+        TraceSource::Live => return palette.live,
+        TraceSource::Seeded(row) if ANGLES.contains(&row) => {
+            // Spread the angle sweep across the entire ramp, whatever its length.
+            let step = (row - ANGLES.start) * palette.sequential.len().saturating_sub(1);
+            (
+                palette.sequential,
+                step / ANGLES.len().saturating_sub(1).max(1),
+            )
+        }
+        TraceSource::Seeded(row) => (palette.categorical, row - LISTENING.start),
+        TraceSource::Take(index) => (palette.alternate, index),
+    };
+    if colors.is_empty() {
+        palette.live
+    } else {
+        colors[index % colors.len()]
     }
 }
 
@@ -74,12 +89,11 @@ pub(crate) fn phase_plot(data: Rc<Comparison>, wrap_degrees: f32) -> impl IntoEl
 }
 
 pub(crate) fn history_axes(
-    data: Rc<Comparison>,
-    back: f32,
-    span: f32,
+    data: &Comparison,
+    history: &crate::history::History,
     stopped: bool,
 ) -> impl IntoElement {
-    frequency_plot(&data).history(back, span, stopped)
+    frequency_plot(data).history(history.back, history.span, stopped)
 }
 
 pub(crate) fn impulse_plot(data: &Comparison, width: f32, duration: Option<u8>) -> ImpulsePlot {
@@ -98,5 +112,28 @@ pub(crate) fn impulse_plot(data: &Comparison, width: f32, duration: Option<u8>) 
         secondary: data.b().map(trace),
         duration_ms: data.impulse_duration(duration),
         width,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trace_groups_can_outgrow_the_theme_palettes() {
+        let palette = TraceColors {
+            live: 1,
+            sequential: &[2, 3],
+            categorical: &[4],
+            alternate: &[5, 6],
+        };
+        let row_color = |row: usize| color_for(row.into(), &palette);
+        assert_eq!(row_color(0), 1);
+        assert_eq!(row_color(ANGLES.start), 2);
+        assert_eq!(row_color(ANGLES.end - 1), 3);
+        assert_eq!(row_color(LISTENING.end - 1), 4);
+        assert_eq!(row_color(LISTENING.end), 5);
+        assert_eq!(row_color(LISTENING.end + 1), 6);
+        assert_eq!(row_color(LISTENING.end + 2), 5);
     }
 }

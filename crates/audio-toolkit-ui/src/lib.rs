@@ -7,6 +7,7 @@ mod button;
 mod dropdown;
 mod field;
 mod inline_editor;
+mod popup_menu;
 mod switch;
 pub mod theme;
 
@@ -14,4 +15,5 @@ pub use button::button;
 pub use dropdown::{Dropdown, OpenDropdown};
 pub use field::{control_bounds, leader, row};
 pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
+pub use popup_menu::{menu_trigger, MenuItem, MenuSpec, PopupMenu};
 pub use switch::switch;

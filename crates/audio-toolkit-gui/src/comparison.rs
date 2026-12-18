@@ -1,6 +1,6 @@
 //! Shared comparison state. Frequencies are stored in Hz, independent of the plot width.
 mod selection;
-use crate::demo::{self, TRACES};
+use crate::demo::{self, TraceSource, TRACES};
 use selection::Selection;
 use std::rc::Rc;
 
@@ -89,12 +89,11 @@ impl Comparison {
         self.selection.visible()
     }
 
-    /// Row zero is live. The seeded demo rows precede the append-only saved takes.
     pub fn trace(&self, id: usize) -> &demo::Trace {
-        match id {
-            0 => &self.live,
-            id if id < TRACES.len() => &TRACES[id],
-            id => &self.saved[id - TRACES.len()],
+        match TraceSource::from(id) {
+            TraceSource::Live => &self.live,
+            TraceSource::Seeded(row) => &TRACES[row],
+            TraceSource::Take(index) => &self.saved[index],
         }
     }
 
@@ -248,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn readings_match_frozen_q_at_1600_hz() {
+    fn readings_match_html_reference_at_1600_hz() {
         let c = Comparison::default();
         let a = c.current(c.a()).unwrap();
         let b = c.current(c.b().unwrap()).unwrap();

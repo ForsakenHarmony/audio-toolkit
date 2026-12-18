@@ -72,6 +72,7 @@ impl AudioToolkitApp {
                     }),
                 )
             });
+        let picking = self.menu_open(crate::menu::Trigger::Picker(id));
         let name = row()
             .id(("name", id.0))
             .debug_selector(move || format!("name-{}", pane.key()))
@@ -81,28 +82,24 @@ impl AudioToolkitApp {
             .pr(px(6.))
             .min_w_0()
             .rounded(px(THEME.radius.control))
-            .hover(|s| s.bg(rgb(THEME.colors.hover)))
-            .cursor_pointer()
             .when(wide && matches!(pane, Pane::Magnitude | Pane::Phase), |s| {
                 s.min_w(px(83.4))
             })
             .child(div().min_w_0().truncate().child(pane.name()))
-            .child(down(active))
-            .on_mouse_down(gpui::MouseButton::Left, |event, _, cx| {
-                if event.click_count > 1 {
-                    cx.stop_propagation()
-                }
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.picker = (this.picker != Some(id)).then_some(id);
-                cx.notify();
-            }));
+            .child(down(active));
+        let name = audio_toolkit_ui::menu_trigger(
+            name,
+            format!("{} tile type", pane.name()),
+            picking,
+            move |this, _, window, cx| this.open_picker(tile, rect, window, cx),
+            cx,
+        );
         let head = row()
             .absolute()
             .top_0()
             .left_0()
             .w_full()
-            .h(px(HEADER))
+            .h(px(TILE_HEADER_HEIGHT))
             .occlude()
             .px(px(3.))
             .child(grip)
@@ -111,7 +108,7 @@ impl AudioToolkitApp {
                 gpui::MouseButton::Right,
                 cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    this.open_tile_menu(tile, e.position, window, cx);
+                    this.open_tile_menu(tile, e.position, false, window, cx);
                 }),
             )
             .on_mouse_down(
@@ -119,7 +116,7 @@ impl AudioToolkitApp {
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
                     if event.click_count == 2 {
                         this.workspace.layout_mut().toggle_maximize(id);
-                        this.picker = None;
+                        this.menu = None;
                         cx.notify();
                     }
                 }),

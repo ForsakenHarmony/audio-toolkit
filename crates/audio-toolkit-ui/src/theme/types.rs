@@ -46,6 +46,8 @@ pub struct Typography {
 }
 
 pub struct Radii {
+    pub compass_mark: f32,
+    pub cursor_dot: f32,
     pub small: f32,
     pub control: f32,
     pub panel: f32,
@@ -55,6 +57,8 @@ pub struct Radii {
 }
 
 pub struct Opacity {
+    pub lifted_tile: f32,
+    pub dock_preview: f32,
     pub disabled_button: f32,
     pub disabled_menu: f32,
     pub hidden_trace: f32,
@@ -158,7 +162,7 @@ pub struct PlotColors {
 
 pub struct TraceColors {
     pub live: u32,
-    pub angles: [u32; 7],
-    pub listening: [u32; 3],
-    pub takes: [u32; 5],
+    pub sequential: &'static [u32],
+    pub categorical: &'static [u32],
+    pub alternate: &'static [u32],
 }

@@ -42,6 +42,8 @@ pub static THEME: Theme = Theme {
         bold: FontWeight::BOLD,
     },
     radius: Radii {
+        compass_mark: 1.,
+        cursor_dot: 3.2,
         small: 2.0,
         control: 3.0,
         panel: 3.0,
@@ -50,6 +52,8 @@ pub static THEME: Theme = Theme {
         group: 5.0,
     },
     opacity: Opacity {
+        lifted_tile: 0.36,
+        dock_preview: 0.16,
         disabled_button: 0.45,
         disabled_menu: 0.5,
         hidden_trace: 0.59,
@@ -150,11 +154,11 @@ pub static THEME: Theme = Theme {
     },
     traces: TraceColors {
         live: 0x70d6e5,
-        angles: [
+        sequential: &[
             0xffe2ef, 0xffb9e2, 0xf290dc, 0xdb82fa, 0xb099ff, 0x8d99ff, 0x678fff,
         ],
-        listening: [0xf6c970, 0x85d49e, 0xfa8f9b],
-        takes: [0x91b6ff, 0xde91d5, 0xc6da73, 0x60bdac, 0xe9a079],
+        categorical: &[0xf6c970, 0x85d49e, 0xfa8f9b],
+        alternate: &[0x91b6ff, 0xde91d5, 0xc6da73, 0x60bdac, 0xe9a079],
     },
 };
 

@@ -12,7 +12,7 @@ try {
     reference.chromium = browser.version();
     await page.screenshot({ path: join(dir, 'reference.png') });
     await writeFile(join(dir, 'reference.json'), JSON.stringify(reference, null, 2) + '\n');
-    console.log('Captured Q in', dir);
+    console.log('Captured HTML reference in', dir);
     await page.close();
   }
 } finally {

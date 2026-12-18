@@ -145,8 +145,9 @@ impl Plot {
         };
         self.paint_cursor(window, inset);
         for (y, color) in dots {
-            let dot = self.rect(self.cursor - 3.2, y - 3.2, 6.4, 6.4);
-            window.paint_quad(fill(dot, rgb(color)).corner_radii(px(3.2)));
+            let radius = THEME.radius.cursor_dot;
+            let dot = self.rect(self.cursor - radius, y - radius, radius * 2., radius * 2.);
+            window.paint_quad(fill(dot, rgb(color)).corner_radii(px(radius)));
         }
         let tag_height = THEME.font.plot_line + 6.;
         let chip = self.rect(

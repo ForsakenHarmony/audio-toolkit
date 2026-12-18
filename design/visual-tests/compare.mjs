@@ -13,7 +13,7 @@ const { values } = parseArgs({ options: {
   baseline: { type: 'string' },
 } });
 if (values.baseline && values['check-geometry']) {
-  throw Error('Geometry checks require the Q reference. Omit --baseline.');
+  throw Error('Geometry checks require the HTML reference. Omit --baseline.');
 }
 const load = path => PNG.sync.read(readFileSync(path));
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -52,7 +52,7 @@ for (const { width, height, dir } of scenes) {
     if (values['check-geometry']) {
       const errors = report.regions[name].edgeErrorsPx;
       if (!errors || Object.values(errors).some(px => !Number.isFinite(px) || Math.abs(px) > 1)) {
-        console.error(size, name, 'expected all edges within 1 physical pixel of Q', errors ?? 'missing bounds');
+        console.error(size, name, 'expected all edges within 1 physical pixel of the HTML reference', errors ?? 'missing bounds');
         process.exitCode = 1;
       }
     }

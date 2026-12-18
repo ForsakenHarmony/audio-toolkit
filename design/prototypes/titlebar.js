@@ -1,4 +1,4 @@
-// Q · Project commands and in-memory workspace tabs.
+// Project commands and in-memory workspace tabs.
 function setupTitleBar() {
   const tabs = $('#layouts'),
     projectMenu = $('#projectMenu'),

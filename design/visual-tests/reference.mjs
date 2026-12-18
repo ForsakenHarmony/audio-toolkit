@@ -14,7 +14,7 @@ export async function openReference(browser, width, height) {
   });
   const errors = [];
   page.on('pageerror', error => errors.push(error));
-  // Stop before Q schedules its first simulation tick. Leave the live UI enabled.
+  // Stop before the prototype schedules its first simulation tick. Leave the live UI enabled.
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
   await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   await page.goto(new URL('../prototypes/workspace.html', import.meta.url).href);
@@ -35,7 +35,7 @@ export async function openReference(browser, width, height) {
   return page;
 }
 
-// Runs in Q's page context. Use the same coordinate transforms and response
+// Runs in the prototype’s page context. Use the same coordinate transforms and response
 // functions as the canvas so the fixture doesn't drift from the prototype.
 export function measureReference() {
   const bounds = node => {
@@ -88,7 +88,7 @@ export function measureReference() {
     };
   }
   if (live.t !== 0 || !pinned || shown.size !== 2 || !panels.magnitude.classList.contains('active')) {
-    throw Error('Unexpected Q reference state');
+    throw Error('Unexpected HTML reference state');
   }
   const traces = [...shown].map(m => {
     const sample = u => [freq(u), magnitude(u, m), phase(u, m), quality(u, m)];

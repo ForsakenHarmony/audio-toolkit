@@ -227,7 +227,7 @@ impl Dropdown {
     }
 }
 
-fn next_highlight(key: &str, index: usize, count: usize) -> usize {
+pub(crate) fn next_highlight(key: &str, index: usize, count: usize) -> usize {
     match key {
         "up" => index.saturating_sub(1),
         "down" => (index + 1).min(count - 1),

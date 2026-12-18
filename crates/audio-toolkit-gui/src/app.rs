@@ -21,8 +21,8 @@ pub struct AudioToolkitApp {
     pub(crate) comparison: Rc<Comparison>,
     pub(crate) transport: controls::Transport,
     pub(crate) history: crate::history::History,
-    pub(crate) docking: Option<crate::docking::DockDrag>,
-    pub(crate) tile_menu: Option<crate::tile_menu::TileMenu>,
+    pub(crate) docking: Option<crate::dock_overlay::DockDrag>,
+    pub(crate) menu: Option<crate::menu::OpenMenu>,
 
     pub(crate) focus_handle: FocusHandle,
     pub(crate) title: chrome::TitleBar,
@@ -31,7 +31,6 @@ pub struct AudioToolkitApp {
     pub(crate) drag: Option<controls::Drag>,
     pub(crate) delay_edit: Option<controls::DelayEdit>,
     pub(crate) resize: Option<Resize>,
-    pub(crate) picker: Option<TileId>,
 
     reserve_window_controls: bool,
     layout_observer: Option<LayoutObserver>,
@@ -58,12 +57,11 @@ impl AudioToolkitApp {
         focus_handle.focus(window, cx);
         let workspace = Workspace::default();
         window.set_window_title(&workspace.title());
-        cx.observe_window_bounds(window, |this, _, cx| {
-            if this.dropdown.is_some()
-                || this.tile_menu.is_some()
-                || this.docking.is_some()
-                || this.picker.is_some()
-            {
+        cx.observe_window_bounds(window, |this, window, cx| {
+            if this.menu.is_some() {
+                window.focus(&this.focus_handle, cx);
+            }
+            if this.dropdown.is_some() || this.menu.is_some() || this.docking.is_some() {
                 this.clear_tile_interactions();
                 cx.notify();
             }
@@ -75,7 +73,7 @@ impl AudioToolkitApp {
             transport: controls::Transport::default(),
             history: crate::history::History::new(),
             docking: None,
-            tile_menu: None,
+            menu: None,
             focus_handle,
             title: chrome::TitleBar::new(cx.focus_handle()),
             tree: crate::project::ProjectTree::default(),
@@ -85,7 +83,6 @@ impl AudioToolkitApp {
             reserve_window_controls,
             layout_observer: None,
             resize: None,
-            picker: None,
         }
     }
 
@@ -141,8 +138,7 @@ impl AudioToolkitApp {
         }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
-        if self.tile_menu.is_some() {
-            self.tile_menu_key(key, window, cx);
+        if self.menu.is_some() {
             cx.stop_propagation();
             return;
         }
@@ -173,10 +169,7 @@ impl AudioToolkitApp {
         }
         match key {
             "escape" => {
-                if self.resize.take().is_some()
-                    || self.picker.take().is_some()
-                    || self.cancel_drag(cx)
-                {
+                if self.resize.take().is_some() || self.cancel_drag(cx) {
                     cx.notify();
                     return;
                 }
@@ -186,7 +179,7 @@ impl AudioToolkitApp {
                 }
                 self.edit(cx, |c| c.pinned = false);
             }
-            _ if self.picker.is_some() || self.drag.is_some() => return,
+            _ if self.drag.is_some() => return,
             "c" => self.capture_trace(cx),
             "space"
                 if self.focus_handle.is_focused(window)
@@ -229,8 +222,7 @@ impl AudioToolkitApp {
     pub(crate) fn clear_tile_interactions(&mut self) {
         self.docking = None;
         self.resize = None;
-        self.tile_menu = None;
-        self.picker = None;
+        self.menu = None;
         self.dropdown = None;
     }
 
@@ -277,7 +269,7 @@ impl Render for AudioToolkitApp {
             .when_some(self.docking.as_ref(), |s, drag| {
                 s.child(drag.layer(workspace, cx))
             })
-            .when_some(self.tile_menu.as_ref(), |s, menu| s.child(menu.render(cx)));
+            .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
         self.bind_actions(audio_toolkit_ui::theme::root_style(root), cx)
             .track_focus(&self.focus_handle)

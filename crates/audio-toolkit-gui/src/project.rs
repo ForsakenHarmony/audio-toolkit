@@ -7,13 +7,11 @@ use crate::{
 };
 use audio_toolkit_ui::theme::THEME;
 use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
-use menu::TraceMenu;
 
 #[derive(Default)]
 pub(crate) struct ProjectTree {
     scroll: gpui::ScrollHandle,
     collapsed: std::collections::HashSet<Folder>,
-    menu: Option<TraceMenu>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,13 +123,6 @@ impl AudioToolkitApp {
             .child(header)
             .child(tree)
             .child(buttons)
-            .when_some(
-                self.tree
-                    .menu
-                    .as_ref()
-                    .filter(|_| self.workspace.layout().focused == Some(tile)),
-                |el, menu| el.child(menu.render(cx)),
-            )
     }
 
     fn folder(
@@ -268,12 +259,8 @@ impl AudioToolkitApp {
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    let focus = cx.focus_handle();
-                    window.focus(&focus, cx);
                     this.workspace.layout_mut().focused = Some(tile);
-                    this.tree.menu =
-                        Some(TraceMenu::new(id, event.position, focus, &this.comparison));
-                    cx.notify();
+                    this.open_trace_menu(id, event.position, window, cx);
                 }),
             )
             .pr(px(3.))

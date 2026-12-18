@@ -13,7 +13,7 @@ test('rejects different resolutions and reports signed offsets in device pixels'
     /Expected 1×1/);
 });
 
-test('Q is repeatable and detects one physical pixel of grip movement', async t => {
+test('the HTML reference is repeatable and detects one physical pixel of grip movement', async t => {
   const browser = await launch();
   t.after(() => browser.close());
   for (const { width, height } of scenes) {

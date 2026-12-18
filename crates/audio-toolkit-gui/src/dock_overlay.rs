@@ -129,39 +129,14 @@ impl DockDrag {
                     .rounded(px(THEME.radius.panel))
                     .border_1()
                     .border_color(rgb(THEME.colors.accent))
-                    .bg(with_alpha(THEME.colors.accent, 0.16)),
+                    .bg(with_alpha(THEME.colors.accent, THEME.opacity.dock_preview)),
             );
         }
         if let Some(Kind::Shared(_, edge)) = targets.choice().map(|t| t.kind) {
             overlay = overlay.child(place(edge).bg(rgb(THEME.colors.accent)));
         }
-        let label = match targets.choice().map(|t| t.kind) {
-            None => "Drop on a target",
-            Some(Kind::Outer(side)) => match side {
-                Side::Top => "Workspace · Above",
-                Side::Bottom => "Workspace · Below",
-                Side::Right => "Workspace · Right",
-                Side::Left => "Workspace · Left",
-            },
-            Some(Kind::Compass(side)) => match side {
-                Side::Top => "Split · Above",
-                Side::Bottom => "Split · Below",
-                Side::Right => "Split · Right",
-                Side::Left => "Split · Left",
-            },
-            Some(Kind::Shared(Axis::X, _)) => "Insert column",
-            Some(Kind::Shared(Axis::Y, _)) => "Insert row",
-        };
-        // Keep the label clear of the compass even when approaching it from the left.
-        let (center, offset) = targets
-            .compass_center()
-            .filter(|&(x, y)| (self.x - x).abs() < 95. && (self.y - y).abs() < 82.)
-            .map_or((self.x, 22.), |(x, _)| (x, 67.));
-        let x = if center + offset + 200. > workspace.w {
-            (center - offset - 200.).max(4.)
-        } else {
-            center + offset
-        };
+        let label = target_label(targets.choice().map(|t| t.kind));
+        let x = badge_left(self.x, self.y, workspace.w, targets.compass_center());
         let badge = div()
             .absolute()
             .left(px(x))
@@ -188,6 +163,41 @@ impl DockDrag {
                     .map(|(i, t)| target(t.rect, t.kind, targets.selected == Some(i))),
             ),
         )
+    }
+}
+
+fn target_label(kind: Option<Kind>) -> String {
+    let (prefix, side) = match kind {
+        None => return "Drop on a target".into(),
+        Some(Kind::Shared(Axis::X, _)) => return "Insert column".into(),
+        Some(Kind::Shared(Axis::Y, _)) => return "Insert row".into(),
+        Some(Kind::Outer(side)) => ("Workspace", side),
+        Some(Kind::Compass(side)) => ("Split", side),
+    };
+    let direction = match side {
+        Side::Top => "Above",
+        Side::Bottom => "Below",
+        Side::Right => "Right",
+        Side::Left => "Left",
+    };
+    format!("{prefix} · {direction}")
+}
+
+// Keep the badge clear of the compass even when approaching it from the left.
+fn badge_left(x: f32, y: f32, width: f32, compass: Option<(f32, f32)>) -> f32 {
+    const COMPASS_CLEARANCE: (f32, f32) = (95., 82.);
+    const COMPASS_OFFSET: f32 = 67.;
+    const POINTER_OFFSET: f32 = 22.;
+    const BADGE_WIDTH: f32 = 200.;
+    let (center, offset) = compass
+        .filter(|&(cx, cy)| {
+            (x - cx).abs() < COMPASS_CLEARANCE.0 && (y - cy).abs() < COMPASS_CLEARANCE.1
+        })
+        .map_or((x, POINTER_OFFSET), |(cx, _)| (cx, COMPASS_OFFSET));
+    if center + offset + BADGE_WIDTH > width {
+        (center - offset - BADGE_WIDTH).max(4.)
+    } else {
+        center + offset
     }
 }
 
@@ -233,7 +243,7 @@ fn target(rect: Rect, kind: Kind, selected: bool) -> Div {
             })),
         Kind::Compass(side) => {
             let size = rect.w * 0.68;
-            let block = div().rounded(px(1.)).bg(rgb(color));
+            let block = div().rounded(px(THEME.radius.compass_mark)).bg(rgb(color));
             frame.child(
                 div()
                     .size(px(size))

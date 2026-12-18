@@ -155,7 +155,7 @@ mod tests {
     use gpui::{size, Bounds};
 
     #[test]
-    fn cursor_dots_follow_the_q_reference_geometry() {
+    fn cursor_dots_follow_the_html_reference_geometry() {
         // The prototype's 1440 × 900 capture, in pane-local logical pixels.
         for (axis, height, samples) in [
             (

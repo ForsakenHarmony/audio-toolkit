@@ -6,8 +6,7 @@ use crate::{
 };
 use audio_toolkit_ui::theme::THEME;
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, rgb, Context, Div, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Window,
+    div, prelude::*, px, rgb, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
 };
 
 impl AudioToolkitApp {
@@ -46,7 +45,7 @@ impl AudioToolkitApp {
             .id((pane.key(), tile.id.0))
             .when(
                 self.docking.as_ref().is_some_and(|drag| drag.lifting(tile)),
-                |s| s.opacity(0.36),
+                |s| s.opacity(THEME.opacity.lifted_tile),
             )
             .debug_selector(move || format!("pane-{}", pane.key()))
             .absolute()
@@ -89,79 +88,32 @@ impl AudioToolkitApp {
                 tile.impulse_duration,
             )),
             Pane::Transfer => frame
-                .pt(px(HEADER))
+                .pt(px(TILE_HEADER_HEIGHT))
                 .child(self.transfer(tile.id, window, cx)),
-            Pane::Live => frame.pt(px(HEADER)).child(self.live(window, cx)),
-            Pane::Project => frame
-                .pt(px(HEADER))
-                .child(self.project(tile.id, rect.w <= 224., cx)),
+            Pane::Live => frame
+                .pt(px(TILE_HEADER_HEIGHT))
+                .child(self.live(window, cx)),
+            Pane::Project => {
+                frame
+                    .pt(px(TILE_HEADER_HEIGHT))
+                    .child(self.project(tile.id, rect.w <= 224., cx))
+            }
             Pane::Inspector => frame
-                .pt(px(HEADER))
+                .pt(px(TILE_HEADER_HEIGHT))
                 .child(self.inspector(rect.w, rect.h, cx)),
             Pane::History => frame.child(self.history_view(tile.id, rect, cx)),
         };
-        frame
-            .child(self.header(tile, rect, cx))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(THEME.radius.panel))
-                    .border_1()
-                    .border_color(rgb(if active {
-                        THEME.colors.focus()
-                    } else {
-                        THEME.colors.border
-                    })),
-            )
-            .when(self.picker == Some(tile.id), |s| {
-                s.child(self.picker_menu(tile, rect, cx))
-            })
-    }
-
-    fn picker_menu(&self, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = div()
-            .flex()
-            .flex_col()
-            .p(px(3.))
-            .w(px(150.))
-            .rounded(px(THEME.radius.menu))
-            .shadow_lg()
-            .bg(rgb(THEME.colors.surface))
-            .border_1()
-            .border_color(rgb(THEME.colors.hover))
-            .occlude()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.picker = None;
-                cx.notify()
-            }))
-            .children(Pane::ALL.map(|target| {
-                div()
-                    .id(("pick", target as usize))
-                    .debug_selector(move || format!("pick-{}", target.key()))
-                    .px(px(6.))
-                    .h(px(22.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .rounded(px(THEME.radius.small))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                    .when(target == tile.pane, |s| s.bg(rgb(THEME.colors.selected())))
-                    .child(target.name())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.picker = None;
-                        if target != tile.pane {
-                            this.workspace.remember();
-                            this.workspace.layout_mut().change_view(tile.id, target);
-                        }
-                        cx.notify();
-                    }))
-            }));
-        let anchor = point(
-            px(GUTTER + rect.x + 19.),
-            px(TITLE_BAR_HEIGHT + rect.y + HEADER),
-        );
-        deferred(anchored().position(anchor).snap_to_window().child(list))
+        frame.child(self.header(tile, rect, cx)).child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(THEME.radius.panel))
+                .border_1()
+                .border_color(rgb(if active {
+                    THEME.colors.focus()
+                } else {
+                    THEME.colors.border
+                })),
+        )
     }
 }

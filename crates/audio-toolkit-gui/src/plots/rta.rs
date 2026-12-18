@@ -31,10 +31,11 @@ mod tests {
 
     #[test]
     fn rta_tracks_the_spectrograph_time_cursor() {
-        // The prototype's 1/12 octave band at 1,600 Hz, at the latest frame and 15 s back.
+        // Scrolling 10 s back puts the cursor at the midpoint of the 10 s window.
         let mut history = History::new();
-        for (back, expected) in [(0., -67.190), (10., -65.664)] {
+        for (back, age, expected) in [(0., 0., -67.190), (10., 15., -65.664)] {
             history.back = back;
+            assert_eq!(history.age(), age);
             let bands = bands(history.spectrum(), 12);
             let index = (frequency_x(1600.) * bands.len() as f32) as usize;
             assert!((bands[index].unwrap() - expected).abs() < 0.01);
