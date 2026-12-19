@@ -16,6 +16,12 @@ Moving an idea into the roadmap requires a user outcome, known prerequisites, an
 - Automatic turntable control
 - Pink-noise stimulus generation with a configurable target crest factor
 
+## Projects and analysis
+
+- Revisit reusable groups when an operation needs the same selection in several places. For example, a subset of angles might feed both a listening-window average and an EQ experiment. Decide whether shared membership adds enough value beyond grouping items in the project tree.
+- Explore multiple independently editable measurements from one recording. For example, compare a full impulse response with a gated version using the same recorded samples. This is separate from changing the analysis settings of a single measurement.
+- Offer **Duplicate** and **Freeze** for derived results. Duplicate an average to try different settings while following the same sources. Freeze it to preserve a baseline for comparison, including its provenance.
+
 ## Automation and integration
 
 - User-defined measurement sequences and processing chains

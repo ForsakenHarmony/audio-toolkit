@@ -4,7 +4,7 @@ How engineering skills should consume this repo's domain documentation when expl
 
 ## Before exploring, read these
 
-- `CONTEXT.md` at the repo root.
+- `GLOSSARY.md` at the repo root.
 - ADRs under `docs/adr/` that touch the area being changed.
 
 If these files don't exist, proceed without calling out their absence. The domain-modeling skill creates them when the project resolves terminology or records a decision.
@@ -15,7 +15,7 @@ This repo uses a single-context layout:
 
 ```
 /
-├── CONTEXT.md
+├── GLOSSARY.md
 ├── docs/
 │   └── adr/
 └── crates/
@@ -23,7 +23,7 @@ This repo uses a single-context layout:
 
 ## Use the glossary's vocabulary
 
-When output names a domain concept in an issue title, proposal, hypothesis, or test name, use the term defined in `CONTEXT.md`. Don't replace defined terms with synonyms.
+When output names a domain concept in an issue title, proposal, hypothesis, or test name, use the term defined in `GLOSSARY.md`. Don't replace defined terms with synonyms.
 
 If the needed concept isn't in the glossary, reconsider whether the project uses that language. If the gap is real, record it for domain modeling.
 
