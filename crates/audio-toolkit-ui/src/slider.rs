@@ -102,9 +102,11 @@ impl<S: Scale> Slider<S> {
     fn adjacent(self, direction: f64) -> f32 {
         let index = self.nearest_index(self.value);
         let nearest = self.stop(index);
-        // Unit conversions can leave a value just off its stop. Keep the tolerance
-        // below the gap to the maximum so even a short final step stays reachable.
-        let tolerance = (self.step * 1e-4).min((self.scale.value(1.) - nearest) / 2.);
+        // Unit conversion error grows with magnitude. Limit the tolerance to a
+        // fraction of the step and preserve even a very short final interval.
+        let tolerance = (nearest.abs() * f32::EPSILON * 2.)
+            .clamp(self.step * 1e-4, self.step * 0.25)
+            .min((self.scale.value(1.) - nearest) / 2.);
         let distance = f64::from(nearest - self.value) * direction;
         if distance > f64::from(tolerance) {
             nearest
@@ -257,19 +259,16 @@ mod tests {
     }
 
     #[test]
-    fn arrow_keys_advance_after_a_percentage_round_trip() {
-        for percent in 1..100 {
-            let percent = percent as f32;
-            let fraction = percent / 100.;
-            let slider = Slider::new(
-                "test",
-                "Percent",
-                fraction * 100.,
-                Linear::new(0., 100.),
-                1.,
-            );
-            assert_eq!(slider.adjacent(-1.), percent - 1.);
-            assert_eq!(slider.adjacent(1.), percent + 1.);
+    fn arrow_keys_advance_after_unit_conversions() {
+        for (label, min, max, factor) in [("Percent", 0, 100, 100.), ("Hz", 20, 20_000, 1000.)] {
+            let scale = Linear::new(min as f32, max as f32);
+            for value in (min + 1)..max {
+                let value = value as f32;
+                let stored = value / factor;
+                let slider = Slider::new("test", label, stored * factor, scale, 1.);
+                assert_eq!(slider.adjacent(-1.), value - 1.);
+                assert_eq!(slider.adjacent(1.), value + 1.);
+            }
         }
     }
 
