@@ -595,9 +595,11 @@ dependencies = [
 name = "audio-toolkit-ui"
 version = "0.1.0"
 dependencies = [
+ "audio-toolkit-shell",
  "audio-toolkit-theme",
  "gpui-base",
  "gpui-fast",
+ "gpui-fast-platform",
  "unicode-segmentation",
 ]
 
