@@ -37,7 +37,7 @@ The test captures the HTML workspace twice in independent browser contexts, then
 
 Use `--check-geometry` to fail on missing bounds or any rounded edge more than one physical pixel from the HTML reference. This covers the title bar, workspace, footer and eight pane frames. Combine it with `--region` to check a single frame. Review text, plot lines and spectrograph texture separately in the images.
 
-The [capture example](../../crates/audio-toolkit-gui/examples/capture_workspace.rs) renders the same root view as the app. It requires access to a Metal device even when running headlessly. The offscreen title bar omits the space reserved for macOS window controls. Check those controls and window dragging in the desktop app.
+The [capture example](../../crates/audio-toolkit-demo/examples/capture_workspace.rs) renders the same root view as the demo. It requires access to a Metal device even when running headlessly. The offscreen title bar omits the space reserved for macOS window controls. Check those controls and window dragging in the desktop app.
 
 ## Check a native baseline
 

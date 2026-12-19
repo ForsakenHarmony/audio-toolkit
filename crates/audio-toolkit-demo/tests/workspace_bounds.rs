@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use audio_toolkit_gui::AudioToolkitApp;
+use audio_toolkit_demo::AudioToolkitApp;
 use gpui::{px, size, TestAppContext};
 
 #[test]

@@ -2,6 +2,7 @@
 members = [
     "crates/audio-toolkit",
     "crates/audio-toolkit-gui",
+    "crates/audio-toolkit-demo",
     "crates/audio-toolkit-plots",
     "crates/audio-toolkit-theme",
     "crates/audio-toolkit-shell",

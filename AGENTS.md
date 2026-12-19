@@ -2,13 +2,14 @@
 
 ## Project Overview
 
-Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. The current workspace runs on simulated data.
+Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. Measurement starts empty. The separate demo runs on simulated data.
 
-The project uses `jj` for version control. Keep application state and behavior in `audio-toolkit-gui` and reusable rendering and controls in their respective libraries.
+The project uses `jj` for version control. Keep product state and behavior in `audio-toolkit-gui`, simulation in `audio-toolkit-demo` and reusable rendering and controls in their respective libraries.
 
 ## Build & Run
 
 - `cargo run -p audio-toolkit`: launch the desktop app locally.
+- `cargo run -p audio-toolkit-demo`: launch the simulated comparison workspace.
 - `cargo check --workspace`: fast type-check for the whole workspace.
 - `cargo build --workspace` and `cargo build --release`: debug or optimized builds.
 - `cargo test --workspace`: run all Rust tests.
@@ -21,7 +22,8 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 ## Workspace Structure
 
 - `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
-- `crates/audio-toolkit-gui/`: desktop workspace, layout presets, pane content, controls and simulated data.
+- `crates/audio-toolkit-gui/`: Measurement workspace.
+- `crates/audio-toolkit-demo/`: simulated comparison workspace, layout presets and visual reference.
 - `crates/audio-toolkit-shell/`: native window setup, standard actions and chrome.
 - `crates/audio-toolkit-plots/`: frequency and impulse plotting.
 - `crates/audio-toolkit-tiling/`: split layouts, docking, tile controls and undo.

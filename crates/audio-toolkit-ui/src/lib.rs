@@ -5,6 +5,7 @@
 
 mod button;
 mod dropdown;
+mod empty_state;
 mod field;
 mod inline_editor;
 mod navigation;
@@ -13,6 +14,7 @@ mod switch;
 
 pub use button::button;
 pub use dropdown::{Dropdown, OpenDropdown};
+pub use empty_state::empty_state;
 pub use field::{control_bounds, leader, row};
 pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
 pub use navigation::Navigation;
