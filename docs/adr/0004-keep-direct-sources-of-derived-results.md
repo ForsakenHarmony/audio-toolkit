@@ -1,3 +1,5 @@
 # Keep the direct sources of derived results
 
-Derived results keep links to their immediate sources and update when those sources change. For example, averaging the left and right speaker averages gives each speaker equal weight by default, even if one speaker was measured at more positions. Flattening the inputs would change those weights and lose the user's grouping.
+Suppose you measure the left speaker at three positions and the right at five. Averaging the two speaker averages gives each speaker half the weight. Averaging all eight positions would give the right speaker five eighths.
+
+Each derived result keeps links to the sources you selected and updates when they change. An average gives each of those sources equal weight by default.

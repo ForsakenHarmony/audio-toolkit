@@ -1,82 +1,67 @@
 # Audio Toolkit roadmap
 
-This is the internal product roadmap for Audio Toolkit. It orders work by user outcome and technical dependency. It does not assign dates.
+The first milestone lets a loudspeaker developer or system engineer measure one loudspeaker in a controlled setup. The second lets them calibrate, save and reopen the project.
 
-The current milestone and the one after it should contain enough detail to plan engineering work. Later milestones describe capabilities and may change as earlier work teaches us more.
+## The first sweep
 
-Unscheduled work belongs in the [idea pool](ideas.md).
+In the Capture panel, choose an input and output on the same audio interface. Set the project sample rate and playback level, then choose **Capture sweep**. The app plays a logarithmic sweep and records the response. Select the measurement in the project tree to inspect its impulse and magnitude traces.
 
-## Product focus
-
-The first user is a loudspeaker developer or system engineer measuring one loudspeaker in a controlled setup.
-
-> In the Capture panel, select one input and one output channel on the same audio interface at the project sample rate. Choose **Capture sweep** to play a logarithmic sweep and record the response. Inspect the resulting measurement’s impulse and magnitude traces.
-
-The [glossary](../GLOSSARY.md) distinguishes the Capture action from the recording it preserves. Stimulus and duration are independent choices. For example, pink noise can be used for a fixed duration or continuously. Milestone 1 exposes only a single sweep.
-
-Users can organize related items in project folders regardless of type. Moving an item between folders leaves its inputs and any results that depend on it unchanged.
-
-Each measurement can carry its own horizontal and vertical angles, distance, position name and loudspeaker or driver identity. Those details survive renaming and moving items.
+The [glossary](../GLOSSARY.md) calls the action **Capture** and the original samples a **Recording**. Milestone 1 offers one sweep at a time. Later, users can choose the stimulus and duration separately. For instance, pink noise can run for a fixed time or continuously.
 
 ## Planning rules
 
-Each milestone must state:
+Order milestones by what users need and which work depends on earlier changes. Leave dates out. Plan the current milestone and the next in detail. Later milestones can change. Keep unscheduled work in the [idea pool](ideas.md).
 
-- the user outcome
-- included work
-- explicitly deferred work
-- architecture needed by the next milestone
-- automated checks
-- manual hardware checks
-- a completion scenario
-
-A milestone is complete when its completion scenario works, not when every planned ticket has landed.
+For each milestone, describe what the user can do, what we plan to build or defer, and what the next milestone needs. Include automated checks, manual hardware checks and a completion scenario. The milestone ends when the scenario works, even if some tickets remain open.
 
 ## Engineering constraints
 
-These constraints apply to all milestones.
+### Audio and analysis
 
-- Audio acquisition and analysis must run without GPUI. UI code calls a library API and does not own audio processing.
-- The same acquisition coordinator must work with CPAL and deterministic fake audio transports.
-- CPAL is the operating-system audio boundary. Application code must not call CoreAudio, WASAPI, or ALSA APIs directly.
-- Acquisition is capability-driven. The application checks device formats, sample rates, channel layouts, and buffer support instead of assuming backend behavior.
-- The project sample rate is configurable and applies to new acquisitions. A device must support it before the application can use that device for acquisition.
-- Each recording stores its actual sample rate. Changing the project sample rate does not reinterpret existing recordings.
-- The UI shows the project sample rate by default. It marks recordings that use a different rate.
-- The application must never resample silently. Operations that require matching rates must reject incompatible inputs until explicit, non-destructive resampling exists.
-- CPAL sample formats are converted to `f32` at the audio boundary. All sample buffers and DSP inputs and outputs use `f32`. An algorithm may use `f64` intermediate scalar values, but it must not expose a second sample-buffer type.
-- Recordings contain identified input channels even while the first UI exposes one. Channel roles and measurement paths must be explicit.
-- Recordings are immutable. Each measurement retains its sources, which may include other measurements. A [completed recording survives analysis failure](adr/0003-retain-recordings-independently-of-analysis.md).
-- Each recording stores its sample counts and any stream timestamps supplied by the backend. DSP must read these values and the sample rate from the recording.
-- Real-time audio callbacks must not depend on GPUI or mutate UI state.
-- Backend-specific handles and stream types must not appear in projects, recordings, or measurements.
-- Build only what the current milestone needs. Each ticket must name any next-milestone requirement that constrains its design.
+- Run acquisition and analysis without GPUI. The UI calls the same coordinator for CPAL and deterministic fake audio.
+- Only CPAL calls platform audio APIs. Check device formats, sample rates, channel layouts and buffer support before opening streams.
+- Keep real-time callbacks independent of GPUI and UI state. Keep backend handles and stream types out of projects, recordings and measurements.
+- Convert native samples to `f32` at the CPAL boundary. Use `f32` for all sample buffers and DSP inputs and outputs. Algorithms may use `f64` for intermediate scalar values.
+
+### Recordings and sample rates
+
+- Both input and output must support the project sample rate. Changing it affects only new recordings. Show the rate once and mark recordings that differ.
+- Never resample silently. If an operation requires matching rates, reject mismatched inputs until the user can resample explicitly without overwriting the originals.
+- Store the actual sample rate, sample counts and any stream timestamps with each recording. DSP reads them from the recording. Identify each input channel, its role and the measurement path, even for one input.
+- Preserve the original samples and metadata [even if analysis fails](adr/0003-retain-recordings-independently-of-analysis.md). Measurements retain links to their sources, including other measurements.
+
+### Project organization
+
+Users can mix item types in project folders. Moving an item leaves its inputs and dependent results unchanged. A measurement can store its horizontal and vertical angles, distance, position name and loudspeaker or driver identity. These details stay with it when you rename or move it.
+
+Build only what the current milestone needs. In each ticket, identify any requirement from the next milestone that affects the design.
 
 ## Milestone 1: Capture a response
 
 ### User outcome
 
-A user can capture an uncalibrated relative response from one loudspeaker, view its impulse and magnitude traces, and see clipping or stream failures.
+Measure one loudspeaker, inspect its uncalibrated relative response and see when the input clips or the stream fails.
 
 ### Included work
 
-- Start Measurement with an empty, unsaved project. Keep the [simulated workspace in the separate demo](adr/0001-share-desktop-components-with-the-demo.md).
-- Put device and channel selection, project sample rate, stimulus settings, level meters and **Capture sweep** together in a dedicated Capture panel.
-- Enumerate audio hosts and devices through CPAL.
-- Target CPAL's CoreAudio, WASAPI, and ALSA backends without calling their platform APIs directly. Verify support for each backend separately.
-- Use **Audio device** for a shared selection or **Input device** and **Output device** for separate selections. Select one input channel and one output channel on the same physical audio interface.
-- Require both input and output to support the configured project sample rate.
-- Generate and play a logarithmic sweep.
-- Record the input for the full acquisition.
-- While a sweep is running, show progress and **Stop** even when the Capture panel is hidden. Support this from the first hardware sweep. Stopping during playback ends playback and recording without adding an incomplete recording to the project.
-- Preserve the stimulus, samples, device identity, channel selection, sample counts, available stream timestamps, sample rate, and stream configuration in the recording.
-- Detect clipping and stream failures.
-- Analyze the recording against the generated sweep to produce one measurement with impulse and magnitude traces. Label impulse timing as uncalibrated. The measured delay can include computer and audio interface latency.
-- Show one project tree item per completed sweep. The measurement's Inspector exposes the recording, metadata and warnings. If analysis unexpectedly fails, the same item shows the recording and offers **Retry analysis** without replaying the sweep.
-- Show the generated playback level and recorded input level during acquisition using the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md).
-- Display the impulse trace, magnitude trace, acquisition metadata, and clipping or stream-failure warnings.
-- Keep each completed recording in memory until the project closes, even if analysis fails.
-- Keep acquisition and analysis independent of GPUI.
+#### Set up the sweep
+
+- Open Measurement with an empty, unsaved project. Keep the [simulated workspace in the separate demo](adr/0001-share-desktop-components-with-the-demo.md).
+- Put the device, channels, project sample rate, stimulus settings, level meters and **Capture sweep** in the Capture panel.
+- List hosts and devices through CPAL. Target CoreAudio, WASAPI and ALSA. Verify each backend separately.
+- Show **Audio device** for a shared device or **Input device** and **Output device** for separate entries. Require one input and one output channel on the same physical interface, both at the project sample rate.
+
+#### Play and record
+
+- Play a logarithmic sweep and record the selected input for the full acquisition. Keep the stimulus, device identity, channel selection and stream configuration with the samples and timing data.
+- Show playback and input peaks with the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md). Warn on clipping and report stream failures.
+- From the first hardware sweep, keep progress and **Stop** visible even when the panel is hidden. Stop ends playback and recording. Discard incomplete samples.
+
+#### Inspect the measurement
+
+- Keep each completed recording in memory until the project closes. Analyze it against the generated sweep to produce one measurement with impulse and magnitude traces.
+- Label timing as uncalibrated. The delay can include computer and interface latency.
+- Show one tree item per completed sweep. Its Inspector shows the recording, metadata and warnings. If analysis fails, **Retry analysis** uses the same samples and updates the same item without replaying the sweep.
 
 ### Deferred
 
@@ -92,9 +77,9 @@ A user can capture an uncalibrated relative response from one loudspeaker, view 
 - Resampling
 - Clock drift and dropout simulation
 
-### Enables next
+### What the next milestone needs
 
-The domain model must support persistent projects, calibration metadata, and additional traces without changing existing recordings. Saved project files must identify their format version so older files can be migrated.
+Allow projects to add calibration metadata and traces without changing recordings. When we add saving, include a format version so we can migrate older projects.
 
 ### Automated checks
 
@@ -110,7 +95,7 @@ The domain model must support persistent projects, calibration metadata, and add
 
 ### Manual hardware checks
 
-On CoreAudio, WASAPI, and ALSA:
+Run these checks separately on CoreAudio, WASAPI and ALSA.
 
 1. Identify the input and output channels of one audio interface.
 2. Select a supported project sample rate.
@@ -123,30 +108,24 @@ A native backend counts as supported only after its automated and manual checks 
 
 ### Completion scenario
 
-On at least one verified native backend, a user selects one output channel and one input channel on the same audio interface. They run a logarithmic sweep and see the resulting impulse and magnitude traces. The application shows the configuration used and reports clipping or stream failure. The headless workflow passes against deterministic fake audio in CI on macOS, Windows and Linux. Track the remaining manual backend checks independently so project work can continue.
+Run a sweep on one verified native backend. Check that the app shows the configuration, impulse and magnitude traces, and any clipping or stream errors. The same headless workflow must pass with fake audio on macOS, Windows and Linux in CI.
 
-## Milestone 2: Keep trustworthy projects
+Once CI passes on all three platforms and one backend passes the hardware checks, work on Milestone 2 can proceed. Track the other backends separately.
+
+## Milestone 2: Calibrate, save and reopen measurements
 
 ### User outcome
 
-A user can calibrate, save, reopen, inspect, and export measurements while retaining their source recordings and actual sample rates.
+Calibrate, save and reopen a project, then export measurements with their original recordings and sample rates intact.
 
 ### Included work
 
-- Create, save, and reopen projects.
-- Persist recordings, measurements, traces, acquisition settings, and their relationships.
-- Import microphone calibration files.
-- Measure interface response and latency through loopback calibration.
-- Allow an optional electrical loopback on a second input alongside the microphone. Use the recorded return as the timing reference and retain both channels and their roles. Keep the generated sweep as the default reference for single-input measurements.
-- Apply calibration as an editable analysis setting on the measurement. Changing calibration updates the measurement and preserves the original recording.
-- Display phase alongside impulse and magnitude.
-- Show the project sample rate and mark recordings that differ from it.
-- Plot frequency-domain traces from recordings with different sample rates when the comparison does not combine their sample buffers.
-- Reject any operation that combines sample buffers at different rates. The error must name the conflicting recordings and rates.
-- Define and export one text format containing frequency, magnitude, phase, units, and measurement metadata.
-- Export measurement data independently of display settings. Temporary smoothing, phase wrapping and zoom affect the view only.
-- Export charts as PNG or SVG.
-- Persist the acquisition metadata and warnings listed in Milestone 1, along with every analysis parameter needed to recompute a measurement.
+- Create, save and reopen projects with their recordings, measurements, traces and source links. Keep the acquisition settings, metadata, warnings and analysis parameters needed to reproduce each measurement.
+- Import microphone calibration files. Measure interface response and latency through loopback calibration. Editing calibration updates the measurement and leaves the recording intact.
+- Use the generated sweep as the default timing reference for one input. Optionally record an electrical loopback on a second input alongside the microphone. In that case, use the return as the timing reference and keep both channels and their roles.
+- Display phase alongside impulse and magnitude. Mark recordings that differ from the project sample rate.
+- Allow frequency plots to compare recordings at different sample rates. Reject attempts to combine their sample buffers and name both recordings and rates in the error.
+- Export frequency, magnitude, phase, units and measurement metadata in one text format. Zoom, phase wrapping and temporary smoothing affect only the view. Export charts as PNG or SVG.
 
 ### Deferred
 
@@ -157,9 +136,9 @@ A user can calibrate, save, reopen, inspect, and export measurements while retai
 - Importing every third-party format
 - ASIO and JACK support unless needed to complete native platform validation
 
-### Enables next
+### What the next milestone needs
 
-Project persistence must represent immutable source recordings, source relationships, and processing parameters. Analysis code must recompute a measurement from its source recording and parameters without UI state.
+Save source links and processing parameters so analysis can recompute a measurement from the original recording without UI state.
 
 ### Automated checks
 
@@ -182,15 +161,15 @@ Project persistence must represent immutable source recordings, source relations
 
 ### Completion scenario
 
-A user calibrates a setup, captures a response, saves the project, closes the application, and reopens it. The measurement remains linked to its original recording and its impulse, magnitude, and phase traces. Recomputing them from their stored parameters passes the tolerances defined by the analysis tests. A differing sample rate is visible without adding labels to every trace. The user exports the response and a chart.
+Calibrate the setup, capture a response and save the project. Quit the app and reopen the project. Check that the measurement still links to its recording and that the impulse, magnitude and phase traces recompute within the analysis test tolerances. Check for a sample rate mismatch marker without repeated labels on every trace. Export the response and a chart.
 
 ## Milestone 3: Refine measurements
 
 ### User outcome
 
-A user can clean up and compare captured responses without overwriting source data.
+Clean up and compare responses while keeping the original recordings.
 
-Planned capabilities include:
+### Planned work
 
 - time windowing
 - frequency-dependent windowing
@@ -203,17 +182,17 @@ Planned capabilities include:
 - import of common frequency-response, phase, impedance, and text formats
 - undo and redo for editing operations
 
-Analysis settings such as the impulse window belong to the measurement. Combining measurements creates a separate result. Changing a view's smoothing leaves the analysis and any downstream results unchanged.
+Changing the impulse window updates the measurement. Temporary smoothing changes only the plot. Combining measurements creates a separate result.
 
-An average gives equal weight to each [direct source](adr/0004-keep-direct-sources-of-derived-results.md) by default. A source may itself be an average. Changing the calibration of one measurement updates any averages that depend on it, including nested averages. Reject relationships that would create a cycle.
+Each [direct source](adr/0004-keep-direct-sources-of-derived-results.md) gets equal weight by default, even when it is itself an average. Changing one measurement's calibration updates every average that depends on it. Reject circular dependencies.
 
 ## Milestone 4: Measure continuously
 
 ### User outcome
 
-A user can inspect a system while it is running and judge the quality and timing of live measurements.
+Check signal quality and timing while the system is running.
 
-Planned capabilities include:
+### Planned work
 
 - FFT spectrum analysis
 - RTA and spectrogram views
@@ -226,19 +205,17 @@ Planned capabilities include:
 - channel-role and routing controls
 - level metering
 
-Keep a bounded history during live monitoring so users can reanalyze a captured result without retaining the entire session.
+Keep enough recent audio to reanalyze a captured result without saving the whole session. Live averaging combines successive observations within one measurement. Save that setting with the analysis. Averaging several measurements creates a separate result.
 
-Live averaging combines successive observations within one measurement. Preserve its settings with the analysis. Averaging several selected measurements is a separate operation.
-
-This extends the two-input timing workflow from Milestone 2 to continuous monitoring and multiple measurement inputs. Add clock-drift tests if one acquisition uses independently clocked streams. Add dropout tests when continuous acquisition begins.
+Extend the two-input timing workflow from Milestone 2 to continuous monitoring and multiple measurement inputs. Test dropouts when continuous acquisition begins. Test clock drift when streams have independent clocks.
 
 ## Milestone 5: Characterize loudspeakers
 
 ### User outcome
 
-A loudspeaker developer can build a set of acoustic measurements that describes a loudspeaker beyond one response trace.
+Measure how a loudspeaker behaves at different angles, levels and frequencies.
 
-Possible capabilities include:
+### Possible work
 
 - distortion and harmonic analysis
 - RT60, spectral decay, and step response
@@ -249,17 +226,17 @@ Possible capabilities include:
 - alternative impulse-response stimuli where they improve a workflow
 - spectral reassignment where ordinary analysis cannot provide the required resolution
 
-The project tree keeps each measurement series together. Selecting the series as a source includes new members automatically. Selecting individual measurements keeps the selection fixed while changes to those measurements still update dependent results. For example, adding an eighth angle updates an average of the whole sweep and leaves an average of the seven individually selected angles unchanged.
+Keep each measurement series together in the project tree. Suppose a sweep has seven angles. If you select the series for an average, adding an eighth angle updates it. If you select the seven measurements individually, the average keeps those seven inputs. Either way, edits to a selected measurement update the average.
 
-The milestone will be split into smaller workflows when it approaches active planning.
+Split this milestone into smaller workflows before scheduling it.
 
 ## Milestone 6: Design systems
 
 ### User outcome
 
-A user can design a DSP-based loudspeaker or system configuration on top of measured responses and predict the result before applying it.
+Use measured responses to design a DSP configuration and predict how it will change the sound before applying it.
 
-Possible capabilities include:
+### Possible work
 
 - parametric EQ, shelves, high-pass, low-pass, gain, delay, and polarity
 - FIR, linear-phase, and mixed-phase filters
@@ -271,17 +248,17 @@ Possible capabilities include:
 - hardware-neutral DSP parameter models
 - export to selected hardware DSPs
 
-Create a processing chain directly in the project tree and edit its settings and sources in the Inspector. Adding a second sweep to an EQ shares the same settings across both sweeps. Duplicating the chain gives the copy independent settings.
+Create a processing chain in the project tree. Edit its settings and sources in the Inspector. Two sweeps that use the same EQ share its settings. Duplicate the chain to edit one independently.
 
-Each operation determines how many results it produces and names its outputs. Applying an operation to each member of a series preserves the association between each result and its source. For example, a two-way crossover applied to three angles produces six results. The tree groups them under Low and High, each with the same three angles. Users can select either band or an individual result.
+Each operation determines how many outputs to produce and names them. A two-way crossover applied to three angles produces six results. The tree shows the same three angles under Low and High. Select a whole band or one result. Each result keeps its source angle.
 
 ## Milestone 7: Deploy and monitor systems
 
 ### User outcome
 
-A system engineer can plan measurements, apply a design, and monitor the deployed system.
+Plan measurements, apply the design and monitor the installed system.
 
-Possible capabilities include:
+### Possible work
 
 - venue and system layout
 - speaker placement, angle, and splay
@@ -297,11 +274,11 @@ Possible capabilities include:
 - Fast and Slow averaging
 - feedback and limit alerts
 
-Any claim of IEC 61672 Class 2 compliance needs its own validation plan and should not be inferred from the presence of weighting and averaging controls.
+IEC 61672 Class 2 compliance needs its own validation plan. Weighting and averaging controls alone cannot establish compliance.
 
 ## Later modules
 
-These modules are not ordered. Promote one into the sequenced roadmap only when it becomes a product priority.
+These modules have no scheduled order. Move one into the roadmap when it becomes a priority.
 
 - [Electrical measurement](ideas.md#electrical-measurement)
 - [Acoustic measurement](ideas.md#acoustic-measurement)

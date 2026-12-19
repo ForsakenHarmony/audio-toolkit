@@ -1,3 +1,3 @@
-# Retain completed recordings independently of analysis
+# Keep the recording if analysis fails
 
-A measurement may be impossible to repeat under the same conditions. The project keeps the completed recording even if analysis fails, so the user can retry or run a new analysis later with the original samples and metadata. Analysis and editing leave that source intact.
+You may only get one chance to measure a loudspeaker in a particular room or position. The project keeps the original samples and metadata as soon as recording finishes. You can retry a failed analysis or run a different one later without repeating the sweep. Neither analysis nor editing changes the recording.
