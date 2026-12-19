@@ -1,8 +1,8 @@
-use super::{body, button, leader, meter, row, Spacing};
+use super::{form, meter};
 use crate::{comparison::signed, AudioToolkitApp};
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::Dropdown;
-use gpui::{div, prelude::*, px, relative, rgb, svg, Context, Div, Window};
+use audio_toolkit_ui::{field, form_body, shortcut_button, Dropdown};
+use gpui::{div, prelude::*, px, rgb, Context, Div, Window};
 
 const INPUTS: &[&str] = &["Mic 1 · On-axis", "Mic 2 · 30°", "Mic 3 · Front"];
 const AVERAGES: [u8; 4] = [1, 4, 8, 16];
@@ -15,20 +15,12 @@ impl AudioToolkitApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let spacing = Spacing::for_window(window);
-        let heading = |label| {
-            row()
-                .h(px(spacing.heading))
-                .px(px(1.))
-                .justify_between()
-                .font_weight(THEME.font.bold)
-                .child(label)
-        };
+        let spacing = form(window);
         let c = &self.comparison;
         let live = c.trace(0);
         let delay = live.delay;
         let offset = live.arrival - delay;
-        body()
+        form_body()
             .id("transfer-fields")
             .overflow_y_scroll()
             .child(
@@ -55,7 +47,7 @@ impl AudioToolkitApp {
                     .child(meter::scale()),
             )
             .child(
-                heading("Reference delay · ms").child(
+                spacing.heading("Reference delay · ms").child(
                     div()
                         .text_size(px(THEME.font.caption))
                         .text_color(rgb(THEME.colors.value))
@@ -69,14 +61,16 @@ impl AudioToolkitApp {
             )
             .child(
                 spacing.group().pb_0().child(self.delay(tile, cx)).child(
-                    row().h(px(21.)).child("Offset").child(leader()).child(
+                    field(
+                        "Offset",
                         div()
                             .text_color(rgb(THEME.colors.value))
                             .child(format!("{} ms", signed(offset, 2))),
-                    ),
+                    )
+                    .h(px(21.)),
                 ),
             )
-            .child(heading("Analysis"))
+            .child(spacing.heading("Analysis"))
             .child(
                 spacing
                     .group()
@@ -109,31 +103,11 @@ impl AudioToolkitApp {
                     ),
             )
             .child(
-                button("capture", "Capture trace")
-                    .aria_keyshortcuts("C")
+                shortcut_button("capture", "Capture trace", "C")
                     .on_click(|_, window, cx| {
                         window.dispatch_action(Box::new(crate::chrome::CaptureTrace), cx)
                     })
-                    .mt(px(spacing.gap * 2.))
-                    .relative()
-                    .h(px(23.))
-                    .flex_none()
-                    .border_0()
-                    .bg(rgb(THEME.colors.hover))
-                    .child(
-                        div()
-                            .absolute()
-                            .right(px(6.))
-                            .top(px(4.))
-                            .px(px(4.))
-                            .border_1()
-                            .border_color(rgb(THEME.colors.outline))
-                            .rounded(px(THEME.radius.control))
-                            .text_size(px(THEME.font.small))
-                            .line_height(px(THEME.font.caption_line))
-                            .text_color(rgb(THEME.colors.label))
-                            .child("C"),
-                    ),
+                    .mt(px(spacing.gap * 2.)),
             )
     }
 
@@ -146,27 +120,11 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
         choose: impl Fn(&mut Self, usize, &mut Context<Self>) + Copy + 'static,
     ) -> Div {
-        let chevron = svg()
-            .size(px(10.))
-            .flex_none()
-            .text_color(rgb(THEME.colors.bright))
-            .data(include_bytes!("../../assets/icons/field-down.svg"));
-        let trigger = row()
-            .w(relative(if id == "input" { 0.69 } else { 0.47 }))
-            .pl(px(9.))
-            .pr(px(3.))
-            .justify_between()
-            .rounded(px(THEME.radius.control))
-            .bg(rgb(THEME.colors.field))
-            .text_color(rgb(THEME.colors.bright))
-            .child(div().min_w_0().truncate().child(options[current]))
-            .child(chevron);
-        row().child(label).child(leader()).child(self.dropdown(
-            tile,
-            Dropdown::new(id, label, options, current),
-            trigger,
-            cx,
-            choose,
-        ))
+        let dropdown = Dropdown::new(id, label, options, current);
+        let width = if id == "input" { 0.69 } else { 0.47 };
+        field(
+            label,
+            self.dropdown(tile, dropdown, dropdown.field_trigger(width), cx, choose),
+        )
     }
 }

@@ -10,6 +10,8 @@ Run `cargo run -p audio-toolkit-demo` to explore the [simulated comparison works
 
 Click a project row to select A and Shift-click another to select B. Drag the pane grips to rearrange the workspace. Press Space to pause the simulation or C to capture a comparison trace. The [workspace guide](docs/workspace-port.md) covers the other controls.
 
+Run `cargo run -p audio-toolkit-ui --example gallery` to try the shared controls in the [gallery](docs/screenshots/gallery.png).
+
 ## Desktop theme
 
 [The shared Rust theme](crates/audio-toolkit-theme/src/lib.rs) defines colors, typography, corner radii and opacity for controls, panes and plots. Edit `THEME` and rebuild to change the appearance. Sizes use logical pixels.

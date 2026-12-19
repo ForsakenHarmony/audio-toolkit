@@ -40,3 +40,30 @@ pub fn leader() -> impl IntoElement {
     .h(px(1.))
     .mt(px(5.))
 }
+
+/// Label and trailing control connected by a flexible dotted leader.
+pub fn field(label: impl IntoElement, control: impl IntoElement) -> Div {
+    row().child(label).child(leader()).child(control)
+}
+
+pub fn slider_field(
+    label: impl IntoElement,
+    slider: impl IntoElement,
+    value: impl IntoElement,
+) -> Div {
+    row().child(label).child(slider).child(
+        div()
+            .w(px(61.))
+            .text_right()
+            .text_size(px(THEME.font.caption))
+            .child(value),
+    )
+}
+
+pub fn caption_row() -> Div {
+    row()
+        .h(px(15.))
+        .justify_between()
+        .text_color(rgb(THEME.colors.caption))
+        .text_size(px(THEME.font.caption))
+}

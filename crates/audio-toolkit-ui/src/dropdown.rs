@@ -1,8 +1,8 @@
-use crate::{control_bounds, Navigation};
+use crate::{control_bounds, row, Navigation};
 use audio_toolkit_theme::THEME;
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, rgb, AccessibleAction, Anchor, Bounds, Context,
-    Div, KeyDownEvent, MouseButton, Pixels, Role,
+    anchored, deferred, div, point, prelude::*, px, relative, rgb, svg, AccessibleAction, Anchor,
+    Bounds, Context, Div, KeyDownEvent, MouseButton, Pixels, Role,
 };
 
 /// Transient popup state. Keep one slot per group of mutually exclusive menus.
@@ -42,6 +42,25 @@ impl Dropdown {
 
     pub fn value(self) -> &'static str {
         self.options[self.selected]
+    }
+
+    /// A standard field trigger with a fractional width in its row.
+    pub fn field_trigger(self, width: f32) -> Div {
+        let chevron = svg()
+            .size(px(10.))
+            .flex_none()
+            .text_color(rgb(THEME.colors.bright))
+            .data(include_bytes!("../assets/field-down.svg"));
+        row()
+            .w(relative(width))
+            .pl(px(9.))
+            .pr(px(3.))
+            .justify_between()
+            .rounded(px(THEME.radius.control))
+            .bg(rgb(THEME.colors.field))
+            .text_color(rgb(THEME.colors.bright))
+            .child(div().min_w_0().truncate().child(self.value()))
+            .child(chevron)
     }
 
     pub fn render<T: 'static>(

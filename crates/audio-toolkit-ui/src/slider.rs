@@ -1,0 +1,205 @@
+use crate::{control_bounds, Scale};
+use audio_toolkit_theme::THEME;
+use gpui::{
+    div, prelude::*, px, relative, rgb, AccessibleAction, Bounds, Context, Div, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
+};
+
+const THUMB: f32 = 9.;
+
+/// A controlled slider. Steps are expressed in the caller's units.
+#[derive(Clone, Copy)]
+pub struct Slider<S> {
+    id: &'static str,
+    label: &'static str,
+    value: f32,
+    scale: S,
+    step: f32,
+}
+
+/// Keep this on the owning view to track the pointer beyond the control's bounds.
+#[derive(Clone, Copy)]
+pub struct SliderDrag<S> {
+    slider: Slider<S>,
+    bounds: Bounds<Pixels>,
+}
+
+impl<S: Scale> SliderDrag<S> {
+    /// Attach to the root so movement and release still reach the control outside its track.
+    pub fn track<T: 'static>(
+        self,
+        root: Div,
+        cx: &mut Context<T>,
+        change: impl Fn(&mut T, f32) + 'static,
+        finish: impl Fn(&mut T) + Copy + 'static,
+    ) -> Div {
+        let release =
+            move |this: &mut T, _: &MouseUpEvent, _: &mut gpui::Window, cx: &mut Context<T>| {
+                finish(this);
+                cx.notify();
+            };
+        root.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+            if event.dragging() {
+                change(this, self.value_at(event.position.x));
+            } else {
+                finish(this);
+            }
+            cx.notify();
+        }))
+        .on_mouse_up(MouseButton::Left, cx.listener(release))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(release))
+    }
+
+    pub fn original(self) -> f32 {
+        self.slider.value
+    }
+
+    pub fn value_at(self, x: Pixels) -> f32 {
+        let travel = (self.bounds.size.width - px(THUMB)).max(px(1.));
+        let position = (x - self.bounds.left() - px(THUMB / 2.)) / travel;
+        self.slider.at(position)
+    }
+}
+
+impl<S: Scale> Slider<S> {
+    pub fn new(id: &'static str, label: &'static str, value: f32, scale: S, step: f32) -> Self {
+        assert!(value.is_finite());
+        assert!(step > 0. && step.is_finite());
+        let value = value.clamp(scale.value(0.), scale.value(1.));
+        Self {
+            id,
+            label,
+            value,
+            scale,
+            step,
+        }
+    }
+
+    fn at(self, position: f32) -> f32 {
+        let min = self.scale.value(0.);
+        let max = self.scale.value(1.);
+        if position <= 0. {
+            return min;
+        }
+        if position >= 1. {
+            return max;
+        }
+        let steps = ((self.scale.value(position) - min) / self.step).round();
+        (min + steps * self.step).clamp(min, max)
+    }
+
+    pub fn render<T: 'static>(
+        self,
+        cx: &mut Context<T>,
+        begin: impl Fn(&mut T, SliderDrag<S>) + 'static,
+        change: impl Fn(&mut T, f32) + Copy + 'static,
+    ) -> impl IntoElement {
+        let id = self.id;
+        let (min, max) = (self.scale.value(0.), self.scale.value(1.));
+        let fraction = self.scale.position(self.value).clamp(0., 1.);
+        let (bounds, probe) = control_bounds();
+        let adjust = |delta: f32| {
+            cx.listener(move |this, _: &(), _, cx| {
+                change(this, (self.value + delta).clamp(min, max));
+                cx.notify();
+            })
+        };
+        let increment = adjust(self.step);
+        let decrement = adjust(-self.step);
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .role(Role::Slider)
+            .aria_label(self.label)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
+                increment(&(), window, cx)
+            })
+            .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
+                decrement(&(), window, cx)
+            })
+            .aria_min_numeric_value(min.into())
+            .aria_max_numeric_value(max.into())
+            .aria_numeric_value(self.value.into())
+            .aria_numeric_value_step(self.step.into())
+            .flex()
+            .items_center()
+            .flex_1()
+            .h_full()
+            .focusable()
+            .tab_stop(true)
+            .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
+            .cursor_pointer()
+            .group(id)
+            .child(probe)
+            .child(
+                div()
+                    .flex_1()
+                    .h(px(4.))
+                    .pr(px(THUMB))
+                    .bg(rgb(THEME.colors.pressed))
+                    .child(
+                        div()
+                            .relative()
+                            .left(relative(fraction))
+                            .top(px(-4.))
+                            .w(px(THUMB))
+                            .h(px(12.))
+                            .rounded(px(THEME.radius.small))
+                            .bg(rgb(THEME.colors.label))
+                            .group_hover(id, |s| s.bg(rgb(THEME.colors.accent))),
+                    ),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    let drag = SliderDrag {
+                        slider: self,
+                        bounds: bounds.get(),
+                    };
+                    begin(this, drag);
+                    change(this, drag.value_at(event.position.x));
+                    cx.notify();
+                }),
+            )
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let value = match event.keystroke.key.as_str() {
+                    "left" | "down" => self.value - self.step,
+                    "right" | "up" => self.value + self.step,
+                    "home" => min,
+                    "end" => max,
+                    _ => return,
+                };
+                change(this, value.clamp(min, max));
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Linear, Logarithmic};
+    use gpui::{point, size};
+
+    #[test]
+    fn dragging_uses_thumb_center_and_clamps_to_both_ends() {
+        let drag = SliderDrag {
+            slider: Slider::new("test", "Value", 5., Logarithmic::new(1., 100.), 1.),
+            bounds: Bounds::new(point(px(10.), px(0.)), size(px(109.), px(18.))),
+        };
+        assert_eq!(drag.original(), 5.);
+        assert_eq!(drag.value_at(px(10.)), 1.);
+        assert_eq!(drag.value_at(px(64.5)), 10.);
+        assert_eq!(drag.value_at(px(120.)), 100.);
+    }
+
+    #[test]
+    fn pointer_steps_start_at_minimum_and_preserve_the_last_endpoint() {
+        let slider = Slider::new("test", "Value", 1., Linear::new(1., 10.), 2.);
+        assert_eq!(slider.at(0.5), 5.);
+        assert_eq!(slider.at(1.), 10.);
+    }
+}

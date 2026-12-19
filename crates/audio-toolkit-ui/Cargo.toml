@@ -10,3 +10,7 @@ audio-toolkit-theme.workspace = true
 gpui.workspace = true
 unicode-segmentation = "1"
 gpui-base = { version = "1", default-features = false, features = ["gpui-fast"] }
+
+[dev-dependencies]
+audio-toolkit-shell.workspace = true
+gpui_platform.workspace = true

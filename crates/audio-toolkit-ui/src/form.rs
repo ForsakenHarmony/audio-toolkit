@@ -1,0 +1,60 @@
+use crate::row;
+use audio_toolkit_theme::THEME;
+use gpui::{div, prelude::*, px, rgb, Div};
+
+/// Shared spacing for a column of grouped fields.
+pub struct Form {
+    padding: f32,
+    pub gap: f32,
+    heading: f32,
+}
+
+impl Form {
+    pub fn new(compact: bool) -> Self {
+        if compact {
+            Self {
+                padding: 3.,
+                gap: 2.,
+                heading: 20.,
+            }
+        } else {
+            Self {
+                padding: 5.,
+                gap: 3.,
+                heading: 22.,
+            }
+        }
+    }
+
+    pub fn heading(&self, label: impl IntoElement) -> Div {
+        row()
+            .h(px(self.heading))
+            .px(px(1.))
+            .justify_between()
+            .font_weight(THEME.font.bold)
+            .child(label)
+    }
+
+    pub fn group(&self) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .px(px(7.))
+            .py(px(self.padding))
+            .rounded(px(THEME.radius.group))
+            .bg(rgb(THEME.colors.surface))
+    }
+}
+
+pub fn form_body() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .px(px(7.))
+        .pt(px(3.))
+        .pb(px(4.))
+        .text_color(rgb(THEME.colors.text))
+        .whitespace_nowrap()
+}

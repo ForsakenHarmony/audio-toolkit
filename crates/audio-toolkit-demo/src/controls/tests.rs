@@ -209,3 +209,18 @@ fn drag_window_keeps_the_opposite_edge_fixed() {
     assert!((moved.x - target.x).abs() <= px(1.));
     assert_eq!(cx.debug_bounds("impulse-edge-1").unwrap().center(), right);
 }
+
+#[test]
+fn escape_restores_the_original_level_after_dragging_beyond_the_track() {
+    let (cx, window, mut ui) = setup();
+    let level = || cx.read(|cx| window.read(cx).unwrap().transport.level);
+    let initial = level();
+    let start = ui.debug_bounds("output").unwrap().center();
+    let end = start - point(px(250.), px(10.));
+    ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
+    assert_eq!(level(), super::transport::MIN_LEVEL);
+    ui.simulate_keystrokes("escape");
+    ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
+    assert_eq!(level(), initial);
+}
