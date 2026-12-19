@@ -66,6 +66,6 @@ impl Gallery {
                     .child(tabs)
                     .child(caption_row().child("Selected view").child(TABS[self.tab])),
             )
-            .child(hint("Focus the tabs · Left / Right, Home / End or 1–3"))
+            .child(hint("Focus the tabs · Left / Right, Home / End or 1 to 3"))
     }
 }

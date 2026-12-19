@@ -10,7 +10,7 @@ Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison worksp
 
 Click a project row to select A and Shift-click another to select B. Drag the pane grips to rearrange the workspace. Press Space to pause the simulation or C to capture a comparison trace. The [workspace guide](docs/workspace-port.md) covers the other controls.
 
-Run `cargo run -p audio-toolkit-ui --example gallery` to explore the component gallery. Try the keyboard shortcuts, edit a name, compare linear and logarithmic sliders, or inspect the theme’s type and color samples. The standard and compact forms share values so you can compare their spacing.
+Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gallery. The standard and compact forms share values so you can compare their spacing with the same content.
 
 ## Desktop theme
 

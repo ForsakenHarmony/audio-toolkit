@@ -68,12 +68,20 @@ impl Gallery {
             .child(
                 group()
                     .child(slider_field("Blend", linear, format!("{blend}%")))
-                    .child(caption_row().child("Linear").child("0–100% · Step 5%")),
+                    .child(
+                        caption_row()
+                            .child("Linear")
+                            .child("0% to 100% in steps of 5%"),
+                    ),
             )
             .child(
                 group()
                     .child(slider_field("Zoom", log, format!("{zoom}×")))
-                    .child(caption_row().child("Logarithmic").child("1–100× · Step 1×")),
+                    .child(
+                        caption_row()
+                            .child("Logarithmic")
+                            .child("1× to 100× in steps of 1×"),
+                    ),
             )
             .child(hint(
                 "Arrow keys step · Home / End jump · Esc cancels a drag",

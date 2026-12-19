@@ -134,7 +134,7 @@ impl Render for Gallery {
             );
         let root = shell::root(div())
             .track_focus(&self.focus)
-            // A repeat after confirmation would activate the newly focused trigger.
+            // Holding Enter or Space can reopen the menu or editor we just closed.
             .when(!self.inputs.editing(), |root| {
                 root.capture_key_down(|event, window, cx| {
                     if event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {

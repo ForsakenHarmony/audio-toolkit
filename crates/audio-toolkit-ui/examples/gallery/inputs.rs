@@ -42,7 +42,7 @@ impl Gallery {
         let focus = editor.focus_handle(cx);
         let blur = cx.on_blur(&focus, window, |this, window, cx| {
             this.save_name(cx);
-            // Deactivation retains the focus handle of the now-removed editor.
+            // When you switch apps, GPUI keeps focus on the editor we just closed.
             if !window.is_window_active() {
                 window.focus(&this.inputs.name_focus, cx);
             }
@@ -79,7 +79,7 @@ impl Gallery {
             "enter" => self.save_name(cx),
             "tab" => {
                 self.save_name(cx);
-                // Let the gallery move focus from the editor's position in the tab order.
+                // Let the gallery handle Tab while the editor still has focus.
                 return;
             }
             _ => return,
