@@ -537,6 +537,7 @@ name = "audio-toolkit-gui"
 version = "0.1.0"
 dependencies = [
  "audio-toolkit-plots",
+ "audio-toolkit-shell",
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
  "audio-toolkit-ui",
@@ -549,6 +550,14 @@ dependencies = [
 
 [[package]]
 name = "audio-toolkit-plots"
+version = "0.1.0"
+dependencies = [
+ "audio-toolkit-theme",
+ "gpui-fast",
+]
+
+[[package]]
+name = "audio-toolkit-shell"
 version = "0.1.0"
 dependencies = [
  "audio-toolkit-theme",

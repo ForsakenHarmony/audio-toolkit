@@ -14,13 +14,12 @@ mod pane;
 mod plots;
 mod project;
 mod shortcuts;
-mod window;
 mod workspace;
 
 pub use app::AudioToolkitApp;
-pub use window::open_main_window;
-
-gpui::actions!(audio_toolkit, [CloseWindow]);
+pub fn open_main_window(cx: &mut gpui::App) {
+    audio_toolkit_shell::open_main_window(cx, AudioToolkitApp::new);
+}
 
 #[cfg(all(test, debug_assertions))]
 mod test_support;

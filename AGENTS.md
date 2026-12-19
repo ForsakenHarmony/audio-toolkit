@@ -22,6 +22,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 - `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
 - `crates/audio-toolkit-gui/`: desktop workspace, layout presets, pane content, controls and simulated data.
+- `crates/audio-toolkit-shell/`: native window setup, standard actions and chrome.
 - `crates/audio-toolkit-plots/`: frequency and impulse plotting.
 - `crates/audio-toolkit-tiling/`: split layouts, docking, tile controls and undo.
 - `crates/audio-toolkit-ui/`: GPUI controls.

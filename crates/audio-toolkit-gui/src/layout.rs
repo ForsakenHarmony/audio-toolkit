@@ -1,5 +1,5 @@
 //! Audio-specific panes, per-tile display settings and workspace presets.
-use crate::metrics::{FOOTER_HEIGHT, TITLE_BAR_HEIGHT};
+use audio_toolkit_shell::{FOOTER_HEIGHT, TITLE_BAR_HEIGHT};
 use audio_toolkit_tiling::Viewport;
 pub(crate) use audio_toolkit_tiling::{Rect, TileId};
 pub(crate) type Tile = audio_toolkit_tiling::Tile<Pane>;

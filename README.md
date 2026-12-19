@@ -17,7 +17,8 @@ Click a project row to select A and Shift-click another to select B. Drag the pa
 | Crate | Responsibility |
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
-| [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Owns windows, commands, tabs, pane content, layout presets, comparison state and demo data. |
+| [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
+| [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration and title bar and footer containers. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
 | [audio-toolkit-tiling](crates/audio-toolkit-tiling/src/lib.rs) | Arranges panes and handles docking, resizing, tile actions and undo within each layout. |
 | [audio-toolkit-theme](crates/audio-toolkit-theme/src/lib.rs) | Supplies the static theme and bundled fonts. |

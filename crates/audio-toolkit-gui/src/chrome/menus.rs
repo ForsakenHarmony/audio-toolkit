@@ -5,8 +5,8 @@ use gpui::{
 };
 
 use super::{LiveOnly, ShowAll, SoloSelected};
-use crate::metrics::TITLE_BAR_HEIGHT;
 use crate::{comparison::Comparison, AudioToolkitApp};
+use audio_toolkit_shell::TITLE_BAR_HEIGHT;
 
 #[derive(Default)]
 struct HideShortcuts(bool);
