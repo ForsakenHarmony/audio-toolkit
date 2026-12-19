@@ -1,10 +1,10 @@
-//! Render the same root view used by the desktop app without opening a native window.
-//! Run `cargo run -p audio-toolkit-gui --example capture_workspace -- 1440 900 target/native.png`.
+//! Render the same root view used by the demo without opening a native window.
+//! Run `cargo run -p audio-toolkit-demo --example capture_workspace -- 1440 900 target/native.png`.
 //! The PNG uses 2× scale. Its JSON sidecar reports logical pixels.
 
 use std::{cell::RefCell, env, error::Error, fs, path::PathBuf, rc::Rc, sync::Arc};
 
-use audio_toolkit_gui::AudioToolkitApp;
+use audio_toolkit_demo::AudioToolkitApp;
 use gpui::{px, size, AppContext, HeadlessAppContext};
 use serde_json::{json, Map};
 

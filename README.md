@@ -1,10 +1,12 @@
 # Audio Toolkit
 
-Audio Toolkit is a Rust desktop workspace for loudspeaker development and system tuning. The current build uses simulated measurements. It opens no audio devices, produces no sound and keeps changes in memory until you quit.
+Audio Toolkit is a Rust desktop workspace for loudspeaker development and system tuning. The Measurement workspace starts empty. Both the application and demo run without opening audio devices.
 
 ## Run
 
-Use Rust 1.100 or newer. From the repository root, run `cargo run -p audio-toolkit`.
+Use Rust 1.100 or newer. Run `cargo run` from the repository root to open [Measurement](docs/screenshots/measurement.png).
+
+Run `cargo run -p audio-toolkit-demo` to explore the [simulated comparison workspace](docs/screenshots/compare.png). Changes last until you quit.
 
 Click a project row to select A and Shift-click another to select B. Drag the pane grips to rearrange the workspace. Press Space to pause the simulation or C to capture a comparison trace. The [workspace guide](docs/workspace-port.md) covers the other controls.
 
@@ -17,14 +19,15 @@ Click a project row to select A and Shift-click another to select B. Drag the pa
 | Crate | Responsibility |
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
-| [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
+| [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
+| [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration and title bar and footer containers. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
 | [audio-toolkit-tiling](crates/audio-toolkit-tiling/src/lib.rs) | Arranges panes and handles docking, resizing, tile actions and undo within each layout. |
 | [audio-toolkit-theme](crates/audio-toolkit-theme/src/lib.rs) | Supplies the static theme and bundled fonts. |
 | [audio-toolkit-ui](crates/audio-toolkit-ui/src/lib.rs) | Provides controls on top of GPUI Fast and GPUI Base. |
 
-The GUI supplies pane types, settings and presets to the tiling library. Tiling and plots use the shared theme. Tiling also uses UI controls. The libraries are independent of the GUI and executable.
+The demo supplies pane types, settings and presets to the tiling library. Tiling and plots use the shared theme. Tiling also uses UI controls. The libraries are independent of the GUI and executable.
 
 ## Verify
 
@@ -36,4 +39,4 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-Open the [HTML prototype](design/prototypes/workspace.html) directly from disk. Its scripts and fonts are local. The [visual comparison guide](design/visual-tests/README.md) explains how to check the native layout against the prototype and detect changes against a previous native build.
+Open the [HTML prototype](design/prototypes/workspace.html) directly from disk. Its scripts and fonts are local. The [visual comparison guide](design/visual-tests/README.md) explains how to check the demo layout against the prototype and detect changes against a previous native build.

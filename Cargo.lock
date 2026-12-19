@@ -533,7 +533,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "audio-toolkit-gui"
+name = "audio-toolkit-demo"
 version = "0.1.0"
 dependencies = [
  "audio-toolkit-plots",
@@ -546,6 +546,17 @@ dependencies = [
  "gpui-fast-platform",
  "image",
  "serde_json",
+]
+
+[[package]]
+name = "audio-toolkit-gui"
+version = "0.1.0"
+dependencies = [
+ "audio-toolkit-shell",
+ "audio-toolkit-theme",
+ "audio-toolkit-ui",
+ "gpui-fast",
+ "gpui-fast-platform",
 ]
 
 [[package]]

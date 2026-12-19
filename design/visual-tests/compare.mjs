@@ -30,7 +30,7 @@ for (const { width, height, dir } of scenes) {
     throw Error('Unexpected image dimensions in ' + ref);
   }
   const path = join(dir, 'native.png');
-  execFileSync('cargo', ['run', '--locked', '--quiet', '-p', 'audio-toolkit-gui', '--example',
+  execFileSync('cargo', ['run', '--locked', '--quiet', '-p', 'audio-toolkit-demo', '--example',
     'capture_workspace', '--', String(width), String(height), path], { cwd: root, stdio: 'inherit' });
   const native = load(path);
   const geometry = json(join(dir, 'native.json'));
