@@ -1,7 +1,6 @@
 mod footer;
 mod menus;
 mod titlebar;
-mod window_controls;
 
 pub(crate) use footer::footer;
 pub(crate) use titlebar::TitleBar;

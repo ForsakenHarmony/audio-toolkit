@@ -4,7 +4,6 @@ use crate::{
     controls,
     layout::{viewport, Pane, Rect, Tile, TileId},
     workspace::{Rename, Workspace},
-    CloseWindow,
 };
 use audio_toolkit_tiling::{Host, MenuTrigger, Pane as _, Tiling};
 use gpui::{
@@ -36,7 +35,7 @@ pub struct AudioToolkitApp {
 impl AudioToolkitApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::start_demo(cx);
-        Self::workspace_view(window, cx, cfg!(target_os = "macos"))
+        Self::workspace_view(window, cx, true)
     }
 
     /// The prototype reference is frozen on frame zero and excludes OS window controls.
@@ -83,8 +82,7 @@ impl AudioToolkitApp {
     }
 
     fn bind_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(|_: &CloseWindow, window, _| window.remove_window())
-            .on_action(cx.listener(|this, _: &chrome::CaptureTrace, _, cx| this.capture_trace(cx)))
+        root.on_action(cx.listener(|this, _: &chrome::CaptureTrace, _, cx| this.capture_trace(cx)))
             .on_action(cx.listener(|this, _: &chrome::TogglePause, _, cx| this.toggle_pause(cx)))
             .on_action(cx.listener(|this, _: &chrome::UndoLayout, _, cx| this.undo_layout(cx)))
             .on_action(
@@ -175,14 +173,10 @@ impl Render for AudioToolkitApp {
         )
         .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
-        let root = self.bind_actions(audio_toolkit_theme::root_style(root), cx);
+        let root = self.bind_actions(audio_toolkit_shell::root(root), cx);
         self.bind_shortcuts(root, window, cx)
             .track_focus(&self.focus_handle)
             .when_some(self.drag, |root, drag| self.track_drag(root, drag, cx))
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
             .child(self.titlebar(self.reserve_window_controls, window, cx))
             .child(content)
             .child(chrome::footer(

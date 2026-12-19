@@ -1,13 +1,11 @@
-use super::window_controls;
 use audio_toolkit_theme::THEME;
 
 use gpui::{
     div, prelude::*, px, rgb, svg, Context, Div, Entity, Focusable, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, Subscription, Window, WindowControlArea,
+    MouseButton, MouseDownEvent, Subscription, Window,
 };
 
 use super::menus::{Menu, Menus};
-use crate::metrics::TITLE_BAR_HEIGHT;
 use crate::{workspace::Rename, AudioToolkitApp};
 use audio_toolkit_ui::{EditorStyle, InlineEditor, Navigation};
 
@@ -149,11 +147,6 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let menus = window.use_state(cx, |_, cx| Menus::new(cx));
-        let left = if reserve_controls && !window.is_fullscreen() {
-            78.
-        } else {
-            8.
-        };
         let project = match &self.title.editing {
             Some(edit) if edit.target == Rename::Project => {
                 self.name_field(edit, cx).into_any_element()
@@ -182,70 +175,40 @@ impl AudioToolkitApp {
                 )
                 .into_any_element(),
         };
-        let row = div()
-            .relative()
-            .flex()
-            .items_center()
-            .flex_none()
-            .w_full()
-            .h(px(TITLE_BAR_HEIGHT))
-            .pl(px(left))
-            .pr(px(5.))
-            .gap(px(4.))
-            .text_size(px(THEME.font.title))
-            .line_height(px(THEME.font.title_line))
-            .text_color(rgb(THEME.colors.text))
-            .whitespace_nowrap()
-            .bg(rgb(THEME.colors.base))
-            .child(
-                svg()
-                    .data(include_bytes!("../../assets/icons/volt.svg"))
-                    .w(px(67.))
-                    .h(px(19.))
-                    .mr(px(2.))
-                    .text_color(rgb(THEME.colors.accent)),
-            )
-            .child(project)
-            .child(
-                div()
-                    .w(px(1.))
-                    .h(px(16.))
-                    .ml(px(3.))
-                    .mr(px(6.))
-                    .bg(rgb(THEME.colors.border)),
-            )
-            .child(self.layouts(&menus, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .window_control_area(WindowControlArea::Drag),
-            )
-            .child(
-                Menu::Device
-                    .trigger(&menus, cx)
-                    .h(px(19.))
-                    .px(px(7.))
-                    .pt(px(1.5))
-                    .text_size(px(THEME.font.compact))
-                    .text_color(rgb(THEME.colors.text))
-                    .bg(rgb(THEME.colors.raised))
-                    .child("Scarlett 4i4 · 48 kHz ▾"),
-            )
-            .child(
-                Menu::Settings.trigger(&menus, cx).w(px(23.)).child(
-                    svg()
-                        .data(GEAR)
-                        .size(px(15.))
-                        .text_color(rgb(THEME.colors.value)),
-                ),
-            )
-            .when(cfg!(target_os = "windows"), |row| {
-                row.child(window_controls::WindowsWindowControls::new(px(
-                    TITLE_BAR_HEIGHT,
-                )))
-            });
-        menus.read(cx).attach(row, left, self, &menus, cx)
+        audio_toolkit_shell::title_bar(window, reserve_controls, |row, left| {
+            let row = row
+                .child(project)
+                .child(
+                    div()
+                        .w(px(1.))
+                        .h(px(16.))
+                        .ml(px(3.))
+                        .mr(px(6.))
+                        .bg(rgb(THEME.colors.border)),
+                )
+                .child(self.layouts(&menus, cx))
+                .child(audio_toolkit_shell::drag_space())
+                .child(
+                    Menu::Device
+                        .trigger(&menus, cx)
+                        .h(px(19.))
+                        .px(px(7.))
+                        .pt(px(1.5))
+                        .text_size(px(THEME.font.compact))
+                        .text_color(rgb(THEME.colors.text))
+                        .bg(rgb(THEME.colors.raised))
+                        .child("Scarlett 4i4 · 48 kHz ▾"),
+                )
+                .child(
+                    Menu::Settings.trigger(&menus, cx).w(px(23.)).child(
+                        svg()
+                            .data(GEAR)
+                            .size(px(15.))
+                            .text_color(rgb(THEME.colors.value)),
+                    ),
+                );
+            menus.read(cx).attach(row, left, self, &menus, cx)
+        })
     }
 
     fn layouts(&self, menus: &Entity<Menus>, cx: &mut Context<Self>) -> impl IntoElement {
