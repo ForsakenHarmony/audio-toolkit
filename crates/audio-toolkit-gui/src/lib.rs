@@ -4,8 +4,6 @@ mod chrome;
 mod comparison;
 mod controls;
 mod demo;
-mod divider;
-mod dock_overlay;
 mod header;
 mod history;
 mod inspector;
@@ -16,7 +14,6 @@ mod pane;
 mod plots;
 mod project;
 mod shortcuts;
-mod tile_menu;
 mod window;
 mod workspace;
 

@@ -1,10 +1,5 @@
 //! One compact action menu for both the persistent header button and right-click.
-use crate::{
-    layout::{docking::Side, Pane, Rect, Tile},
-    menu::Trigger,
-    metrics::{GUTTER, TILE_HEADER_HEIGHT, TITLE_BAR_HEIGHT},
-    AudioToolkitApp,
-};
+use crate::{docking::Side, Host, Pane, Rect, Tile, TileId, Viewport, GUTTER, TILE_HEADER_HEIGHT};
 use audio_toolkit_ui::{theme::THEME, MenuItem, MenuSpec};
 use gpui::{div, point, prelude::*, px, rgb, Context, Div, Pixels, Point, Window};
 
@@ -22,17 +17,19 @@ enum Action {
     Close,
 }
 
-impl AudioToolkitApp {
-    pub(crate) fn tile_actions(
+impl<H: Host> TileMenu for H {}
+pub(crate) trait TileMenu: Host {
+    fn tile_actions(
         &self,
-        tile: Tile,
+        tile: Tile<Self::Pane>,
         rect: Rect,
+        viewport: Viewport,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let open = self.menu_open(Trigger::Tile(tile.id));
+        let open = self.menu_open(MenuTrigger::Tile(tile.id));
         let anchor = point(
             px(GUTTER + rect.x + rect.w - WIDTH - 3.),
-            px(TITLE_BAR_HEIGHT + rect.y + TILE_HEADER_HEIGHT),
+            px(viewport.top + rect.y + TILE_HEADER_HEIGHT),
         );
         let button = div()
             .id("tile-actions")
@@ -65,17 +62,16 @@ impl AudioToolkitApp {
         )
     }
 
-    pub(crate) fn open_tile_menu(
+    fn open_tile_menu(
         &mut self,
-        tile: Tile,
+        tile: Tile<Self::Pane>,
         position: Point<Pixels>,
         keyboard: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let layout = self.workspace.layout_mut();
-        layout.focused = Some(tile.id);
-        let (label, icon) = if layout.maximized.is_some() {
+        self.tiling_mut().focus(tile.id);
+        let (label, icon) = if self.tiling().layout().maximized.is_some() {
             ("Restore tile", RESTORE)
         } else {
             ("Maximize tile", EXPAND)
@@ -98,43 +94,16 @@ impl AudioToolkitApp {
             highlighted: keyboard.then_some(0),
         };
         self.show_menu(
-            Trigger::Tile(tile.id),
+            MenuTrigger::Tile(tile.id),
             menu,
-            move |this, action, _| this.run_tile_action(tile, action),
-            window,
-            cx,
-        );
-    }
-
-    pub(crate) fn open_picker(
-        &mut self,
-        tile: Tile,
-        rect: Rect,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.workspace.layout_mut().focused = Some(tile.id);
-        let anchor = point(
-            px(GUTTER + rect.x + 19.),
-            px(TITLE_BAR_HEIGHT + rect.y + TILE_HEADER_HEIGHT),
-        );
-        let items = Pane::ALL
-            .map(|pane| MenuItem::new(pane.name(), pane).selector(format!("pick-{}", pane.key())));
-        let selected = Pane::ALL.iter().position(|pane| *pane == tile.pane);
-        let menu = MenuSpec {
-            label: "Tile type",
-            position: anchor,
-            width: 150.,
-            items: items.into(),
-            highlighted: selected,
-        };
-        self.show_menu(
-            Trigger::Picker(tile.id),
-            menu,
-            move |this, target, _| {
-                if target != tile.pane {
-                    this.workspace.remember();
-                    this.workspace.layout_mut().change_view(tile.id, target);
+            move |this, action, _| {
+                let tiling = this.tiling_mut();
+                match action {
+                    Action::Zoom => tiling.layout.toggle_maximize(tile.id),
+                    Action::Duplicate(side) => {
+                        tiling.edit_layout(|layout| layout.duplicate(tile.id, side))
+                    }
+                    Action::Close => tiling.edit_layout(|layout| layout.close(tile.id)),
                 }
             },
             window,
@@ -142,19 +111,46 @@ impl AudioToolkitApp {
         );
     }
 
-    fn run_tile_action(&mut self, tile: Tile, action: Action) {
-        if !matches!(action, Action::Zoom) {
-            self.workspace.remember();
-        }
-        let layout = self.workspace.layout_mut();
-        match action {
-            Action::Zoom => layout.toggle_maximize(tile.id),
-            Action::Duplicate(side) => layout.duplicate(tile, side),
-            Action::Close => layout.close(tile.id),
-        }
+    fn open_picker(
+        &mut self,
+        tile: Tile<Self::Pane>,
+        rect: Rect,
+        viewport: Viewport,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.tiling_mut().focus(tile.id);
+        let anchor = point(
+            px(GUTTER + rect.x + 19.),
+            px(viewport.top + rect.y + TILE_HEADER_HEIGHT),
+        );
+        let items = Self::Pane::ALL
+            .iter()
+            .copied()
+            .map(|pane| MenuItem::new(pane.name(), pane).selector(format!("pick-{}", pane.key())));
+        let selected = Self::Pane::ALL.iter().position(|pane| *pane == tile.pane);
+        let menu = MenuSpec {
+            label: "Tile type",
+            position: anchor,
+            width: 150.,
+            items: items.collect(),
+            highlighted: selected,
+        };
+        self.show_menu(
+            MenuTrigger::Picker(tile.id),
+            menu,
+            move |this, target, _| {
+                if target != tile.pane {
+                    this.tiling_mut()
+                        .edit_layout(|layout| layout.change_view(tile.id, target));
+                }
+            },
+            window,
+            cx,
+        );
     }
 
-    pub(crate) fn empty_layout(&self, cx: &mut Context<Self>) -> Div {
+    fn empty_layout(&self, cx: &mut Context<Self>) -> Div {
         div()
             .absolute()
             .inset_0()
@@ -164,7 +160,7 @@ impl AudioToolkitApp {
             .justify_center()
             .gap(px(4.))
             .child("Add a tile")
-            .children(Pane::ALL.map(|pane| {
+            .children(Self::Pane::ALL.iter().copied().map(|pane| {
                 div()
                     .id(pane.key())
                     .debug_selector(move || format!("add-{}", pane.key()))
@@ -177,10 +173,16 @@ impl AudioToolkitApp {
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(pane.name())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.workspace.remember();
-                        this.workspace.layout_mut().add(pane);
+                        this.tiling_mut()
+                            .edit_layout(|layout| layout.add_to_empty(pane));
                         cx.notify();
                     }))
             }))
     }
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+pub enum MenuTrigger {
+    Tile(TileId),
+    Picker(TileId),
 }

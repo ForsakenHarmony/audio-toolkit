@@ -10,7 +10,7 @@ Choose a view from a tile’s name. Several tiles can show the same view. Each k
 
 - Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. Escape cancels a drag.
 - Open **…** or right-click a header to maximize, duplicate or close that tile. Double-click the grip or header to maximize or restore. If you close the last tile, choose a view to start again.
-- Drag a divider to resize or double-click to reset its position. **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab. Each change to magnitude range, coherence overlay, phase wrap, RTA banding or impulse zoom has its own step. For example, after moving a tile and changing its range, undo once to restore the range and again to reverse the move. **Reset** restores the tab’s initial layout.
+- Drag a divider to resize only the panes along that edge. The divider stops when a neighboring pane reaches its minimum size. Double-click to reset its position as far as the neighboring panes allow. **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab. Each change to magnitude range, coherence overlay, phase wrap, RTA banding or impulse zoom has its own step. For example, after moving a tile and changing its range, undo once to restore the range and again to reverse the move. **Reset** restores the tab’s initial layout.
 
 Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the spectrum line with the selected spectrograph row.
 
@@ -31,8 +31,8 @@ The app runs on [simulated responses](../crates/audio-toolkit-gui/src/demo.rs) a
 | Area | Rust | HTML reference |
 | --- | --- | --- |
 | Project name, layout tabs and commands | [Workspace](../crates/audio-toolkit-gui/src/workspace.rs), [title bar](../crates/audio-toolkit-gui/src/chrome/titlebar.rs) and [key bindings](../crates/audio-toolkit-gui/src/shortcuts.rs) | [Title bar](../design/prototypes/titlebar.js) |
-| Pane placement, divider positions and compact layouts | [Layout](../crates/audio-toolkit-gui/src/layout.rs) and [pane frame](../crates/audio-toolkit-gui/src/pane.rs) | [Layout](../design/prototypes/layout.js) |
-| Tile actions and drop targets | [Actions](../crates/audio-toolkit-gui/src/tile_menu.rs), [popup menu](../crates/audio-toolkit-ui/src/popup_menu.rs), [targets](../crates/audio-toolkit-gui/src/layout/docking.rs) and [overlay](../crates/audio-toolkit-gui/src/dock_overlay.rs) | [Docking](../design/prototypes/docking.js) |
+| Pane placement, divider positions and compact layouts | [Presets](../crates/audio-toolkit-gui/src/layout/presets.rs), [layout](../crates/audio-toolkit-tiling/src/layout.rs), [dividers](../crates/audio-toolkit-tiling/src/divider.rs) and [pane frame](../crates/audio-toolkit-tiling/src/frame.rs) | [Layout](../design/prototypes/layout.js) |
+| Tile actions and drop targets | [Actions](../crates/audio-toolkit-tiling/src/tile_menu.rs), [popup menu](../crates/audio-toolkit-ui/src/popup_menu.rs), [targets](../crates/audio-toolkit-tiling/src/layout/docking.rs) and [overlay](../crates/audio-toolkit-tiling/src/dock_overlay.rs) | [Docking](../design/prototypes/docking.js) |
 | A/B selection, visible traces and cursor readings | [Comparison](../crates/audio-toolkit-gui/src/comparison.rs) and [selection](../crates/audio-toolkit-gui/src/comparison/selection.rs) | [Comparison](../design/prototypes/compare.js) |
 | Simulated data and presentation | [Demo](../crates/audio-toolkit-gui/src/demo.rs) and [plot adapters](../crates/audio-toolkit-gui/src/plots.rs) | [Demo](../design/prototypes/demo.js) |
 | Frequency axis, grid, response curves and edge fades | [Frequency plots](../crates/audio-toolkit-plots/src/lib.rs) | [Plot drawing](../design/prototypes/plots.js) |
@@ -40,7 +40,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-gui/src/demo.rs) a
 | Live and Transfer | [Panels](../crates/audio-toolkit-gui/src/controls.rs) and [reusable controls](../crates/audio-toolkit-ui/src/lib.rs) | [Controls](../design/prototypes/controls.js) |
 | Spectrograph timeline | [History](../crates/audio-toolkit-gui/src/history.rs) | [History](../design/prototypes/history.js) |
 
-Each layout stores tile positions, plot settings, focus and its own undo history. Every layout reads the same comparison. The GUI supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
+Each tab owns a [tiling state](../crates/audio-toolkit-tiling/src/tiling.rs) with tile positions, plot settings, focus and its own undo history. The [GUI](../crates/audio-toolkit-gui/src/app.rs) supplies the [pane content](../crates/audio-toolkit-gui/src/pane.rs) and [header controls](../crates/audio-toolkit-gui/src/header.rs). Every layout reads the same comparison. The GUI supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
 
 The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
 

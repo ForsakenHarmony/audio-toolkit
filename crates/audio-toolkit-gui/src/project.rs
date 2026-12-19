@@ -258,7 +258,7 @@ impl AudioToolkitApp {
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    this.workspace.layout_mut().focused = Some(tile);
+                    this.workspace.tiling_mut().focus(tile);
                     this.open_trace_menu(id, event.position, window, cx);
                 }),
             )

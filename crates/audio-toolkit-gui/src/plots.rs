@@ -52,8 +52,11 @@ pub(crate) fn magnitude_plot(data: Rc<Comparison>, tile: crate::layout::Tile) ->
     response(
         &data,
         ResponseAxis::Magnitude {
-            range_db: tile.range,
-            show_coherence: tile.coherence.unwrap_or(data.display.coherence_overlay),
+            range_db: tile.settings.range,
+            show_coherence: tile
+                .settings
+                .coherence
+                .unwrap_or(data.display.coherence_overlay),
         },
     )
 }

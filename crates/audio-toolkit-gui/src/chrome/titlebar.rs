@@ -378,10 +378,9 @@ impl AudioToolkitApp {
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.finish_rename(false, window, cx);
-                        let target = this.workspace.duplicate(
-                            window.viewport_size().height
-                                <= px(crate::metrics::FOLDED_HISTORY_HEIGHT),
-                        );
+                        let target = this
+                            .workspace
+                            .duplicate(window.viewport_size().height.into());
                         this.layout_changed(window, cx);
                         this.begin_rename(target, window, cx);
                     })),
