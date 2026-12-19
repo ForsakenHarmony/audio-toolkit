@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Monitor 02 · Compare · Audio Toolkit</title>
+    <link rel="stylesheet" href="compare.css" />
+  </head>
+  <body>
+    <header>
+      <svg class="wordmark" viewBox="0 0 70 20" role="img" aria-label="Audio Toolkit">
+        <path
+          fill-rule="evenodd"
+          d="M1 1h68v18H1zm4 7v4h2V8zm4-3v10h2V5zm4-2v14h2V3zm4 4v6h2V7zm5 9h4l.8-2h5.4l.8 2h4L32 4h-5zm6-5 1.5-4 1.5 4zm8-7v3h4.6v9h4V7H49V4zm15 0v12h4v-4.6l5 4.6h5l-6.5-6.2L65 4h-5l-5 4.5V4z"
+        />
+      </svg>
+      <button
+        id="projectMenu"
+        class="row"
+        aria-expanded="false"
+        aria-controls="commands"
+        title="Project and workspace commands · Double-click to rename"
+      >
+        <span id="projectName">Monitor 02</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+      </button>
+      <div id="commands" class="popup" hidden></div>
+      <i class="sep"></i>
+      <nav aria-label="Workspace layouts">
+        <div id="layouts" class="row" role="tablist" aria-label="Layouts"></div>
+        <button id="addLayout" title="Duplicate current layout" aria-label="Duplicate current layout">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+        </button>
+      </nav>
+      <div class="grow"></div>
+      <button class="device" aria-haspopup="dialog">
+        Scarlett 4i4 ·
+        <span></span>
+        ▾
+      </button>
+      <button
+        id="settings"
+        title="Settings"
+        aria-label="Settings"
+        aria-expanded="false"
+        aria-controls="preferences"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="m10 2-.7 2.6-2 .9-2.5-1.1-2 3.5 2 1.8v4.6l-2 1.8 2 3.5 2.5-1.1 2 .9L10 22h4l.7-2.6 2-.9 2.5 1.1 2-3.5-2-1.8V9.7l2-1.8-2-3.5-2.5 1.1-2-.9L14 2Z"
+          />
+          <circle cx="12" cy="12" r="3.5" />
+        </svg>
+      </button>
+      <div id="preferences" class="popup" hidden>
+        <strong>Display</strong>
+        <label>
+          <input id="minorGrid" type="checkbox" checked />
+          Minor frequency lines
+        </label>
+        <label>
+          <input id="showCoh" type="checkbox" />
+          Coherence overlay
+        </label>
+        <label>
+          <input id="showHints" type="checkbox" checked />
+          Status bar shortcuts
+        </label>
+        <hr />
+        <button id="audioSettings">Audio device…</button>
+      </div>
+    </header>
+    <main
+      id="workspace"
+      role="tabpanel"
+      class="split"
+      style="--first: clamp(224px, 18vw, 290px)"
+      data-min="196,610"
+    >
+      <div
+        class="split vertical"
+        style="--first: min(390px, calc(100% - var(--inspector-height)))"
+        data-min="170,135"
+      >
+        <div class="slot" data-view="project"></div>
+        <div class="slot" data-view="inspector"></div>
+      </div>
+      <div class="split" style="--first: calc(100% - clamp(249px, 20vw, 310px))" data-min="350,204">
+        <div class="split vertical" id="frequencyStack" style="--first: 68%" data-min="268,90">
+          <div class="split vertical" style="--first: 55%" data-min="140,124">
+            <div class="slot" data-view="magnitude"></div>
+            <div class="slot" data-view="phase"></div>
+          </div>
+          <div class="slot" data-view="history"></div>
+        </div>
+        <div class="split vertical" style="--first: var(--live-height)" data-min="112,332">
+          <div class="slot" data-view="transport"></div>
+          <div class="split vertical" style="--first: var(--transfer-height)" data-min="128,105">
+            <div class="slot" data-view="transfer"></div>
+            <div class="slot" data-view="impulse"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer>
+      <b id="activeName"></b>
+      <span>
+        <kbd>Drag</kbd>
+        Swap panes
+      </span>
+      <span>
+        <kbd>Click</kbd>
+        Pin cursor
+      </span>
+      <span>
+        <kbd>Space</kbd>
+        Pause / resume
+      </span>
+      <span>
+        <kbd>Esc</kbd>
+        Restore
+      </span>
+      <span>
+        <kbd>Shift-click</kbd>
+        Set B
+      </span>
+      <span class="grow" id="hint" role="status"></span>
+      Simulated audio
+      <i class="sep"></i>
+      <span id="state"></span>
+    </footer>
+    <div id="spare" hidden></div>
+
+    <!-- Panes are created once and moved between slots when the layout changes. -->
+    <template id="pane">
+      <section class="panel">
+        <div class="title">
+          <span class="grip" title="Drag to swap panes"></span>
+          <label class="name">
+            <span></span>
+            <select title="Change view · ↔ swaps with another pane"></select>
+          </label>
+          <span class="badge" title="Drag to swap panes · Double-click to maximize or restore"></span>
+          <button class="maximize"></button>
+        </div>
+        <div class="body"></div>
+      </section>
+    </template>
+    <template data-body="project">
+      <div class="tree-head row">
+        <span class="grow">Name</span>
+        <span class="peak">Peak</span>
+      </div>
+      <div class="tree"></div>
+      <div class="tools">
+        <button id="solo">Solo</button>
+        <button id="all">Show all</button>
+        <i class="grow"></i>
+        <button id="onlyLive">Live only</button>
+      </div>
+    </template>
+    <template data-body="transfer">
+      <div class="info">
+        <label class="item">
+          Input
+          <select id="input">
+            <option>Mic 1 · On-axis</option>
+            <option>Mic 2 · 30°</option>
+            <option>Mic 3 · Front</option>
+          </select>
+        </label>
+        <div class="pair">
+          <span id="mic">Meas · IN 1</span>
+          <b id="micDB"></b>
+        </div>
+        <div class="meter" id="micMeter"></div>
+        <div class="pair">
+          <span>Ref · IN 4</span>
+          <b id="refDB"></b>
+        </div>
+        <div class="meter" id="refMeter"></div>
+      </div>
+      <div class="group">
+        Reference delay · ms
+        <span id="delayUnits" title="48 kHz · 343 m/s"></span>
+      </div>
+      <div class="step">
+        <div class="delay-control">
+          <button id="less" aria-label="Decrease reference delay">−</button>
+          <input
+            id="delay"
+            aria-label="Reference delay"
+            type="number"
+            step=".01"
+            min="0"
+            max="25"
+            value="2.90"
+          />
+          <button id="more" aria-label="Increase reference delay">+</button>
+        </div>
+        <button id="align">Find &amp; align</button>
+      </div>
+      <div class="item">
+        Offset
+        <b id="offset"></b>
+      </div>
+      <div class="group">Analysis</div>
+      <div class="info">
+        <label class="item">
+          Averaging
+          <select id="avg">
+            <option>1</option>
+            <option selected>4</option>
+            <option>8</option>
+            <option>16</option>
+          </select>
+        </label>
+        <label class="item">
+          Smoothing
+          <select id="smooth">
+            <option value="1.6">Off</option>
+            <option value="1">1/24 oct</option>
+            <option value=".6" selected>1/12 oct</option>
+            <option value=".25">1/3 oct</option>
+          </select>
+        </label>
+      </div>
+      <button id="capture" aria-keyshortcuts="C">
+        Capture trace
+        <kbd>C</kbd>
+      </button>
+    </template>
+    <template data-body="transport">
+      <div class="info">
+        <div class="row">
+          All views
+          <i class="grow"></i>
+          <button id="pause">Pause</button>
+        </div>
+        <div class="row">
+          Pink noise · OUT 1
+          <i class="grow"></i>
+          <button id="noise" role="switch" aria-label="Pink noise generator">
+            <span id="switch-state"></span>
+            <i></i>
+          </button>
+        </div>
+        <div class="row">
+          <label for="output">Level</label>
+          <input id="output" aria-label="Generator level" min="-48" max="-6" value="-18" type="range" />
+          <output id="db" for="output"></output>
+        </div>
+        <div class="generator-limits">
+          <span id="rampState"></span>
+          <span>Max −6 dBFS</span>
+        </div>
+      </div>
+    </template>
+    <template data-body="history">
+      <div class="tools" id="historybar">
+        <span class="extra">−60 s</span>
+        <input
+          id="scrub"
+          aria-label="Scroll back through history"
+          type="range"
+          min="0"
+          max="50"
+          step=".05"
+          value="0"
+        />
+        <button id="follow">Live</button>
+      </div>
+    </template>
+
+    <!-- Plot tools share their pane's title row. -->
+    <template data-plot="magnitude">
+      <div class="tools">
+        <span class="trace-keys"></span>
+        <button id="coh" aria-label="Coherence" aria-pressed="false">Coh<span>erence</span></button>
+        <select aria-label="Magnitude scale" id="range">
+          <option value="12">±12 dB</option>
+          <option value="18" selected>±18 dB</option>
+          <option value="24">±24 dB</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="phase">
+      <div class="tools">
+        <span class="trace-keys"></span>
+        <select id="wrap" aria-label="Phase wrapping">
+          <option value="180">±180°</option>
+          <option value="360">−360 … 0°</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="impulse">
+      <div class="tools">
+        <select id="duration" aria-label="Impulse duration">
+          <option value="ref" selected>Ref zoom</option>
+          <option>6 ms</option>
+          <option>12 ms</option>
+          <option>24 ms</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="history">
+      <div class="tools">
+        <span id="age"></span>
+        <span id="sample"></span>
+        <i class="extra scale-divider"></i>
+        <span class="extra">−85</span>
+        <i class="extra" id="ramp" style="width: 64px; height: 7px"></i>
+        <span class="extra">−25 dBFS</span>
+        <select id="span" aria-label="History span">
+          <option>5 s</option>
+          <option selected>10 s</option>
+          <option>20 s</option>
+        </select>
+      </div>
+    </template>
+    <template data-plot="rta">
+      <div class="tools">
+        <span class="truncate">Input spectrum · dBFS</span>
+        <select id="band" aria-label="Banding">
+          <option value="3">1/3 oct</option>
+          <option value="6">1/6 oct</option>
+          <option value="12" selected>1/12 oct</option>
+        </select>
+      </div>
+    </template>
+    <dialog id="deviceStatus" aria-labelledby="deviceTitle">
+      <form method="dialog">
+        <strong id="deviceTitle">Scarlett 4i4</strong>
+        <button aria-label="Close">×</button>
+      </form>
+      <div class="info">
+        <div class="item">
+          Project rate
+          <span>48 kHz</span>
+        </div>
+        <div class="item">
+          Device rate
+          <span><b id="deviceRate"></b></span>
+        </div>
+        <div class="item">
+          Buffer
+          <span>128 samples</span>
+        </div>
+        <div class="item">
+          Round trip
+          <span><b id="latency"></b></span>
+        </div>
+        <div class="item">
+          Dropouts
+          <span><b id="dropouts"></b></span>
+        </div>
+      </div>
+      <p role="status"></p>
+      <label>
+        Simulated status
+        <select>
+          <option>Connected</option>
+          <option>Rate mismatch</option>
+          <option>Dropouts</option>
+        </select>
+      </label>
+    </dialog>
+
+    <!-- Classic scripts allow opening this file directly without a server. -->
+    <script src="trace-colors.js"></script>
+    <script src="demo.js"></script>
+    <script src="layout.js"></script>
+    <script src="titlebar.js"></script>
+    <script src="compare.js"></script>
+    <script src="controls.js"></script>
+    <script src="impulse.js"></script>
+    <script src="history.js"></script>
+    <script src="plots.js"></script>
+    <script src="workspace.js"></script>
+    <script>
+      if (new URLSearchParams(location.search).has('docking')) {
+        const prototype = document.createElement('script');
+        prototype.src = 'docking.js';
+        document.body.append(prototype);
+      }
+    </script>
+  </body>
+</html>

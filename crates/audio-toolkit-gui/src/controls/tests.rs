@@ -1,0 +1,211 @@
+use crate::test_support::{click, setup};
+use gpui::{point, px, MouseButton};
+use std::time::Duration;
+
+#[test]
+fn transfer_choices_preview_commit_and_dismiss_without_shortcut_leaks() {
+    let (cx, window, mut ui) = setup();
+    let state = || {
+        cx.read(|cx| {
+            let c = &window.read(cx).unwrap().comparison;
+            (
+                c.trace(0).input,
+                c.display.averages,
+                c.display.smoothing,
+                c.saved_ids().len(),
+                c.pinned,
+            )
+        })
+    };
+    click(&mut ui, "input");
+    ui.simulate_keystrokes("end c escape");
+    assert!(ui.debug_bounds("input-option-2").is_none());
+    assert_eq!(state(), (1, 4, 0.6, 0, true));
+    click(&mut ui, "input");
+    click(&mut ui, "input-option-2");
+    assert_eq!(state().0, 3);
+    click(&mut ui, "avg");
+    ui.simulate_keystrokes("end up enter");
+    assert_eq!(state().1, 8);
+    click(&mut ui, "smooth");
+    click(&mut ui, "smooth");
+    assert!(ui.debug_bounds("smooth-option-0").is_none());
+    click(&mut ui, "smooth");
+    ui.simulate_keystrokes("home enter c");
+    assert_eq!(state(), (3, 8, 1.6, 1, true));
+    click(&mut ui, "input");
+    click(&mut ui, "align");
+    assert!(ui.debug_bounds("input-option-2").is_none());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().comparison.trace(0).delay),
+        7.65
+    );
+}
+
+#[test]
+fn delay_click_edit_blur_step_and_sideways_drag() {
+    let (cx, window, mut ui) = setup();
+    let delay = || cx.read(|cx| window.read(cx).unwrap().comparison.trace(0).delay);
+    click(&mut ui, "more");
+    assert_eq!(delay(), 2.91);
+    click(&mut ui, "delay");
+    assert!(ui.debug_bounds("delay-editor").is_some());
+    ui.simulate_keystrokes("c space escape");
+    assert_eq!(delay(), 2.91);
+    assert!(cx.read(|cx| {
+        let app = window.read(cx).unwrap();
+        app.comparison.pinned && app.comparison.saved_ids().is_empty() && !app.transport.paused
+    }));
+    click(&mut ui, "delay");
+    ui.simulate_input("4.239");
+    ui.simulate_keystrokes("enter");
+    assert_eq!(delay(), 4.24);
+    click(&mut ui, "delay");
+    ui.simulate_input("100");
+    click(&mut ui, "less");
+    assert_eq!(delay(), 24.99);
+    click(&mut ui, "align");
+    assert_eq!(delay(), 2.94);
+    for id in ["less", "more", "delay"] {
+        let value = delay();
+        let start = ui.debug_bounds(id).unwrap().center();
+        let end = start - point(px(100.), px(5.));
+        ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        assert!((delay() - (value - 1.).max(0.)).abs() < 0.0001);
+        assert!(ui.debug_bounds("delay-editor").is_none());
+    }
+}
+
+#[test]
+fn capture_from_each_entry_point_and_suppress_shortcuts_while_typing() {
+    let (cx, window, mut ui) = setup();
+    let count = || cx.read(|cx| window.read(cx).unwrap().comparison.saved_ids().len());
+    ui.simulate_keystrokes("ctrl-c shift-c alt-c");
+    ui.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("c").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert_eq!(count(), 0);
+    ui.simulate_keystrokes("c");
+    click(&mut ui, "capture");
+    click(&mut ui, "project-menu");
+    ui.simulate_keystrokes("c");
+    assert_eq!(count(), 2);
+    click(&mut ui, "Capture trace");
+    assert_eq!(count(), 3);
+    click(&mut ui, "add-layout");
+    ui.simulate_keystrokes("c space escape");
+    assert_eq!(count(), 3);
+    assert!(!cx.read(|cx| window.read(cx).unwrap().transport.paused));
+}
+
+#[test]
+fn live_pause_hold_fade_and_slider_are_connected_to_the_demo_clock() {
+    let (cx, window, mut ui) = setup();
+    let state = || {
+        cx.read(|cx| {
+            let app = window.read(cx).unwrap();
+            (
+                app.transport.paused,
+                app.transport.generated,
+                app.transport.level,
+                app.transport.fade,
+                app.comparison.trace(0).time,
+            )
+        })
+    };
+    ui.simulate_keystrokes("space");
+    cx.background_executor
+        .advance_clock(Duration::from_millis(300));
+    assert_eq!(state(), (true, true, -18, 1., 0.));
+    click(&mut ui, "noise");
+    click(&mut ui, "pause");
+    assert_eq!(state(), (true, false, -18, 1., 0.));
+    click(&mut ui, "noise");
+    assert_eq!(state().3, 0.);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(1200));
+    assert_eq!(state(), (true, true, -18, 1., 0.));
+    click(&mut ui, "pause");
+    cx.background_executor
+        .advance_clock(Duration::from_millis(300));
+    assert!(state().4 > 0.);
+    let start = ui.debug_bounds("output").unwrap().center();
+    let end = start - point(px(250.), px(5.));
+    ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
+    assert_eq!(state().2, -48);
+    ui.simulate_keystrokes("end left");
+    assert_eq!(state().2, -7);
+}
+
+#[test]
+fn keyboard_activation_follows_control_focus_and_escape_cancels_drag() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "avg");
+    ui.simulate_keystrokes("tab enter");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    assert!(ui.debug_bounds("smooth-option-0").is_some());
+    ui.simulate_keystrokes("down space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    assert!(ui.debug_bounds("smooth-option-0").is_none());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().comparison.display.smoothing),
+        0.25
+    );
+    ui.simulate_keystrokes("tab space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    assert!(cx.read(|cx| {
+        let app = window.read(cx).unwrap();
+        app.comparison.saved_ids().len() == 1 && !app.transport.paused
+    }));
+    let start = ui.debug_bounds("delay").unwrap().center();
+    let end = start - point(px(200.), px(5.));
+    ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
+    ui.simulate_keystrokes("escape");
+    ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
+    assert!(cx.read(|cx| {
+        let app = window.read(cx).unwrap();
+        app.comparison.trace(0).delay == 2.90 && app.comparison.pinned
+    }));
+}
+
+#[test]
+fn clip_indicator_survives_hold_until_reset() {
+    let (cx, window, mut ui) = setup();
+    let clipped = || cx.read(|cx| window.read(cx).unwrap().transport.reference.clipped);
+    click(&mut ui, "output");
+    ui.simulate_keystrokes("end");
+    cx.background_executor.advance_clock(Duration::from_secs(4));
+    assert!(clipped());
+    click(&mut ui, "noise");
+    assert!(clipped());
+    click(&mut ui, "ref-clip");
+    assert!(!clipped());
+}
+
+#[test]
+fn drag_window_keeps_the_opposite_edge_fixed() {
+    let mut app = gpui::TestAppContext::single();
+    let (_root, cx) = app.add_window_view(crate::AudioToolkitApp::new);
+    let left = cx.debug_bounds("impulse-edge-0").unwrap().center();
+    let right = cx.debug_bounds("impulse-edge-1").unwrap().center();
+    let target = left + point(px(21.), px(0.));
+    cx.simulate_mouse_down(left, MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(target, MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(target, MouseButton::Left, Default::default());
+    let moved = cx.debug_bounds("impulse-edge-0").unwrap().center();
+    assert!((moved.x - target.x).abs() <= px(1.));
+    assert_eq!(cx.debug_bounds("impulse-edge-1").unwrap().center(), right);
+}
