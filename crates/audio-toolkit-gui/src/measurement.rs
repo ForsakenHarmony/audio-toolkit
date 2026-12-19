@@ -53,7 +53,7 @@ mod tests {
             assert_eq!(body.top(), px(shell::TITLE_BAR_HEIGHT));
             assert_eq!(body.bottom(), px(h - 3.));
             assert_eq!(body.size.width, px(w - 6.));
-            assert!(ui.debug_bounds("layouts").is_none());
+            assert!(ui.debug_bounds("layout-0").is_none());
             assert!(ui.debug_bounds("capture").is_none());
         }
     }

@@ -1,4 +1,6 @@
 //! Map values to track positions independently of their units.
+
+/// A strictly increasing mapping with finite endpoints and an inverse on [0, 1].
 pub trait Scale: Copy + 'static {
     /// Map an in-range value to a position from zero to one.
     fn position(self, value: f32) -> f32;

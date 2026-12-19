@@ -18,3 +18,31 @@ pub fn root(container: Div) -> Div {
         .flex_col()
         .overflow_hidden()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{div, Context, FocusHandle, TestAppContext, Window};
+
+    struct Content(FocusHandle);
+
+    impl Render for Content {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            root(div()).track_focus(&self.0)
+        }
+    }
+
+    #[test]
+    fn close_action_removes_the_window_hosting_the_shell() {
+        let mut cx = TestAppContext::single();
+        let window = cx.add_window(|window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            Content(focus)
+        });
+        cx.run_until_parked();
+        assert!(cx.read(|cx| window.read(cx).is_ok()));
+        cx.dispatch_action(window.into(), window::CloseWindow);
+        assert!(cx.read(|cx| window.read(cx).is_err()));
+    }
+}

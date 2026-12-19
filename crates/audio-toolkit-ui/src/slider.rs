@@ -1,5 +1,6 @@
 use crate::{control_bounds, Scale};
 use audio_toolkit_theme::THEME;
+use gpui::accesskit::ActionData;
 use gpui::{
     div, prelude::*, px, relative, rgb, AccessibleAction, Bounds, Context, Div, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
@@ -75,17 +76,48 @@ impl<S: Scale> Slider<S> {
         }
     }
 
-    fn at(self, position: f32) -> f32 {
+    // Reconstruct each stop from its index to avoid accumulating rounding errors.
+    fn nearest_index(self, value: f32) -> f64 {
+        ((f64::from(value) - f64::from(self.scale.value(0.))) / f64::from(self.step)).round()
+    }
+
+    fn stop(self, index: f64) -> f32 {
         let min = self.scale.value(0.);
+        let value = f64::from(min) + index * f64::from(self.step);
+        (value as f32).clamp(min, self.scale.value(1.))
+    }
+
+    fn snap(self, value: f32) -> f32 {
         let max = self.scale.value(1.);
-        if position <= 0. {
-            return min;
+        let value = value.clamp(self.scale.value(0.), max);
+        let nearest = self.stop(self.nearest_index(value));
+        // A shorter final interval still has a selectable upper endpoint.
+        if max - value <= (nearest - value).abs() {
+            max
+        } else {
+            nearest
         }
-        if position >= 1. {
-            return max;
+    }
+
+    fn adjacent(self, direction: f64) -> f32 {
+        let index = self.nearest_index(self.value);
+        let nearest = self.stop(index);
+        if (direction > 0. && nearest > self.value) || (direction < 0. && nearest < self.value) {
+            nearest
+        } else {
+            self.stop(index + direction)
         }
-        let steps = ((self.scale.value(position) - min) / self.step).round();
-        (min + steps * self.step).clamp(min, max)
+    }
+
+    fn at(self, position: f32) -> f32 {
+        self.snap(self.scale.value(position.clamp(0., 1.)))
+    }
+
+    fn accessible_value(self, data: Option<&ActionData>) -> Option<f32> {
+        let ActionData::NumericValue(value) = data? else {
+            return None;
+        };
+        value.is_finite().then(|| self.snap(*value as f32))
     }
 
     pub fn render<T: 'static>(
@@ -98,14 +130,15 @@ impl<S: Scale> Slider<S> {
         let (min, max) = (self.scale.value(0.), self.scale.value(1.));
         let fraction = self.scale.position(self.value).clamp(0., 1.);
         let (bounds, probe) = control_bounds();
-        let adjust = |delta: f32| {
-            cx.listener(move |this, _: &(), _, cx| {
-                change(this, (self.value + delta).clamp(min, max));
+        let listener = || {
+            cx.listener(move |this, value: &f32, _, cx| {
+                change(this, *value);
                 cx.notify();
             })
         };
-        let increment = adjust(self.step);
-        let decrement = adjust(-self.step);
+        let increment = listener();
+        let decrement = listener();
+        let set_value = listener();
         div()
             .id(id)
             .debug_selector(move || id.into())
@@ -113,10 +146,15 @@ impl<S: Scale> Slider<S> {
             .aria_label(self.label)
             .aria_orientation(gpui::Orientation::Horizontal)
             .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
-                increment(&(), window, cx)
+                increment(&self.adjacent(1.), window, cx)
             })
             .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
-                decrement(&(), window, cx)
+                decrement(&self.adjacent(-1.), window, cx)
+            })
+            .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+                if let Some(value) = self.accessible_value(data) {
+                    set_value(&value, window, cx);
+                }
             })
             .aria_min_numeric_value(min.into())
             .aria_max_numeric_value(max.into())
@@ -164,13 +202,13 @@ impl<S: Scale> Slider<S> {
             )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let value = match event.keystroke.key.as_str() {
-                    "left" | "down" => self.value - self.step,
-                    "right" | "up" => self.value + self.step,
+                    "left" | "down" => self.adjacent(-1.),
+                    "right" | "up" => self.adjacent(1.),
                     "home" => min,
                     "end" => max,
                     _ => return,
                 };
-                change(this, value.clamp(min, max));
+                change(this, value);
                 window.prevent_default();
                 cx.stop_propagation();
                 cx.notify();
@@ -201,5 +239,47 @@ mod tests {
         let slider = Slider::new("test", "Value", 1., Linear::new(1., 10.), 2.);
         assert_eq!(slider.at(0.5), 5.);
         assert_eq!(slider.at(1.), 10.);
+    }
+
+    #[test]
+    fn end_then_left_returns_to_the_last_regular_step() {
+        for max in [9.25, 10., 10.75, 11.] {
+            let mut slider = Slider::new("test", "Value", max, Linear::new(1., max), 2.);
+            slider.value = slider.adjacent(-1.);
+            assert_eq!(slider.value, 9.);
+            assert_eq!(slider.adjacent(1.), max);
+            assert_eq!(slider.adjacent(-1.), 7.);
+        }
+    }
+
+    #[test]
+    fn fractional_steps_do_not_drift() {
+        let mut slider = Slider::new("test", "Value", 0., Linear::new(0., 1.), 0.1);
+        for _ in 0..10 {
+            slider.value = slider.adjacent(1.);
+        }
+        assert_eq!(slider.value, 1.);
+        for _ in 0..10 {
+            slider.value = slider.adjacent(-1.);
+        }
+        assert_eq!(slider.value, 0.);
+    }
+
+    #[test]
+    fn accessibility_sets_numeric_values_in_the_same_units_as_the_pointer() {
+        let slider = Slider::new("test", "Value", 1., Linear::new(1., 10.), 2.);
+        let set = |number| slider.accessible_value(Some(&ActionData::NumericValue(number)));
+        assert_eq!(set(5.5), Some(slider.at(0.5)));
+        assert_eq!(set(9.8), Some(10.));
+        assert_eq!(set(-f64::MAX), Some(1.));
+        assert_eq!(set(f64::MAX), Some(10.));
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(set(invalid), None);
+        }
+        assert_eq!(slider.accessible_value(None), None);
+        assert_eq!(
+            slider.accessible_value(Some(&ActionData::Value("2".into()))),
+            None
+        );
     }
 }

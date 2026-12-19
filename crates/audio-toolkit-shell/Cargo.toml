@@ -8,3 +8,6 @@ publish.workspace = true
 [dependencies]
 audio-toolkit-theme.workspace = true
 gpui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
