@@ -59,7 +59,7 @@ impl AudioToolkitApp {
             if this.menu.is_some() {
                 window.focus(&this.focus_handle, cx);
             }
-            if this.dropdown.is_some() || this.menu.is_some() || this.tiling().docking() {
+            if this.dropdown.is_some() || this.menu.is_some() || this.tiling().dragging() {
                 this.clear_tile_interactions();
                 cx.notify();
             }

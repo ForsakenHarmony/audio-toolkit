@@ -10,7 +10,7 @@ Choose a view from a tile’s name. Several tiles can show the same view. Each k
 
 - Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. Escape cancels a drag.
 - Open **…** or right-click a header to maximize, duplicate or close that tile. Double-click the grip or header to maximize or restore. If you close the last tile, choose a view to start again.
-- Drag a divider to resize or double-click to reset its position. **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab. Each change to magnitude range, coherence overlay, phase wrap, RTA banding or impulse zoom has its own step. For example, after moving a tile and changing its range, undo once to restore the range and again to reverse the move. **Reset** restores the tab’s initial layout.
+- Drag a divider to resize only the panes along that edge. The divider stops when a neighboring pane reaches its minimum size. Double-click to reset its position as far as the neighboring panes allow. **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab. Each change to magnitude range, coherence overlay, phase wrap, RTA banding or impulse zoom has its own step. For example, after moving a tile and changing its range, undo once to restore the range and again to reverse the move. **Reset** restores the tab’s initial layout.
 
 Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the spectrum line with the selected spectrograph row.
 

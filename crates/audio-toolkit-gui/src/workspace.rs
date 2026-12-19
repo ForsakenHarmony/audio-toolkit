@@ -169,7 +169,7 @@ mod tests {
         assert_ne!(workspace.layout().geometry(bounds).panes, original);
         workspace
             .tiling_mut()
-            .edit_layout(|copy| copy.reset_divider(SplitId::Named("Sidebar")));
+            .edit_layout(|copy| copy.reset_divider(copied));
         assert_eq!(workspace.layout().geometry(bounds).panes, original);
         workspace.tiling_mut().edit_layout(|copy| {
             copy.change_view(id, Pane::Rta);

@@ -57,7 +57,7 @@ pub(crate) trait Dividers: Host {
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     if event.click_count == 2 {
                         this.tiling_mut()
-                            .edit_layout(|layout| layout.reset_divider(divider.id));
+                            .edit_layout(|layout| layout.reset_divider(divider));
                     } else {
                         this.tiling_mut().resize = Some(Resize {
                             divider,

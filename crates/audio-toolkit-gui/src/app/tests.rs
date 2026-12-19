@@ -426,3 +426,36 @@ fn workspace_bindings_respect_editors_menus_and_key_repeat() {
         assert!(!app.transport.paused);
     });
 }
+
+#[test]
+fn dragging_history_stops_at_phase_minimum_and_keeps_response_fixed() {
+    let (_, _, mut ui) = setup();
+    let response = ui.debug_bounds("divider-Response").unwrap();
+    let history = ui.debug_bounds("divider-History").unwrap();
+    let start = history.center();
+    ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+    for delta in [-30., -200., 55.] {
+        ui.simulate_mouse_move(
+            start + point(px(0.), px(delta)),
+            MouseButton::Left,
+            Default::default(),
+        );
+        assert_eq!(ui.debug_bounds("divider-Response").unwrap(), response);
+        if delta == -200. {
+            assert_eq!(ui.debug_bounds("pane-phase").unwrap().size.height, px(124.));
+        } else {
+            assert_eq!(
+                ui.debug_bounds("divider-History").unwrap().center().y,
+                start.y + px(delta)
+            );
+        }
+    }
+    ui.simulate_mouse_up(
+        start + point(px(0.), px(55.)),
+        MouseButton::Left,
+        Default::default(),
+    );
+    ui.simulate_keystrokes("ctrl-z");
+    assert_eq!(ui.debug_bounds("divider-History").unwrap(), history);
+    assert_eq!(ui.debug_bounds("divider-Response").unwrap(), response);
+}

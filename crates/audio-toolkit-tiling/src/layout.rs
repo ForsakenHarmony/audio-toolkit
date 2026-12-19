@@ -61,6 +61,13 @@ pub enum Axis {
 }
 
 impl Axis {
+    fn origin(self, rect: Rect) -> f32 {
+        match self {
+            Self::X => rect.x,
+            Self::Y => rect.y,
+        }
+    }
+
     fn span(self, rect: Rect) -> f32 {
         match self {
             Self::X => rect.w,
@@ -83,6 +90,8 @@ pub struct Divider {
     pub first: f32,
     pub span: f32,
     pub minimum: [f32; 2],
+    bounds: Rect,
+    viewport: Viewport,
 }
 
 pub struct Geometry<P: Pane> {
@@ -240,18 +249,6 @@ impl<P: Pane> Layout<P> {
         layout.root.remember_sizes(height);
         layout
     }
-
-    pub fn resize(&mut self, divider: Divider, delta: f32) -> bool {
-        if divider.span <= 0. {
-            return false;
-        }
-        let first = constrained(divider.first + delta, divider.span, divider.minimum);
-        self.root.set_ratio(divider.id, Some(first / divider.span))
-    }
-
-    pub fn reset_divider(&mut self, id: SplitId) -> bool {
-        self.root.set_ratio(id, None)
-    }
 }
 
 fn constrained(first: f32, span: f32, [a, b]: [f32; 2]) -> f32 {
@@ -272,6 +269,15 @@ enum Node<P: Pane> {
     Split(Box<Split<P>>),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum SplitSize {
+    Default,
+    Ratio(f32),
+    // Keep an exact pixel position while dragging. On a window resize
+    // use its proportion and reapply the constraints for the new span.
+    Measured { first: f32, span: f32 },
+}
+
 #[derive(Clone)]
 struct Split<P: Pane> {
     id: SplitId,
@@ -280,8 +286,8 @@ struct Split<P: Pane> {
     default_size: fn(Viewport, Rect) -> f32,
     allow_small_default: bool,
     fold: Option<Fold<P>>,
-    initial_ratio: Option<f32>,
-    ratio: Option<f32>,
+    initial_size: SplitSize,
+    size: SplitSize,
     children: [Node<P>; 2],
 }
 
@@ -349,7 +355,7 @@ impl<P: Pane> Node<P> {
     // A copy's divider reset returns to the position at duplication.
     fn remember_sizes(&mut self, height: f32) {
         if let Self::Split(split) = self {
-            split.initial_ratio = split.ratio;
+            split.initial_size = split.size;
             if let Some(fold) = &mut split.fold {
                 fold.folded = Some(fold.is_folded(height));
             }
@@ -368,14 +374,6 @@ impl<P: Pane> Node<P> {
         }
     }
 
-    fn set_ratio(&mut self, id: SplitId, ratio: Option<f32>) -> bool {
-        let Some(split) = self.split_mut(id) else {
-            return false;
-        };
-        let next = ratio.or(split.initial_ratio);
-        std::mem::replace(&mut split.ratio, next) != next
-    }
-
     fn fold(&self, id: TileId) -> Option<SplitId> {
         let Self::Split(split) = self else {
             return None;
@@ -392,23 +390,16 @@ impl<P: Pane> Node<P> {
             Self::Empty => (),
             Self::Leaf(pane) => out.panes.push((*pane, bounds)),
             Self::Split(split) => {
-                let span = split.axis.span(bounds);
-                let strip = split.fold.filter(|fold| {
-                    split.foldable_tile().is_some() && fold.is_folded(viewport.height)
-                });
-                let first = if let Some(fold) = strip {
-                    span - GUTTER - fold.size
-                } else {
-                    split.first_size(viewport, bounds)
-                };
-                let (a, rect, b) = bounds.split(split.axis, first);
-                if strip.is_none() {
+                let (a, rect, b) = split.parts(viewport, bounds);
+                if split.folded_strip(viewport).is_none() {
                     out.dividers.push(Divider {
                         id: split.id,
                         axis: split.axis,
                         rect,
                         first: split.axis.span(a),
-                        span,
+                        span: split.axis.span(bounds),
+                        bounds,
+                        viewport,
                         minimum: split.minimum,
                     });
                 }
@@ -420,12 +411,35 @@ impl<P: Pane> Node<P> {
 }
 
 impl<P: Pane> Split<P> {
-    fn first_size(&self, viewport: Viewport, bounds: Rect) -> f32 {
+    fn folded_strip(&self, viewport: Viewport) -> Option<Fold<P>> {
+        self.fold
+            .filter(|fold| self.foldable_tile().is_some() && fold.is_folded(viewport.height))
+    }
+
+    fn parts(&self, viewport: Viewport, bounds: Rect) -> (Rect, Rect, Rect) {
+        let first = if let Some(strip) = self.folded_strip(viewport) {
+            self.axis.span(bounds) - GUTTER - strip.size
+        } else {
+            self.first_size(viewport, bounds, self.size)
+        };
+        bounds.split(self.axis, first)
+    }
+
+    fn first_size(&self, viewport: Viewport, bounds: Rect, size: SplitSize) -> f32 {
         let span = self.axis.span(bounds);
         let mut minimum = self.minimum;
-        let first = match self.ratio {
-            Some(ratio) => ratio * span,
-            None => {
+        let first = match size {
+            SplitSize::Measured {
+                first,
+                span: measured,
+            } => {
+                if span == measured {
+                    return first;
+                }
+                (first / measured) * span
+            }
+            SplitSize::Ratio(ratio) => ratio * span,
+            SplitSize::Default => {
                 let default = (self.default_size)(viewport, bounds);
                 if self.allow_small_default {
                     minimum[0] = minimum[0].min(default);
@@ -479,8 +493,8 @@ impl<P: Pane> Preset<P> {
             axis,
             minimum,
             default_size,
-            initial_ratio: None,
-            ratio: None,
+            initial_size: SplitSize::Default,
+            size: SplitSize::Default,
             fold: None,
             allow_small_default: false,
             children: children.map(|child| child.0),
@@ -513,5 +527,6 @@ impl<P: Pane> Preset<P> {
 }
 
 pub mod docking;
+mod resize;
 #[cfg(test)]
 mod tests;

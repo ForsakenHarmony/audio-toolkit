@@ -55,23 +55,27 @@ fn each_divider_reserves_both_minima_and_the_gutter() {
             layout.resize(divider, delta);
             let result = layout.geometry(workspace);
             let moved = result.divider(divider.id);
-            if delta < 0. {
-                close(moved.first, divider.minimum[0]);
-            } else {
-                close(moved.span - moved.first - GUTTER, divider.minimum[1]);
+            // The neighboring pane can reach its minimum before the
+            // parent reaches the minimum for its entire subtree.
+            match (divider.id, delta < 0.) {
+                (SplitId::Named("Sidebar"), false) => close(result.pane(Pane::Magnitude).w, 350.),
+                (SplitId::Named("History"), true) => close(result.pane(Pane::Phase).h, 124.),
+                (SplitId::Named("Live"), false) => close(result.pane(Pane::Transfer).h, 128.),
+                (_, true) => close(moved.first, divider.minimum[0]),
+                (_, false) => close(moved.span - moved.first - GUTTER, divider.minimum[1]),
             }
             for d in result.dividers {
                 assert!(d.first >= d.minimum[0] - 0.001);
                 assert!(d.span - d.first - GUTTER >= d.minimum[1] - 0.001);
             }
         }
-        layout.reset_divider(divider.id);
+        layout.reset_divider(divider);
         assert_eq!(layout.geometry(workspace).panes, initial.panes);
     }
 }
 
 #[test]
-fn resizing_a_parent_clamps_its_children_without_losing_their_proportions() {
+fn dragging_history_preserves_a_manually_resized_response() {
     let mut layout = presets::compare();
     let workspace = viewport(1440., 900.);
     let initial = layout.geometry(workspace);
@@ -89,7 +93,11 @@ fn resizing_a_parent_clamps_its_children_without_losing_their_proportions() {
     layout.resize(initial.divider(SplitId::Named("History")), -500.);
     let constrained = layout.geometry(workspace);
     close(constrained.pane(Pane::Phase).h, 124.);
-    layout.reset_divider(SplitId::Named("History"));
+    close(
+        constrained.pane(Pane::Magnitude).h,
+        resized.pane(Pane::Magnitude).h,
+    );
+    layout.reset_divider(initial.divider(SplitId::Named("History")));
     assert_eq!(layout.geometry(workspace).panes, resized.panes);
 }
 
@@ -281,4 +289,64 @@ fn closing_the_last_tile_leaves_an_empty_layout_that_can_be_reused() {
         layout.geometry(bounds).panes,
         [(layout.active().unwrap(), bounds.bounds())]
     );
+}
+
+fn position(divider: Divider) -> f32 {
+    match divider.axis {
+        Axis::X => divider.rect.x,
+        Axis::Y => divider.rect.y,
+    }
+}
+
+fn assert_independent_edges(layout: &Layout, size: Viewport) {
+    let before = layout.geometry(size);
+    for &divider in &before.dividers {
+        let mut resized = layout.clone();
+        for delta in [20., 2000., -20., -2000., 0.] {
+            resized.resize(divider, delta);
+            let after = resized.geometry(size);
+            for &edge in &before.dividers {
+                if edge.id == divider.id {
+                    continue;
+                }
+                let actual = position(after.divider(edge.id));
+                let original = position(edge);
+                assert!(
+                    (actual - original).abs() < 0.001,
+                    "dragging {:?} moved {:?} from {original} to {actual}",
+                    divider.id,
+                    edge.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dragging_a_divider_only_moves_that_edge_in_every_preset() {
+    for layout in [
+        presets::compare(),
+        presets::transfer(),
+        presets::spectrum(),
+        presets::impulse(),
+    ] {
+        for size in [viewport(1440., 900.), viewport(1100., 640.)] {
+            assert_independent_edges(&layout, size);
+        }
+    }
+}
+
+#[test]
+fn dividers_stay_independent_after_docking() {
+    let layout = presets::compare();
+    for size in [viewport(1100., 640.), viewport(1440., 900.)] {
+        let source = TileId(Pane::Impulse as usize);
+        let mut targets = docking::Targets::for_tile(&layout, source, true, size).unwrap();
+        for (_, rect) in layout.geometry(size).panes {
+            targets.update(rect.x + rect.w / 2., rect.y + rect.h / 2.);
+            for target in targets.iter() {
+                assert_independent_edges(&target.result, size);
+            }
+        }
+    }
 }

@@ -151,3 +151,60 @@ fn fractional_minima_at_the_exact_threshold_do_not_invert_clamp_bounds() {
     let [a, b] = [291.38635_f32, 319.52628_f32];
     assert_eq!(constrained(300., a + b + GUTTER, [a, b]), a);
 }
+
+#[test]
+fn nested_drag_stops_at_the_tightest_neighbor_on_either_side_without_drift() {
+    let pair = |name, start, fraction: fn(Viewport, Rect) -> f32| {
+        Preset::split(
+            name,
+            Axis::X,
+            [50., 50.],
+            fraction,
+            [
+                Preset::leaf(TileId(start), Editor),
+                Preset::leaf(TileId(start + 1), Editor),
+            ],
+        )
+    };
+    let rows = Preset::split(
+        "rows",
+        Axis::Y,
+        [60., 60.],
+        |_, bounds| bounds.h / 2.,
+        [
+            pair("top", 1, |_, bounds| bounds.w * 0.6),
+            pair("bottom", 3, |_, bounds| bounds.w * 0.3),
+        ],
+    );
+    let root = Preset::split(
+        "main",
+        Axis::X,
+        [100., 100.],
+        |_, bounds| bounds.w * 0.5,
+        [rows, pair("right", 5, |_, bounds| bounds.w * 0.4)],
+    );
+    let mut layout = Layout::new(root, TileId(1));
+    let before = layout.geometry(VIEWPORT);
+    let main = before.dividers[0];
+    let stable = |geometry: &Geometry<Editor>| {
+        for (old, new) in before.dividers.iter().zip(&geometry.dividers).skip(1) {
+            assert_eq!(old.id, new.id);
+            assert!((old.rect.x - new.rect.x).abs() < 0.001);
+            assert!((old.rect.y - new.rect.y).abs() < 0.001);
+        }
+    };
+    for delta in (-500..=500).chain((-500..=500).rev()) {
+        layout.resize(main, delta as f32 * 0.5);
+        let after = layout.geometry(VIEWPORT);
+        stable(&after);
+        match delta {
+            -500 => assert!((after.panes[1].1.w - 50.).abs() < 0.001),
+            500 => assert!((after.panes[4].1.w - 50.).abs() < 0.001),
+            _ => {}
+        }
+    }
+    assert!(layout.reset_divider(main));
+    let restored = layout.geometry(VIEWPORT);
+    stable(&restored);
+    assert_eq!(restored.dividers[0].rect, main.rect);
+}

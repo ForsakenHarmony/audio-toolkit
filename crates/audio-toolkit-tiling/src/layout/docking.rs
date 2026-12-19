@@ -1,7 +1,7 @@
 //! Candidates are actual layouts. The preview and drop therefore use identical geometry.
 use super::{
-    Axis, Divider, Geometry, Layout, Node, Pane, Rect, Split, SplitId, Tile, TileId, Viewport,
-    GUTTER,
+    Axis, Divider, Geometry, Layout, Node, Pane, Rect, Split, SplitId, SplitSize, Tile, TileId,
+    Viewport, GUTTER,
 };
 use std::collections::HashSet;
 
@@ -85,8 +85,8 @@ impl<P: Pane> Layout<P> {
         node.children[1] = branch(id, edge.axis, ratio, [Node::Leaf(tile), b]);
         let min = minimum(edge.axis);
         node.minimum = [min, 2. * min + GUTTER];
-        node.ratio = Some(first / edge.span.max(1.));
-        node.initial_ratio = node.ratio;
+        node.size = SplitSize::Ratio(first / edge.span.max(1.));
+        node.initial_size = node.size;
     }
 }
 
@@ -104,8 +104,8 @@ fn branch<P: Pane>(id: SplitId, axis: Axis, fraction: f32, children: [Node<P>; 2
         axis,
         children,
         minimum: [minimum(axis); 2],
-        ratio: Some(fraction),
-        initial_ratio: Some(0.5),
+        size: SplitSize::Ratio(fraction),
+        initial_size: SplitSize::Ratio(0.5),
         fold: None,
         allow_small_default: false,
         default_size: match axis {
