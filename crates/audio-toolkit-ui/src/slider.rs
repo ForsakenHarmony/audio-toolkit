@@ -102,7 +102,11 @@ impl<S: Scale> Slider<S> {
     fn adjacent(self, direction: f64) -> f32 {
         let index = self.nearest_index(self.value);
         let nearest = self.stop(index);
-        if (direction > 0. && nearest > self.value) || (direction < 0. && nearest < self.value) {
+        // Unit conversions can leave a value just off its stop. Keep the tolerance
+        // below the gap to the maximum so even a short final step stays reachable.
+        let tolerance = (self.step * 1e-4).min((self.scale.value(1.) - nearest) / 2.);
+        let distance = f64::from(nearest - self.value) * direction;
+        if distance > f64::from(tolerance) {
             nearest
         } else {
             self.stop(index + direction)
@@ -243,12 +247,29 @@ mod tests {
 
     #[test]
     fn end_then_left_returns_to_the_last_regular_step() {
-        for max in [9.25, 10., 10.75, 11.] {
+        for max in [9_f32.next_up(), 9.25, 10., 10.75, 11.] {
             let mut slider = Slider::new("test", "Value", max, Linear::new(1., max), 2.);
             slider.value = slider.adjacent(-1.);
             assert_eq!(slider.value, 9.);
             assert_eq!(slider.adjacent(1.), max);
             assert_eq!(slider.adjacent(-1.), 7.);
+        }
+    }
+
+    #[test]
+    fn arrow_keys_advance_after_a_percentage_round_trip() {
+        for percent in 1..100 {
+            let percent = percent as f32;
+            let fraction = percent / 100.;
+            let slider = Slider::new(
+                "test",
+                "Percent",
+                fraction * 100.,
+                Linear::new(0., 100.),
+                1.,
+            );
+            assert_eq!(slider.adjacent(-1.), percent - 1.);
+            assert_eq!(slider.adjacent(1.), percent + 1.);
         }
     }
 
