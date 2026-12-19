@@ -69,6 +69,13 @@ impl audio_toolkit_tiling::Pane for Pane {
         }
     }
 
+    fn extend_under_header(self) -> bool {
+        matches!(
+            self,
+            Self::Magnitude | Self::Phase | Self::Rta | Self::Impulse | Self::History
+        )
+    }
+
     fn title_min_width(self, width: f32) -> f32 {
         if width >= 475. && matches!(self, Self::Magnitude | Self::Phase) {
             83.4

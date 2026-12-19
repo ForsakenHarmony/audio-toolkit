@@ -32,6 +32,9 @@ pub(crate) fn frame<H: Host>(
         .overflow_hidden()
         .flex()
         .flex_col()
+        .when(!pane.extend_under_header(), |s| {
+            s.pt(px(crate::TILE_HEADER_HEIGHT))
+        })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {

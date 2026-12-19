@@ -29,6 +29,10 @@ pub trait Pane: Copy + Eq + 'static {
     const ALL: &'static [Self];
     fn name(self) -> &'static str;
     fn key(self) -> &'static str;
+    /// Most controls start below the header. Plots can use the entire frame.
+    fn extend_under_header(self) -> bool {
+        false
+    }
     fn title_min_width(self, _width: f32) -> f32 {
         0.
     }

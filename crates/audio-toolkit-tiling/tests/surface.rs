@@ -29,6 +29,9 @@ enum View {
 impl Pane for View {
     type Settings = u8;
     const ALL: &'static [Self] = &[Self::Editor, Self::Preview];
+    fn extend_under_header(self) -> bool {
+        self == Self::Preview
+    }
     fn name(self) -> &'static str {
         self.key()
     }
@@ -92,12 +95,16 @@ impl Host for Workspace {
     fn body(
         &self,
         frame: Stateful<Div>,
-        _: Tile<View>,
+        tile: Tile<View>,
         _: Rect,
         _: &Window,
         _: &mut Context<Self>,
     ) -> Stateful<Div> {
-        frame
+        frame.child(
+            div()
+                .flex_1()
+                .debug_selector(move || format!("body-{}", tile.pane.key())),
+        )
     }
     fn header_controls(&self, head: Div, _: Tile<View>, _: Rect, _: &mut Context<Self>) -> Div {
         head.child(div().flex_1())
@@ -235,4 +242,18 @@ fn dragging_against_a_divider_limit_does_not_spend_undo_steps() {
         .unwrap();
     cx.run_until_parked();
     assert_eq!(divider(&mut ui), original);
+}
+
+#[test]
+fn editor_reserves_header_space_and_preview_extends_under_it() {
+    let (_cx, _window, mut ui) = setup();
+    for (pane, content, inset) in [
+        ("pane-editor", "body-editor", TILE_HEADER_HEIGHT),
+        ("pane-preview", "body-preview", 0.),
+    ] {
+        let frame = ui.debug_bounds(pane).unwrap();
+        let body = ui.debug_bounds(content).unwrap();
+        assert_eq!(body.top(), frame.top() + px(inset));
+        assert_eq!(body.bottom(), frame.bottom());
+    }
 }
