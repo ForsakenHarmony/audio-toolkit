@@ -56,7 +56,7 @@ impl AudioToolkitApp {
             .pr(px(27.))
             .justify_between()
             .font_weight(THEME.font.bold)
-            .bg(rgb(THEME.table.tree_heading))
+            .bg(rgb(THEME.colors.subtle))
             .border_y_1()
             .border_color(rgb(THEME.colors.base))
             .child("Name")
@@ -108,7 +108,7 @@ impl AudioToolkitApp {
             .h(px(21.))
             .bg(rgb(THEME.colors.surface))
             .border_y_1()
-            .border_color(rgb(THEME.table.tree_border))
+            .border_color(rgb(THEME.colors.base))
             .px(px(10.))
             .gap(px(7.))
             .child(action("Solo", Comparison::solo))
@@ -154,7 +154,7 @@ impl AudioToolkitApp {
                         div()
                             .w(px(9.))
                             .text_center()
-                            .text_color(rgb(THEME.table.tree_arrow))
+                            .text_color(rgb(THEME.colors.label))
                             .text_size(px(THEME.font.small))
                             .child(if collapsed { "▸" } else { "▾" }),
                     )
@@ -225,7 +225,7 @@ impl AudioToolkitApp {
                     .border_color(rgb(THEME.colors.base))
                     .text_size(px(THEME.font.compact))
                     .text_right()
-                    .text_color(rgb(THEME.table.tree_time))
+                    .text_color(rgb(THEME.colors.label))
                     .child(format!("{:.2} ms", trace.arrival)),
             );
         let eye = row()
@@ -263,7 +263,7 @@ impl AudioToolkitApp {
                 }),
             )
             .pr(px(3.))
-            .when(alternate, |s| s.bg(rgb(THEME.table.tree_alternate)))
+            .when(alternate, |s| s.bg(rgb(THEME.colors.surface)))
             .when(a, |s| {
                 s.bg(rgb(THEME.colors.highlight()))
                     .text_color(rgb(THEME.colors.emphasis))
@@ -276,9 +276,7 @@ impl AudioToolkitApp {
                             .bg(rgb(THEME.colors.accent)),
                     )
             })
-            .when(!a, |s| {
-                s.hover(|style| style.bg(rgb(THEME.table.tree_hover)))
-            })
+            .when(!a, |s| s.hover(|style| style.bg(rgb(THEME.colors.field))))
             .child(file)
             .child(eye)
     }

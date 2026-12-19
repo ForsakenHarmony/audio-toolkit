@@ -160,9 +160,9 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
             .w(px(self.spec.width))
             .rounded(px(THEME.radius.menu))
             .shadow_lg()
-            .bg(rgb(THEME.chrome.menu))
+            .bg(rgb(THEME.colors.raised))
             .border_1()
-            .border_color(rgb(THEME.chrome.menu_border))
+            .border_color(rgb(THEME.colors.strong_border))
             .occlude()
             .track_focus(&self.focus)
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -206,12 +206,7 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                     }));
                 div()
                     .when(item.separator, |s| {
-                        s.child(
-                            div()
-                                .my(px(3.))
-                                .h(px(1.))
-                                .bg(rgb(THEME.chrome.menu_separator)),
-                        )
+                        s.child(div().my(px(3.)).h(px(1.)).bg(rgb(THEME.colors.border)))
                     })
                     .child(row)
             }));

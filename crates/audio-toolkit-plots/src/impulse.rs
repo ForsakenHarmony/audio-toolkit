@@ -9,8 +9,6 @@ use gpui::{
 
 use audio_toolkit_ui::row;
 
-const DEFAULTS: [f32; 2] = [-0.8, 4.0];
-
 /// The sample function takes milliseconds relative to this trace's arrival.
 pub struct ImpulseTrace {
     pub color: u32,
@@ -20,12 +18,14 @@ pub struct ImpulseTrace {
 }
 
 /// Plot the primary response above an optional second trace.
-/// With no duration, both traces are shown relative to their own reference delays.
 #[derive(IntoElement)]
 pub struct ImpulsePlot {
     pub primary: ImpulseTrace,
     pub secondary: Option<ImpulseTrace>,
-    pub duration_ms: Option<u8>,
+    pub axis: ImpulseAxis,
+    pub ticks_ms: Vec<f32>,
+    /// Initial and double-click reset positions relative to the reference.
+    pub window_ms: [f32; 2],
     pub width: f32,
 }
 
@@ -35,32 +35,16 @@ struct TimeWindow {
     dragging: Option<usize>,
 }
 
+/// Times in milliseconds. In relative mode each trace uses its own delay as zero.
 #[derive(Clone, Copy)]
-struct TimeAxis {
-    start: f32,
-    span: f32,
-    reference: f32,
-    relative: bool,
+pub struct ImpulseAxis {
+    pub start: f32,
+    pub span: f32,
+    pub reference: f32,
+    pub relative: bool,
 }
 
-impl TimeAxis {
-    fn new(data: &ImpulsePlot) -> Self {
-        match data.duration_ms {
-            None => Self {
-                start: -1.5,
-                span: 9.,
-                reference: 0.,
-                relative: true,
-            },
-            Some(ms) => Self {
-                start: 0.,
-                span: ms.max(1).into(),
-                reference: data.primary.delay_ms,
-                relative: false,
-            },
-        }
-    }
-
+impl ImpulseAxis {
     fn fraction(self, ms: f32) -> f32 {
         (ms - self.start) / self.span
     }
@@ -72,18 +56,10 @@ impl TimeAxis {
             trace.arrival_ms
         }
     }
-
-    fn ticks(self) -> [f32; 4] {
-        if self.relative {
-            [0., 2., 4., 6.]
-        } else {
-            [0.25, 0.5, 0.75, 1.].map(|v| v * self.span)
-        }
-    }
 }
 
 impl TimeWindow {
-    fn move_to(&mut self, edge: usize, ms: f32, axis: TimeAxis) {
+    fn move_to(&mut self, edge: usize, ms: f32, axis: ImpulseAxis) {
         let start = axis.start - axis.reference;
         let rounded = (ms * 100.).round() / 100.;
         self.edges[edge] = if edge == 0 {
@@ -97,54 +73,53 @@ impl TimeWindow {
 impl RenderOnce for ImpulsePlot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_state(cx, |_, _| TimeWindow {
-            edges: DEFAULTS,
+            edges: self.window_ms,
             dragging: None,
         });
         let edges = state.read(cx).edges;
-        let axis = TimeAxis::new(&self);
+        let axis = self.axis;
+        let defaults = self.window_ms;
         let margin = 6. / self.width.max(12.);
         let bounds = Rc::new(Cell::new(Bounds::default()));
         let frame = bounds.clone();
         let drag = state.clone();
         let release = state.clone();
         let outside = state.clone();
-        let plot = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .child(
-                canvas(
-                    move |rect, _, _| frame.set(rect),
-                    move |rect, _, window, cx| draw(&self, edges, rect, window, cx),
+        let plot =
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(
+                    canvas(
+                        move |rect, _, _| frame.set(rect),
+                        move |rect, _, window, cx| draw(&self, edges, rect, window, cx),
+                    )
+                    .size_full(),
                 )
-                .size_full(),
-            )
-            .children(
-                edges
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, ms)| handle(state.clone(), index, ms, axis, margin)),
-            )
-            .on_mouse_move(move |event, _, cx| {
-                if let Some(edge) = drag.read(cx).dragging.filter(|_| event.dragging()) {
-                    let rect = bounds.get();
-                    let margin = px(6.).min(rect.size.width / 2.);
-                    let dx =
-                        (event.position.x - rect.origin.x).clamp(margin, rect.size.width - margin);
-                    let t = dx / rect.size.width;
-                    drag.update(cx, |s, cx| {
-                        s.move_to(edge, axis.start - axis.reference + axis.span * t, axis);
-                        cx.notify();
-                    });
-                }
-            })
-            .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                release.update(cx, |s, _| s.dragging = None)
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                outside.update(cx, |s, _| s.dragging = None)
-            });
+                .children(edges.into_iter().enumerate().map(|(index, ms)| {
+                    handle(state.clone(), index, ms, defaults[index], axis, margin)
+                }))
+                .on_mouse_move(move |event, _, cx| {
+                    if let Some(edge) = drag.read(cx).dragging.filter(|_| event.dragging()) {
+                        let rect = bounds.get();
+                        let margin = px(6.).min(rect.size.width / 2.);
+                        let dx = (event.position.x - rect.origin.x)
+                            .clamp(margin, rect.size.width - margin);
+                        let t = dx / rect.size.width;
+                        drag.update(cx, |s, cx| {
+                            s.move_to(edge, axis.start - axis.reference + axis.span * t, axis);
+                            cx.notify();
+                        });
+                    }
+                })
+                .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                    release.update(cx, |s, _| s.dragging = None)
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                    outside.update(cx, |s, _| s.dragging = None)
+                });
         let [left, right] = edges;
         let caption =
             format!("Window {left:+.2} → {right:+.2} ms ({:.2})", right - left).replace('-', "−");
@@ -164,7 +139,8 @@ fn handle(
     state: Entity<TimeWindow>,
     index: usize,
     ms: f32,
-    axis: TimeAxis,
+    reset_ms: f32,
+    axis: ImpulseAxis,
     margin: f32,
 ) -> impl IntoElement {
     let keys = state.clone();
@@ -206,7 +182,7 @@ fn handle(
         .on_mouse_down(MouseButton::Left, move |event, _, cx| {
             state.update(cx, |s, cx| {
                 if event.click_count == 2 {
-                    s.move_to(index, DEFAULTS[index], axis);
+                    s.move_to(index, reset_ms, axis);
                     cx.notify();
                 } else {
                     s.dragging = Some(index);
@@ -221,8 +197,14 @@ fn handle(
                 .h_full()
                 .bg(linear_gradient(
                     180.,
-                    linear_color_stop(rgba(THEME.plot.window_top_rgba), 0.),
-                    linear_color_stop(rgba(THEME.plot.window_bottom_rgba), 1.),
+                    linear_color_stop(
+                        with_alpha(THEME.plot.window_handle, THEME.opacity.window_top),
+                        0.,
+                    ),
+                    linear_color_stop(
+                        with_alpha(THEME.plot.window_handle, THEME.opacity.window_bottom),
+                        1.,
+                    ),
                 )),
         )
         .child(
@@ -252,27 +234,27 @@ fn draw(
     }
     let at = |x, y| bounds.origin + point(px(x), px(y));
     let rect = |x, y, w, h| Bounds::new(at(x, y), size(px(w), px(h)));
-    let axis = TimeAxis::new(data);
+    let axis = data.axis;
     let x = |ms| width * axis.fraction(ms);
     let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
-    for t in axis.ticks() {
+    for &t in &data.ticks_ms {
         window.paint_quad(fill(
             rect(x(t).round(), 0., 1., height),
-            rgb(THEME.plot.minor),
+            rgb(THEME.colors.surface),
         ));
     }
     for value in [-0.5, 0., 0.5] {
         let color = if value == 0. {
-            THEME.plot.zero
+            THEME.colors.outline
         } else {
-            THEME.plot.horizontal
+            THEME.colors.border
         };
         window.paint_quad(fill(rect(0., y(value).round(), width, 1.), rgb(color)));
     }
     let [left, right] = edges.map(|ms| x(axis.reference + ms).clamp(0., width));
     window.paint_quad(fill(
         rect(left, 20., right - left, height - 20.),
-        rgba(THEME.plot.window_fill_rgba),
+        with_alpha(THEME.plot.window_handle, THEME.opacity.window_fill),
     ));
     for i in (20..height as usize).step_by(6) {
         window.paint_quad(fill(
@@ -357,13 +339,19 @@ fn draw(
         .into_iter()
         .enumerate()
     {
-        label(text, THEME.plot.label, 8., y(1. - 0.5 * i as f32), false);
+        label(
+            text,
+            THEME.colors.caption,
+            8.,
+            y(1. - 0.5 * i as f32),
+            false,
+        );
     }
-    for (i, t) in axis.ticks().into_iter().enumerate() {
-        let is_ref = axis.relative && i == 0;
+    for (i, &t) in data.ticks_ms.iter().enumerate() {
+        let is_ref = axis.relative && t == 0.;
         let text = if is_ref {
             "Ref".to_owned()
-        } else if i == 3 {
+        } else if i + 1 == data.ticks_ms.len() {
             format!("{t} ms")
         } else {
             t.to_string()
@@ -375,7 +363,7 @@ fn draw(
                 if is_ref {
                     THEME.plot.reference
                 } else {
-                    THEME.plot.label
+                    THEME.colors.caption
                 },
                 pos.round() + 0.5,
                 height - 9.,
@@ -391,14 +379,14 @@ mod tests {
 
     #[test]
     fn dragging_the_window_cannot_cross_the_other_edge() {
-        let axis = TimeAxis {
+        let axis = ImpulseAxis {
             start: -1.5,
             span: 9.,
             reference: 0.,
             relative: true,
         };
         let mut window = TimeWindow {
-            edges: DEFAULTS,
+            edges: [-0.8, 4.],
             dragging: None,
         };
         window.move_to(0, 10., axis);

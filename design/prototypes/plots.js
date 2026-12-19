@@ -8,12 +8,11 @@ const frequencyTicks = [10, 100, 1000, 10000]
   .flatMap((base) => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => n * base))
   .filter((f) => f >= 20 && f <= 20000);
 const majorFrequencies = new Set([20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]);
-const styles = getComputedStyle(document.documentElement);
 const axes = {
-  label: '#aaaab0',
-  zero: '#606062',
-  row: '#323235',
-  column: '#242427',
+  label: styles.getPropertyValue('--caption'),
+  zero: styles.getPropertyValue('--outline'),
+  row: styles.getPropertyValue('--line'),
+  column: styles.getPropertyValue('--bar'),
   cursor: '#e5e5e5aa',
   tag: styles.getPropertyValue('--selected'),
   text: styles.getPropertyValue('--active'),
@@ -135,7 +134,7 @@ function draw(id, panel = panels[id]) {
     const x = round(X(ir ? (f - irView.start) / duration : toPlot(position(f)))) + 0.5;
     const major = !ir && majorFrequencies.has(f);
     if (x > 1 && x < w && (ir || major || minorGrid.checked))
-      gridLine(x, top, x, h, history ? '#bec9ff21' : major ? '#303033' : axes.column);
+      gridLine(x, top, x, h, history ? '#bec9ff21' : major ? axes.row : axes.column);
     if (!ir && !major) continue;
     if (irView?.relative && f === 0) {
       text('Ref', x, h - 9, 'center', '#f4ce81');
@@ -219,7 +218,7 @@ function draw(id, panel = panels[id]) {
     c.beginPath();
     c.lineWidth = 1.6;
     c.lineJoin = 'round';
-    c.strokeStyle = '#60cfdf';
+    c.strokeStyle = traceColors.signal;
     let connected = false;
     for (let i = 0; i < n * dataEnd; i++) {
       let sum = 0;

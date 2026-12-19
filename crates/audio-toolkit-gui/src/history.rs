@@ -17,13 +17,16 @@ const FPS: usize = 20;
 const DURATION: f32 = 60.;
 const ROWS: usize = FPS * 60;
 
-fn palette(level: f32, colors: &[u32; 9]) -> Rgba<u8> {
-    let v = ((level + 85.) * 4.25).round().clamp(0., 255.) * 8. / 255.;
-    let i = (v as usize).min(7);
+fn palette(level: f32, colors: &[u32]) -> Rgba<u8> {
+    let intervals = colors.len().saturating_sub(1);
+    let v = ((level + 85.) * 4.25).round().clamp(0., 255.) * intervals as f32 / 255.;
+    let i = (v as usize).min(intervals.saturating_sub(1));
+    let a = colors.get(i).copied().unwrap_or(THEME.colors.panel);
+    let b = colors.get(i + 1).copied().unwrap_or(a);
     let mix = |shift: u32| {
         let channel = |rgb: u32| ((rgb >> shift) & 255) as f32;
-        let a = channel(colors[i]);
-        (a + (channel(colors[i + 1]) - a) * (v - i as f32)).round() as u8
+        let start = channel(a);
+        (start + (channel(b) - start) * (v - i as f32)).round() as u8
     };
     Rgba([mix(0), mix(8), mix(16), 255])
 }
@@ -86,7 +89,7 @@ impl History {
         for (i, row) in samples.as_chunks_mut::<BINS>().0.iter_mut().enumerate() {
             generate_row((ROWS - i) as f32 / FPS as f32, row);
         }
-        let colors = &THEME.plot.spectrogram;
+        let colors = THEME.plot.spectrogram;
         let tape = RgbaImage::from_fn(BINS as u32, ROWS as u32, |x, y| {
             palette(samples[y as usize * BINS + x as usize], colors)
         });
@@ -306,7 +309,7 @@ impl AudioToolkitApp {
                 .text_center()
                 .bg(rgb(THEME.colors.base))
                 .border_1()
-                .border_color(rgb(THEME.plot.zoom_border))
+                .border_color(rgb(THEME.colors.border))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(THEME.colors.hover)))
                 .child(label)

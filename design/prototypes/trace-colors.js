@@ -1,6 +1,7 @@
-// Keep in sync with the Rust theme. Work in OKLab and score the actual
+// Keep in sync with the GUI comparison palette. Work in OKLab and score the actual
 // 8-bit plot colors, including previously saved takes that are now hidden.
-const nextTraceColor = (() => {
+const styles = getComputedStyle(document.documentElement);
+const traceColors = (() => {
   // Standard sRGB transfer functions and OKLab matrices.
   function linear(hex) {
     if (hex.length === 4) hex = hex.replace(/[\da-f]/gi, '$&$&');
@@ -41,17 +42,31 @@ const nextTraceColor = (() => {
 
   const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-  return (traces, visible, background) => {
+  const css = key => styles.getPropertyValue(key).trim();
+  const floor = 6 * (luminance(linear(css('--bg'))) + 0.05) - 0.05;
+  const [, a, b] = lab(linear(css('--active')));
+  const accent = Math.atan2(b, a);
+  const dark = 0.70, light = 0.86, chromaMax = 0.15;
+
+  function sweep(t) {
+    const hue = accent + (60 - 90 * t) * Math.PI / 180;
+    for (let step = 16; step >= 0; step--) {
+      const hex = candidate(light + (dark - light) * t, chromaMax * step / 16, hue);
+      if (hex && luminance(linear(hex)) >= floor) return hex;
+    }
+    return css('--bright');
+  }
+
+  function distinct(traces, visible) {
     const used = Array.from(traces, (t) => ({
       lab: lab(linear(t.color)),
-      weight: visible.has(t) ? 1 : 1.4,
+      weight: !visible || visible.has(t) ? 1 : 1.4,
     }));
-    const floor = 6 * (luminance(linear(background)) + 0.05) - 0.05;
     // Rotate the sample positions between takes so there is no fixed color cycle.
     const start = (used.length * 137.507764) % 360;
     let best, bestScore = -1;
-    for (const lightness of [0.70, 0.78, 0.86]) {
-      for (const chroma of [0.10, 0.15]) {
+    for (const lightness of [dark, (dark + light) / 2, light]) {
+      for (const chroma of [0.10, chromaMax]) {
         for (let i = 0; i < 360; i += 10) {
           const hex = candidate(lightness, chroma, (start + i) * Math.PI / 180);
           if (!hex) continue;
@@ -69,6 +84,7 @@ const nextTraceColor = (() => {
         }
       }
     }
-    return best ?? getComputedStyle(document.documentElement).getPropertyValue('--bright').trim();
-  };
+    return best ?? css('--bright');
+  }
+  return { signal: css('--signal'), sweep, distinct };
 })();

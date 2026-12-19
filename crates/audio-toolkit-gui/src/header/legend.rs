@@ -110,11 +110,11 @@ impl AudioToolkitApp {
                         .px(px(5.))
                         .rounded(px(THEME.radius.control))
                         .border_1()
-                        .border_color(rgb(THEME.plot.coherence_border))
+                        .border_color(rgb(THEME.colors.strong_border))
                         .text_color(rgb(if coherence {
                             THEME.plot.coherence
                         } else {
-                            THEME.plot.coherence_off
+                            THEME.colors.value
                         }))
                         .hover(|s| s.bg(rgb(THEME.colors.hover)))
                         .cursor_pointer()

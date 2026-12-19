@@ -119,7 +119,7 @@ impl AudioToolkitApp {
                     .h(px(23.))
                     .flex_none()
                     .border_0()
-                    .bg(rgb(THEME.controls.capture))
+                    .bg(rgb(THEME.colors.hover))
                     .child(
                         div()
                             .absolute()
@@ -127,11 +127,11 @@ impl AudioToolkitApp {
                             .top(px(4.))
                             .px(px(4.))
                             .border_1()
-                            .border_color(rgb(THEME.controls.shortcut_border))
+                            .border_color(rgb(THEME.colors.outline))
                             .rounded(px(THEME.radius.control))
                             .text_size(px(THEME.font.small))
                             .line_height(px(THEME.font.caption_line))
-                            .text_color(rgb(THEME.controls.shortcut_text))
+                            .text_color(rgb(THEME.colors.label))
                             .child("C"),
                     ),
             )
@@ -157,7 +157,7 @@ impl AudioToolkitApp {
             .pr(px(3.))
             .justify_between()
             .rounded(px(THEME.radius.control))
-            .bg(rgb(THEME.controls.field))
+            .bg(rgb(THEME.colors.field))
             .text_color(rgb(THEME.colors.bright))
             .child(div().min_w_0().truncate().child(options[current]))
             .child(chevron);

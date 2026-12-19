@@ -40,9 +40,12 @@ fn grip() -> Div {
         .flex_col()
         .gap(px(2.))
         .children((0..3).map(|_| {
-            div().flex().gap(px(2.)).children(
-                (0..2).map(|_| div().size(px(2.)).rounded_full().bg(rgb(THEME.chrome.grip))),
-            )
+            div().flex().gap(px(2.)).children((0..2).map(|_| {
+                div()
+                    .size(px(2.))
+                    .rounded_full()
+                    .bg(rgb(THEME.colors.faint))
+            }))
         }))
 }
 
@@ -270,7 +273,7 @@ impl AudioToolkitApp {
                             .flex_1()
                             .text_right()
                             .pr(px(6.))
-                            .text_color(rgb(THEME.chrome.status))
+                            .text_color(rgb(THEME.colors.value))
                             .min_w_0()
                             .truncate()
                             .child(badge),

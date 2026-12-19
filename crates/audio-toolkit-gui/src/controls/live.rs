@@ -95,7 +95,7 @@ impl AudioToolkitApp {
                     .flex_1()
                     .h(px(4.))
                     .pr(px(9.))
-                    .bg(rgb(THEME.controls.slider_track))
+                    .bg(rgb(THEME.colors.pressed))
                     .child(
                         div()
                             .relative()
@@ -104,7 +104,7 @@ impl AudioToolkitApp {
                             .w(px(9.))
                             .h(px(12.))
                             .rounded(px(THEME.radius.small))
-                            .bg(rgb(THEME.controls.slider_thumb))
+                            .bg(rgb(THEME.colors.label))
                             .group_hover("output", |s| s.bg(rgb(THEME.colors.accent))),
                     ),
             )

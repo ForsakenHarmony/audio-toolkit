@@ -1,7 +1,7 @@
 use super::{
     frequency_x, Plot,
     ResponseAxis::{Magnitude, Phase},
-    Series, SPECTRUM_MAX_DB, SPECTRUM_RANGE_DB,
+    Series,
 };
 use audio_toolkit_ui::theme::THEME;
 use gpui::{fill, px, rgb, rgba, ShapedLine, Window};
@@ -22,7 +22,7 @@ impl Series {
         let value = match self {
             Self::Response(Magnitude { range_db, .. }, _) => range_db * (1. - 2. * fraction),
             Self::Response(Phase { wrap_degrees }, _) => 360. * (1. - fraction) - wrap_degrees,
-            Self::Spectrum(_) => SPECTRUM_MAX_DB - fraction * SPECTRUM_RANGE_DB,
+            Self::Spectrum(spectrum) => spectrum.max_db - fraction * spectrum.span(),
             Self::History { back, span, .. } => back + span * fraction,
         };
         let rounded = value.round() as i32;
@@ -56,8 +56,8 @@ impl Plot {
             if i != 0 && i != ticks {
                 let color = match self.series {
                     Series::History { .. } => rgba(THEME.plot.history_horizontal_rgba),
-                    _ if value.abs() < 0.001 => rgb(THEME.plot.zero),
-                    _ => rgb(THEME.plot.horizontal),
+                    _ if value.abs() < 0.001 => rgb(THEME.colors.outline),
+                    _ => rgb(THEME.colors.border),
                 };
                 window.paint_quad(fill(self.rect(0., y, self.width, 1.), color));
             }
@@ -67,7 +67,8 @@ impl Plot {
                 let x = if right { self.width - 8. - width } else { 8. };
                 if center > self.height - 21. {
                     let end = if right { "20k" } else { "20" };
-                    let end_width = f32::from(label(window, end.into(), THEME.plot.label).width);
+                    let end_width =
+                        f32::from(label(window, end.into(), THEME.colors.caption).width);
                     if 12. + width + end_width / 2. > inset
                         || (tag_x - x - width / 2.).abs() < half + width / 2.
                     {
@@ -76,7 +77,7 @@ impl Plot {
                 }
                 labels.push((text, x, center));
             };
-            add_label(label(window, name, THEME.plot.label), false);
+            add_label(label(window, name, THEME.colors.caption), false);
             if coherence && (ticks != 6 || i % 2 == 0) {
                 add_label(
                     label(
@@ -99,7 +100,7 @@ impl Plot {
         inset: f32,
     ) {
         let mut last = -100.;
-        let end_half = f32::from(label(window, "20k".into(), THEME.plot.label).width) / 2.;
+        let end_half = f32::from(label(window, "20k".into(), THEME.colors.caption).width) / 2.;
         for base in [10, 100, 1000, 10000] {
             for n in 1..=9 {
                 let hz = base * n;
@@ -116,9 +117,9 @@ impl Plot {
                     _ => (
                         0.,
                         rgb(if major {
-                            THEME.plot.major
+                            THEME.colors.border
                         } else {
-                            THEME.plot.minor
+                            THEME.colors.surface
                         }),
                     ),
                 };
@@ -131,7 +132,7 @@ impl Plot {
                 } else {
                     hz.to_string()
                 };
-                let text = label(window, name, THEME.plot.label);
+                let text = label(window, name, THEME.colors.caption);
                 let a = f32::from(text.width) / 2.;
                 let center = (x + 0.5).min(self.width - a - 8.);
                 if (hz < 20000 && center + a + 10. > self.width - inset - end_half)
@@ -176,6 +177,19 @@ mod tests {
         assert_eq!(magnitude.tick(1.).0, -24.);
         assert!(magnitude.shows_coherence());
         assert!(!phase.shows_coherence());
+    }
+
+    #[test]
+    fn spectrum_ticks_follow_the_supplied_limits() {
+        let series = Series::Spectrum(crate::Spectrum {
+            levels: vec![],
+            min_db: -60.,
+            max_db: 0.,
+            color: THEME.colors.signal,
+        });
+        assert_eq!(series.tick(0.).0, 0.);
+        assert_eq!(series.tick(0.5).0, -30.);
+        assert_eq!(series.tick(1.).0, -60.);
     }
 
     #[test]

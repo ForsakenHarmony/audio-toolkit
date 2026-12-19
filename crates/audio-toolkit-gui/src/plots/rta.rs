@@ -1,12 +1,18 @@
 //! The simulated analyzer uses the spectrograph row at the time cursor.
 use super::{frequency_plot, Comparison, NYQUIST_HZ};
 use crate::history::History;
-use audio_toolkit_plots::frequency_x;
+use audio_toolkit_plots::{frequency_x, Spectrum};
+use audio_toolkit_ui::theme::THEME;
 use gpui::IntoElement;
 use std::rc::Rc;
 
 pub(crate) fn rta_plot(data: Rc<Comparison>, history: &History, banding: u8) -> impl IntoElement {
-    frequency_plot(&data).spectrum(bands(history.spectrum(), banding))
+    frequency_plot(&data).spectrum(Spectrum {
+        levels: bands(history.spectrum(), banding),
+        min_db: -90.,
+        max_db: -18.,
+        color: THEME.colors.signal,
+    })
 }
 
 fn bands(row: &[f32], banding: u8) -> Vec<Option<f32>> {

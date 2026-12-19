@@ -5,6 +5,7 @@ use crate::demo::{self, TraceSource, TRACES};
 use selection::Selection;
 use std::rc::Rc;
 
+pub(crate) const RELATIVE_IMPULSE_MS: std::ops::Range<f32> = -1.5..7.5;
 pub(crate) const NYQUIST_HZ: f32 = 24_000.;
 pub(crate) const COHERENCE_LIMIT: f32 = 0.8;
 pub(crate) use audio_toolkit_plots::{format_hz, frequency_at, frequency_x};
@@ -140,7 +141,7 @@ impl Comparison {
             .flatten()
             .map(|id| self.trace(id));
         if pair.clone().all(|t| match requested {
-            None => (-1.5..7.5).contains(&(t.arrival - t.delay)),
+            None => RELATIVE_IMPULSE_MS.contains(&(t.arrival - t.delay)),
             Some(ms) => t.arrival < f32::from(ms),
         }) {
             return requested;

@@ -37,7 +37,7 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
                 .bg(rgb(if on {
                     THEME.colors.selected()
                 } else {
-                    THEME.chrome.menu_border
+                    THEME.colors.strong_border
                 }))
                 .child(
                     div()

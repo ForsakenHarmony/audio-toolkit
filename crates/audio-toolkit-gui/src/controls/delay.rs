@@ -123,7 +123,7 @@ impl AudioToolkitApp {
                 s.w(px(22.))
                     .role(Role::Button)
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(THEME.controls.button_hover)))
+                    .hover(|s| s.bg(rgb(THEME.colors.button_hover)))
                     .child(if step < 0 { "−" } else { "+" })
             })
             .on_mouse_down(
@@ -165,8 +165,8 @@ impl AudioToolkitApp {
                     .gap_0()
                     .flex_1()
                     .rounded(px(THEME.radius.control))
-                    .bg(rgb(THEME.controls.field))
-                    .hover(|s| s.bg(rgb(THEME.controls.field_hover)))
+                    .bg(rgb(THEME.colors.field))
+                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(self.delay_part(tile, -1, cx))
                     .child(if active {
                         self.delay_field(tile, cx).into_any_element()

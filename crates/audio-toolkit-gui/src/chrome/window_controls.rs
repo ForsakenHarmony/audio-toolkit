@@ -1,6 +1,6 @@
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_ui::theme::{with_alpha, THEME};
 use gpui::{
-    div, prelude::*, px, rgb, rgba, App, IntoElement, Pixels, RenderOnce, Window, WindowControlArea,
+    div, prelude::*, px, rgb, App, IntoElement, Pixels, RenderOnce, Window, WindowControlArea,
 };
 
 #[derive(IntoElement)]
@@ -75,15 +75,18 @@ impl RenderOnce for WindowsCaptionButton {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let (hover_bg, hover_fg, active_bg, active_fg) = match self {
             Self::Close => (
-                rgba(THEME.chrome.window_close_rgba),
+                rgb(THEME.colors.window_close),
                 rgb(THEME.colors.bright),
-                rgba(THEME.chrome.window_close_pressed_rgba),
-                rgba(THEME.chrome.window_close_text_rgba),
+                with_alpha(
+                    THEME.colors.window_close,
+                    THEME.opacity.caption_close_pressed,
+                ),
+                with_alpha(THEME.colors.emphasis, THEME.opacity.caption_close_pressed),
             ),
             _ => (
-                rgba(THEME.chrome.window_hover_rgba),
+                with_alpha(THEME.colors.emphasis, THEME.opacity.caption_hover),
                 rgb(THEME.colors.text),
-                rgba(THEME.chrome.window_pressed_rgba),
+                with_alpha(THEME.colors.emphasis, THEME.opacity.caption_pressed),
                 rgb(THEME.colors.text),
             ),
         };

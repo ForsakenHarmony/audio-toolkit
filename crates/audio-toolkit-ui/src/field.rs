@@ -31,7 +31,7 @@ pub fn leader() -> impl IntoElement {
                 let length = px((width - x).min(3) as f32);
                 window.paint_quad(fill(
                     Bounds::new(start, size(length, px(1.))),
-                    rgb(THEME.controls.leader),
+                    rgb(THEME.colors.strong_border),
                 ));
             }
         },

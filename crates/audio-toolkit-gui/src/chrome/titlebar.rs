@@ -212,7 +212,7 @@ impl AudioToolkitApp {
                     .h(px(16.))
                     .ml(px(3.))
                     .mr(px(6.))
-                    .bg(rgb(THEME.chrome.title_separator)),
+                    .bg(rgb(THEME.colors.border)),
             )
             .child(self.layouts(&menus, cx))
             .child(
@@ -228,8 +228,8 @@ impl AudioToolkitApp {
                     .px(px(7.))
                     .pt(px(1.5))
                     .text_size(px(THEME.font.compact))
-                    .text_color(rgb(THEME.chrome.device_text))
-                    .bg(rgb(THEME.chrome.device))
+                    .text_color(rgb(THEME.colors.text))
+                    .bg(rgb(THEME.colors.raised))
                     .child("Scarlett 4i4 · 48 kHz ▾"),
             )
             .child(
@@ -237,7 +237,7 @@ impl AudioToolkitApp {
                     svg()
                         .data(GEAR)
                         .size(px(15.))
-                        .text_color(rgb(THEME.chrome.settings)),
+                        .text_color(rgb(THEME.colors.value)),
                 ),
             )
             .when(cfg!(target_os = "windows"), |row| {
@@ -313,7 +313,7 @@ impl AudioToolkitApp {
                     })
                     .when(!active, |tab| {
                         tab.hover(|s| {
-                            s.bg(rgb(THEME.chrome.tab_hover))
+                            s.bg(rgb(THEME.colors.raised))
                                 .text_color(rgb(THEME.colors.emphasis))
                         })
                     })
@@ -340,8 +340,8 @@ impl AudioToolkitApp {
             .items_center()
             .gap(px(2.))
             .rounded(px(THEME.radius.control))
-            .bg(rgb(THEME.chrome.tabs))
-            .text_color(rgb(THEME.chrome.tab_text))
+            .bg(rgb(THEME.colors.subtle))
+            .text_color(rgb(THEME.colors.caption))
             .capture_any_mouse_down(move |_, window, cx| {
                 if menus.read(cx).open() {
                     Menus::set(&menus, None, window, cx);
@@ -366,7 +366,7 @@ impl AudioToolkitApp {
                     .rounded(px(THEME.radius.control))
                     .cursor_pointer()
                     .hover(|s| {
-                        s.bg(rgb(THEME.chrome.tab_hover))
+                        s.bg(rgb(THEME.colors.raised))
                             .text_color(rgb(THEME.colors.emphasis))
                     })
                     .pt(px(1.))
@@ -374,7 +374,7 @@ impl AudioToolkitApp {
                         svg()
                             .data(PLUS)
                             .size(px(14.))
-                            .text_color(rgb(THEME.chrome.tab_text)),
+                            .text_color(rgb(THEME.colors.caption)),
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.finish_rename(false, window, cx);

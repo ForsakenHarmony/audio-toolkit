@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+color = "0.3.3"
 gpui.workspace = true
 audio-toolkit-plots.workspace = true
 audio-toolkit-ui.workspace = true

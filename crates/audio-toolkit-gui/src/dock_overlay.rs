@@ -151,7 +151,7 @@ impl DockDrag {
             .border_1()
             .border_color(rgb(THEME.colors.focus()))
             .shadow_md()
-            .bg(rgb(THEME.chrome.menu))
+            .bg(rgb(THEME.colors.raised))
             .when(self.copy, |s| s.child("Copy ·"))
             .child(self.tile.pane.name())
             .child(div().text_color(rgb(THEME.colors.muted)).child(label));

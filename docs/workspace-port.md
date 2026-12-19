@@ -44,7 +44,7 @@ Each layout stores tile positions, plot settings, focus and its own undo history
 
 The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
 
-Each saved take keeps the color it received at capture. The demo chooses from the theme’s lightness and chroma ranges, aiming for the largest OKLab distance from existing traces and giving visible traces priority. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
+The [GUI palette](../crates/audio-toolkit-gui/src/comparison/colors/palette.rs) maps each angle’s position in the sweep to a narrow OKLCH hue range around the theme accent. Lightness decreases as the angle increases. Listening positions and saved takes use the same contrast and lightness limits. They aim for the largest OKLab distance from existing traces, giving visible traces priority when saving a take. Each take keeps its assigned color. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
 
 ## Visual checks
 

@@ -87,7 +87,7 @@ impl AudioToolkitApp {
                         table_row(name, c.current(id))
                             .id(("reading", id))
                             .cursor_pointer()
-                            .when(i % 2 == 0, |s| s.bg(rgb(THEME.table.alternate)))
+                            .when(i % 2 == 0, |s| s.bg(rgb(THEME.colors.raised)))
                             .hover(|s| s.bg(rgb(THEME.colors.hover)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.edit(cx, |c| c.choose(id, i > 1))
@@ -103,17 +103,17 @@ impl AudioToolkitApp {
                 table_row(div().child("Δ B − A"), diff)
                     .h(px(23.))
                     .border_t_1()
-                    .border_color(rgb(THEME.table.difference_border))
-                    .bg(rgb(THEME.table.difference)),
+                    .border_color(rgb(THEME.colors.strong_border))
+                    .bg(rgb(THEME.colors.border)),
             );
         }
         let key = row(19.)
             .px(px(6.))
             .gap(px(6.))
             .text_size(px(THEME.font.caption))
-            .text_color(rgb(THEME.table.key));
+            .text_color(rgb(THEME.colors.caption));
         let key = if c.current(c.a()).is_some() {
-            key.child(swatch(THEME.table.key, true))
+            key.child(swatch(THEME.colors.caption, true))
                 .child(format!("Low coherence < {:.0}%", 100. * COHERENCE_LIMIT))
         } else {
             key.child("No data above 24 kHz")
@@ -142,13 +142,13 @@ fn details(c: &Comparison, width: f32) -> Div {
         div()
             .w(gpui::relative(0.37))
             .px(px(pad))
-            .text_color(rgb(THEME.table.label))
+            .text_color(rgb(THEME.colors.label))
             .child(text)
     };
     let header = row(21.)
         .font_weight(THEME.font.bold)
         .border_b_1()
-        .border_color(rgb(THEME.table.separator))
+        .border_color(rgb(THEME.colors.border))
         .child(label("Details"))
         .children(ids.clone().enumerate().map(|(i, id)| {
             let color = c.trace_color(id);
@@ -195,7 +195,7 @@ fn details(c: &Comparison, width: f32) -> Div {
                 .collect::<Vec<_>>();
             let shared = i >= 4 && values.len() == 2 && values[0] == values[1];
             let line = row(19.)
-                .when(i % 2 == 0, |s| s.bg(rgb(THEME.table.alternate)))
+                .when(i % 2 == 0, |s| s.bg(rgb(THEME.colors.raised)))
                 .child(label(field));
             if shared {
                 line.child(

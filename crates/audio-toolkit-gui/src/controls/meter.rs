@@ -63,12 +63,12 @@ impl Meter {
             .bg(rgb(if self.clipped {
                 THEME.meter.clip
             } else {
-                THEME.meter.clip_off
+                THEME.colors.panel
             }))
             .text_color(rgb(if self.clipped {
                 THEME.colors.emphasis
             } else {
-                THEME.meter.clip_text
+                THEME.colors.muted
             }))
             .hover(|s| s.text_color(rgb(THEME.colors.bright)))
             .focus_visible(|s| s.text_color(rgb(THEME.colors.accent)))
@@ -103,14 +103,14 @@ impl Meter {
                     .mb(px(2.))
                     .rounded(px(THEME.radius.small))
                     .overflow_hidden()
-                    .bg(rgb(THEME.meter.track))
+                    .bg(rgb(THEME.colors.base))
                     .child(
                         canvas(
                             |_, _, _| (),
                             move |bounds, (), window, _| {
                                 let width = bounds.size.width;
                                 for (low, high, color) in [
-                                    (-60., -6., THEME.meter.normal),
+                                    (-60., -6., THEME.colors.caption),
                                     (-6., -1.5, THEME.meter.warning),
                                     (-1.5, 0., THEME.meter.overload),
                                 ] {
@@ -133,7 +133,7 @@ impl Meter {
                                         bounds.origin + point(peak, px(0.)),
                                         size(px(2.), bounds.size.height),
                                     ),
-                                    rgb(THEME.meter.peak),
+                                    rgb(THEME.colors.emphasis),
                                 ));
                             },
                         )
@@ -170,7 +170,7 @@ pub(super) fn scale() -> Div {
                 .absolute()
                 .left(position)
                 .top(px(-2.))
-                .child(div().w(px(1.)).h(px(3.)).bg(rgb(THEME.meter.tick)))
+                .child(div().w(px(1.)).h(px(3.)).bg(rgb(THEME.colors.faint)))
                 .child(
                     div()
                         .absolute()

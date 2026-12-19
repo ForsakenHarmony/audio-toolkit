@@ -1,8 +1,6 @@
 // Project tree, A/B selection, plot legends and Inspector.
-const angles = ['#ffe2ef', '#ffb9e2', '#f290dc', '#db82fa', '#b099ff', '#8d99ff', '#678fff'];
 const threshold = 0.8;
 const lowCoherence = (u, m) => quality(u, m) < threshold;
-const seats = ['#f6c970', '#85d49e', '#fa8f9b'];
 const legends = [];
 let second;
 let readings = [];
@@ -65,12 +63,14 @@ function addFile(parent, m) {
   parent.append(el);
 }
 addFile(streams, live);
-for (const [i, angle] of [0, 15, 30, 45, 60, 75, 90].entries()) {
+const angles = [0, 15, 30, 45, 60, 75, 90];
+const spanDegrees = angles.at(-1) - angles[0] || 1;
+for (const [i, angle] of angles.entries()) {
   const m = {
     ...live,
     name: angle + '° ' + (angle ? 'Off-axis' : 'On-axis'),
     angle,
-    color: angles[i],
+    color: traceColors.sweep((angle - angles[0]) / spanDegrees),
     arrival: 2.94 + angle * 0.002,
     delay: 2.94,
     source: 'C00' + (i + 1),
@@ -85,7 +85,7 @@ for (const [i, name] of ['Front row', 'Center', 'Rear fill'].entries()) {
     angle: 10 + i * 13,
     arrival: 7 + i * 4,
     delay: 6.96 + i * 4,
-    color: seats[i],
+    color: traceColors.distinct(files.keys()),
     input: 3,
     source: 'C0' + String(i + 8).padStart(2, '0'),
   });
@@ -105,12 +105,11 @@ $('#all').onclick = () => showOnly(files.keys());
 $('#solo').onclick = () => showOnly([selected]);
 $('#capture').onclick = () => {
   counter++;
-  const background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   const m = {
     ...live,
     source: 'C' + String(counter + 10).padStart(3, '0'),
     name: 'Mic ' + live.input + ' · Take ' + counter,
-    color: nextTraceColor(files.keys(), shown, background),
+    color: traceColors.distinct(files.keys(), shown),
   };
   addFile(takes, m);
   selected = m;

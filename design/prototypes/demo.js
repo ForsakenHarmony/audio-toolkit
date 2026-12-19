@@ -15,7 +15,7 @@ const dataEnd = Math.min(1, toPlot(position(nyquistHz)));
 const hasData = (u) => toPlot(u) <= dataEnd;
 const format = (u) => round(freq(u)).toLocaleString('en-US') + ' Hz';
 const signed = (v, d = 1) => (v > 0 ? '+' : '') + v.toFixed(d).replace('-', '−');
-const live = { name: 'Mic 1 · Live', color: '#70d6e5', arrival: 2.94, delay: 2.9, angle: 0, t: 0, input: 1 };
+const live = { name: 'Mic 1 · Live', color: traceColors.signal, arrival: 2.94, delay: 2.9, angle: 0, t: 0, input: 1 };
 let selected = live,
   cursor = position(1600),
   pinned = false,

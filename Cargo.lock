@@ -538,6 +538,7 @@ version = "0.1.0"
 dependencies = [
  "audio-toolkit-plots",
  "audio-toolkit-ui",
+ "color",
  "gpui-fast",
  "gpui-fast-platform",
  "image",
@@ -556,7 +557,6 @@ dependencies = [
 name = "audio-toolkit-ui"
 version = "0.1.0"
 dependencies = [
- "color",
  "gpui-base",
  "gpui-fast",
  "unicode-segmentation",

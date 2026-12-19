@@ -329,7 +329,7 @@ impl Render for InlineEditor {
                     .pr(px(right - 1.))
                     .h(px(21.))
                     .rounded(px(THEME.radius.control))
-                    .bg(rgb(THEME.controls.editor))
+                    .bg(rgb(THEME.colors.raised))
                     .border_1()
                     .border_color(rgb(THEME.colors.accent))
             }
@@ -391,7 +391,7 @@ impl InlineEditor {
                 let color = if selection.is_empty() {
                     THEME.colors.emphasis
                 } else {
-                    THEME.controls.editor_selection
+                    THEME.colors.editor_selection()
                 };
                 window.paint_quad(fill(rect(selection, 0., THEME.font.title_line), rgb(color)));
                 if let Some(mark) = marked {

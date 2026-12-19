@@ -23,13 +23,13 @@ pub(crate) fn footer(
         .bg(rgb(THEME.colors.base))
         .text_size(px(THEME.font.caption))
         .line_height(px(THEME.font.caption_line))
-        .text_color(rgb(THEME.chrome.footer_text))
+        .text_color(rgb(THEME.colors.muted))
         .whitespace_nowrap()
         .overflow_hidden()
         .child(
             div()
                 .min_w(px(76.))
-                .text_color(rgb(THEME.chrome.footer_active))
+                .text_color(rgb(THEME.colors.text))
                 .child(active),
         )
         .when(show_hints(cx) && maximized, |row| {
@@ -100,9 +100,9 @@ fn shortcut(key: &'static str, label: &'static str) -> impl IntoElement {
             div()
                 .text_size(px(THEME.font.small))
                 .line_height(px(THEME.font.small_line))
-                .text_color(rgb(THEME.chrome.key_text))
+                .text_color(rgb(THEME.colors.text))
                 .border_1()
-                .border_color(rgb(THEME.chrome.key_border))
+                .border_color(rgb(THEME.colors.outline))
                 .rounded(px(THEME.radius.control))
                 .px(px(3.))
                 .child(key),

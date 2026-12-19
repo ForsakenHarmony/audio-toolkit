@@ -1,8 +1,10 @@
 //! Adapt the current comparison to the shared plot components.
 mod rta;
 
-use crate::comparison::{Comparison, NYQUIST_HZ};
-use audio_toolkit_plots::{FrequencyPlot, ImpulsePlot, ImpulseTrace, ResponseAxis, Sample, Trace};
+use crate::comparison::{Comparison, NYQUIST_HZ, RELATIVE_IMPULSE_MS};
+use audio_toolkit_plots::{
+    FrequencyPlot, ImpulseAxis, ImpulsePlot, ImpulseTrace, ResponseAxis, Sample, Trace,
+};
 use gpui::IntoElement;
 use std::rc::Rc;
 
@@ -79,10 +81,34 @@ pub(crate) fn impulse_plot(data: &Comparison, width: f32, duration: Option<u8>) 
             sample: Box::new(move |t| crate::demo::impulse(angle, t)),
         }
     };
+    let duration = data.impulse_duration(duration);
+    let (axis, ticks_ms) = match duration {
+        None => (
+            ImpulseAxis {
+                start: RELATIVE_IMPULSE_MS.start,
+                span: RELATIVE_IMPULSE_MS.end - RELATIVE_IMPULSE_MS.start,
+                reference: 0.,
+                relative: true,
+            },
+            vec![0., 2., 4., 6.],
+        ),
+        Some(ms) => {
+            let span = f32::from(ms.max(1));
+            let axis = ImpulseAxis {
+                start: 0.,
+                span,
+                reference: data.trace(data.a()).delay,
+                relative: false,
+            };
+            (axis, (1..=4).map(|i| span * i as f32 / 4.).collect())
+        }
+    };
     ImpulsePlot {
         primary: trace(data.a()),
         secondary: data.b().map(trace),
-        duration_ms: data.impulse_duration(duration),
+        axis,
+        ticks_ms,
+        window_ms: [-0.8, 4.],
         width,
     }
 }

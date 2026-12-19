@@ -16,11 +16,22 @@ use gpui::{
 use fade::Edge;
 pub use frequency::{format_hz, frequency_at, frequency_x};
 use grid::label;
-pub use impulse::{ImpulsePlot, ImpulseTrace};
+pub use impulse::{ImpulseAxis, ImpulsePlot, ImpulseTrace};
 pub use response::{ResponseAxis, Sample, Trace};
 
-const SPECTRUM_MAX_DB: f32 = -18.;
-const SPECTRUM_RANGE_DB: f32 = 72.;
+/// Equal-width logarithmic bands and their vertical display range in dB.
+pub struct Spectrum {
+    pub levels: Vec<Option<f32>>,
+    pub min_db: f32,
+    pub max_db: f32,
+    pub color: u32,
+}
+
+impl Spectrum {
+    fn span(&self) -> f32 {
+        (self.max_db - self.min_db).max(f32::EPSILON)
+    }
+}
 
 /// Common horizontal scale and cursor for the stacked frequency views.
 pub struct FrequencyPlot {
@@ -32,7 +43,7 @@ pub struct FrequencyPlot {
 enum Series {
     Response(ResponseAxis, Vec<Trace>),
     History { back: f32, span: f32, stopped: bool },
-    Spectrum(Vec<Option<f32>>),
+    Spectrum(Spectrum),
 }
 
 impl FrequencyPlot {
@@ -51,8 +62,8 @@ impl FrequencyPlot {
     }
 
     /// Levels in dB for equal-width logarithmic bands. Missing bands are left blank.
-    pub fn spectrum(self, levels: Vec<Option<f32>>) -> impl IntoElement {
-        self.canvas(Series::Spectrum(levels))
+    pub fn spectrum(self, spectrum: Spectrum) -> impl IntoElement {
+        self.canvas(Series::Spectrum(spectrum))
     }
 
     fn canvas(self, series: Series) -> impl IntoElement {
@@ -133,9 +144,9 @@ impl Plot {
                 }
                 Vec::new()
             }
-            Series::Spectrum(levels) => {
+            Series::Spectrum(spectrum) => {
                 self.fade_grid(window, inset);
-                self.draw_spectrum(window, levels);
+                self.draw_spectrum(window, spectrum);
                 Vec::new()
             }
             Series::Response(axis, traces) => {
@@ -195,7 +206,8 @@ impl Plot {
         );
     }
 
-    fn draw_spectrum(&self, window: &mut Window, levels: &[Option<f32>]) {
+    fn draw_spectrum(&self, window: &mut Window, spectrum: &Spectrum) {
+        let levels = &spectrum.levels;
         let mut path = PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
             line_width: 1.6,
             line_join: LineJoin::Round,
@@ -215,8 +227,7 @@ impl Plot {
             };
             // Center each point in its band, including a partial band at Nyquist.
             let x = (left + (left + step).min(end)) * 0.5;
-            let y =
-                self.top + (SPECTRUM_MAX_DB - db) / SPECTRUM_RANGE_DB * (self.bottom - self.top);
+            let y = self.top + (spectrum.max_db - db) / spectrum.span() * (self.bottom - self.top);
             let p = self.bounds.origin + point(px(x), px(y));
             if connected {
                 path.line_to(p);
@@ -226,7 +237,7 @@ impl Plot {
             }
         }
         if let Ok(path) = path.build() {
-            window.paint_path(path, rgb(THEME.plot.spectrum));
+            window.paint_path(path, rgb(spectrum.color));
         }
     }
 

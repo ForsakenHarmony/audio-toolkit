@@ -127,8 +127,8 @@ impl Menus {
             .p(px(4.))
             .rounded(px(THEME.radius.menu))
             .border_1()
-            .border_color(rgb(THEME.chrome.menu_border))
-            .bg(rgb(THEME.chrome.menu))
+            .border_color(rgb(THEME.colors.strong_border))
+            .bg(rgb(THEME.colors.raised))
             .shadow_lg()
             .on_mouse_down_out(move |event, window, cx| {
                 // Title bar triggers switch menus in their own click handlers.
@@ -198,7 +198,7 @@ fn divider() -> Div {
         .mx(px(3.))
         .my(px(4.))
         .h(px(1.))
-        .bg(rgb(THEME.chrome.menu_separator))
+        .bg(rgb(THEME.colors.border))
 }
 
 fn project(menus: &Entity<Menus>, custom: bool) -> impl IntoElement {
