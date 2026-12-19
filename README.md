@@ -17,11 +17,12 @@ Click a project row to select A and Shift-click another to select B. Drag the pa
 | Crate | Responsibility |
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
-| [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Owns windows, commands, layout, comparison state and demo data. |
+| [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Owns windows, commands, tabs, pane content, layout presets, comparison state and demo data. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
+| [audio-toolkit-tiling](crates/audio-toolkit-tiling/src/lib.rs) | Arranges panes and handles docking, resizing, tile actions and undo within each layout. |
 | [audio-toolkit-ui](crates/audio-toolkit-ui/src/lib.rs) | Provides controls, the palette and fonts on top of GPUI Fast and GPUI Base. |
 
-The GUI depends on both libraries. Plots use shared UI styles and controls. Neither library depends on the GUI or the executable.
+The GUI supplies pane types, settings and presets to the tiling library. Both tiling and plots use shared UI styles and controls. The libraries are independent of the GUI and executable.
 
 ## Verify
 

@@ -9,6 +9,7 @@ publish.workspace = true
 color = "0.3.3"
 gpui.workspace = true
 audio-toolkit-plots.workspace = true
+audio-toolkit-tiling.workspace = true
 audio-toolkit-ui.workspace = true
 image = { version = "0.25", default-features = false }
 

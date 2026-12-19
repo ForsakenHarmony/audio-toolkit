@@ -129,7 +129,7 @@ impl AudioToolkitApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.workspace.layout_mut().focused = Some(tile);
+                    this.workspace.tiling_mut().focus(tile);
                     this.drag = Some(Drag::Delay {
                         start: event.position.x,
                         original: this.comparison.trace(0).delay,
@@ -142,7 +142,7 @@ impl AudioToolkitApp {
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
                     "enter" | "space" if step == 0 => {
-                        this.workspace.layout_mut().focused = Some(tile);
+                        this.workspace.tiling_mut().focus(tile);
                         this.begin_delay(window, cx)
                     }
                     "enter" | "space" => this.step_delay(step, cx),
@@ -155,7 +155,7 @@ impl AudioToolkitApp {
     }
 
     pub(super) fn delay(&self, tile: TileId, cx: &mut Context<Self>) -> Div {
-        let active = self.workspace.layout().focused == Some(tile)
+        let active = self.workspace.layout().focused() == Some(tile)
             && (self.delay_edit.is_some()
                 || matches!(self.drag, Some(Drag::Delay { moved: true, .. })));
         row()

@@ -22,7 +22,7 @@ impl AudioToolkitApp {
             move |this, menu| {
                 this.dropdown = menu.map(|menu| (tile, menu));
                 if menu.is_some() {
-                    this.workspace.layout_mut().focused = Some(tile);
+                    this.workspace.tiling_mut().focus(tile);
                 }
             },
             choose,

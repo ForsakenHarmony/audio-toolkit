@@ -3,6 +3,7 @@ members = [
     "crates/audio-toolkit",
     "crates/audio-toolkit-gui",
     "crates/audio-toolkit-plots",
+    "crates/audio-toolkit-tiling",
     "crates/audio-toolkit-ui",
 ]
 default-members = ["crates/audio-toolkit"]
@@ -17,6 +18,7 @@ publish = false
 [workspace.dependencies]
 audio-toolkit-gui = { path = "crates/audio-toolkit-gui" }
 audio-toolkit-plots = { path = "crates/audio-toolkit-plots" }
+audio-toolkit-tiling = { path = "crates/audio-toolkit-tiling" }
 audio-toolkit-ui = { path = "crates/audio-toolkit-ui" }
 gpui = { package = "gpui-fast", version = "0.1.23" }
 gpui_platform = { package = "gpui-fast-platform", version = "0.1.23", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }

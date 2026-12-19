@@ -1,10 +1,6 @@
 use crate::{
-    layout::{
-        docking::{Kind, Side, Targets},
-        Axis, Rect, Tile,
-    },
-    metrics::{FOOTER_HEIGHT, GUTTER, TITLE_BAR_HEIGHT},
-    AudioToolkitApp,
+    docking::{Kind, Side, Targets},
+    Axis, Host, Pane, Rect, Tile, Tiling, Viewport, GUTTER,
 };
 use audio_toolkit_ui::theme::{with_alpha, THEME};
 use gpui::{
@@ -12,18 +8,18 @@ use gpui::{
     Point,
 };
 
-pub(crate) struct DockDrag {
-    tile: Tile,
+pub(crate) struct DockDrag<P: Pane> {
+    tile: Tile<P>,
     start: Point<Pixels>,
     x: f32,
     y: f32,
     copy: bool,
-    targets: Option<Targets>,
+    targets: Option<Targets<P>>,
 }
 
-impl AudioToolkitApp {
-    pub(crate) fn begin_dock(&mut self, tile: Tile, start: Point<Pixels>, cx: &mut Context<Self>) {
-        self.workspace.layout_mut().focused = Some(tile.id);
+impl<P: Pane> Tiling<P> {
+    pub(crate) fn begin_dock(&mut self, tile: Tile<P>, start: Point<Pixels>) {
+        self.focus(tile.id);
         self.docking = Some(DockDrag {
             tile,
             start,
@@ -32,10 +28,9 @@ impl AudioToolkitApp {
             copy: false,
             targets: None,
         });
-        cx.notify();
     }
 
-    fn dock_move(&mut self, workspace: Rect, point: Point<Pixels>, copy: bool) {
+    fn dock_move(&mut self, viewport: Viewport, point: Point<Pixels>, copy: bool) {
         let Some(drag) = self.docking.as_mut() else {
             return;
         };
@@ -45,15 +40,10 @@ impl AudioToolkitApp {
         }
         if drag.copy != copy || drag.targets.is_none() {
             drag.copy = copy;
-            drag.targets = Some(Targets::new(
-                self.workspace.layout(),
-                drag.tile,
-                copy,
-                workspace,
-            ));
+            drag.targets = Targets::for_tile(&self.layout, drag.tile.id, copy, viewport);
         }
         drag.x = f32::from(point.x) - GUTTER;
-        drag.y = f32::from(point.y) - TITLE_BAR_HEIGHT;
+        drag.y = f32::from(point.y) - viewport.top;
         if let Some(t) = &mut drag.targets {
             t.update(drag.x, drag.y);
         }
@@ -69,40 +59,37 @@ fn place(r: Rect) -> Div {
         .h(px(r.h))
 }
 
-impl DockDrag {
-    pub fn lifting(&self, tile: Tile) -> bool {
+impl<P: Pane> DockDrag<P> {
+    pub fn lifting(&self, tile: Tile<P>) -> bool {
         self.targets.is_some() && !self.copy && self.tile.id == tile.id
     }
 
-    pub fn layer(&self, workspace: Rect, cx: &mut Context<AudioToolkitApp>) -> Div {
-        let layer = div()
-            .absolute()
-            .left(px(-GUTTER))
-            .right(px(-GUTTER))
-            .top(px(-TITLE_BAR_HEIGHT))
-            .bottom(px(-FOOTER_HEIGHT))
-            .occlude()
+    pub fn layer<H: Host<Pane = P>>(&self, viewport: Viewport, cx: &mut Context<H>) -> Div {
+        let workspace = viewport.bounds();
+        let layer = viewport
+            .drag_layer()
             .cursor_grabbing()
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 if e.dragging() {
-                    this.dock_move(workspace, e.position, e.modifiers.alt);
+                    this.tiling_mut()
+                        .dock_move(viewport, e.position, e.modifiers.alt);
                 } else {
-                    this.docking = None;
+                    this.tiling_mut().docking = None;
                 }
                 cx.notify();
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseUpEvent, _, cx| {
-                    this.dock_move(workspace, e.position, e.modifiers.alt);
-                    let drag = this.docking.take();
+                    this.tiling_mut()
+                        .dock_move(viewport, e.position, e.modifiers.alt);
+                    let drag = this.tiling_mut().docking.take();
                     if let Some(target) = drag
                         .as_ref()
                         .and_then(|d| d.targets.as_ref())
                         .and_then(Targets::choice)
                     {
-                        this.workspace.remember();
-                        *this.workspace.layout_mut() = target.result.clone();
+                        this.tiling_mut().replace_layout(target.result.clone());
                     }
                     cx.notify();
                 }),
@@ -110,7 +97,7 @@ impl DockDrag {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.docking = None;
+                    this.tiling_mut().docking = None;
                     cx.notify();
                 }),
             );
@@ -119,7 +106,7 @@ impl DockDrag {
         };
         let mut overlay = place(Rect {
             x: GUTTER,
-            y: TITLE_BAR_HEIGHT,
+            y: viewport.top,
             ..workspace
         })
         .overflow_hidden();

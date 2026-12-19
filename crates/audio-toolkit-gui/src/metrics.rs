@@ -7,5 +7,3 @@ pub const COMPACT_HEIGHT: f32 = 690.;
 pub const FOLDED_HISTORY_HEIGHT: f32 = 660.;
 pub const TITLE_BAR_HEIGHT: f32 = 32.;
 pub const FOOTER_HEIGHT: f32 = 22.;
-pub const TILE_HEADER_HEIGHT: f32 = 22.;
-pub const GUTTER: f32 = 3.;

@@ -75,17 +75,16 @@ impl AudioToolkitApp {
         }
         let root = on_press::<DismissKey>(root, Dismiss);
         let root = root.on_action(cx.listener(|this, _: &Dismiss, _, cx| {
-            if this.docking.take().is_some()
-                || this.resize.take().is_some()
+            if this.workspace.tiling_mut().cancel_drag()
                 || this.cancel_drag(cx)
-                || this.workspace.layout_mut().maximized.take().is_some()
+                || this.workspace.tiling_mut().restore()
             {
                 cx.notify();
             } else {
                 this.edit(cx, |c| c.pinned = false);
             }
         }));
-        if self.docking.is_some() || self.drag.is_some() || self.resize.is_some() {
+        if self.workspace.tiling().dragging() || self.drag.is_some() {
             return root.key_context("WorkspaceDrag");
         }
         let root = root

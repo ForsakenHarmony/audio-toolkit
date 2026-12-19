@@ -1,0 +1,127 @@
+//! Split layouts and GPUI tile interactions for caller-defined panes.
+//!
+//! Build a [Preset] tree for each initial [Layout], keep a [Tiling] per tab,
+//! and implement [Host] on the entity that renders the pane contents.
+mod divider;
+mod dock_overlay;
+mod frame;
+pub mod header;
+mod layout;
+mod tile_menu;
+mod tiling;
+
+pub use layout::{
+    docking, Axis, Divider, Geometry, Layout, Preset, Rect, SplitId, Tile, TileId, Viewport,
+};
+pub use tile_menu::MenuTrigger;
+pub use tiling::Tiling;
+
+use audio_toolkit_ui::MenuSpec;
+use gpui::{div, prelude::*, px, Context, Div, FocusHandle, Stateful, Window};
+
+pub const GUTTER: f32 = 3.;
+pub const TILE_HEADER_HEIGHT: f32 = 22.;
+
+/// A view offered by the tile picker. Settings are local to a tile and copied
+/// on duplication. Changing the view restores its default settings.
+pub trait Pane: Copy + Eq + 'static {
+    type Settings: Default + Copy + PartialEq;
+    const ALL: &'static [Self];
+    fn name(self) -> &'static str;
+    fn key(self) -> &'static str;
+    fn title_min_width(self, _width: f32) -> f32 {
+        0.
+    }
+}
+
+/// Integration with the owning GPUI entity and its shared popup/focus handling.
+pub trait Host: Sized + 'static {
+    type Pane: Pane;
+
+    fn tiling(&self) -> &Tiling<Self::Pane>;
+    fn tiling_mut(&mut self) -> &mut Tiling<Self::Pane>;
+    fn focus_handle(&self) -> &FocusHandle;
+    fn menu_open(&self, trigger: MenuTrigger) -> bool;
+    fn dismiss_menu(&mut self);
+    /// Run the chosen action and notify the host when the popup closes
+    /// so the new selection and trigger state are painted together.
+    fn show_menu<A: Copy + 'static>(
+        &mut self,
+        trigger: MenuTrigger,
+        spec: MenuSpec<A>,
+        run: impl Fn(&mut Self, A, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    );
+
+    fn body(
+        &self,
+        frame: Stateful<Div>,
+        tile: Tile<Self::Pane>,
+        rect: Rect,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div>;
+    fn header_controls(
+        &self,
+        head: Div,
+        tile: Tile<Self::Pane>,
+        rect: Rect,
+        cx: &mut Context<Self>,
+    ) -> Div;
+}
+
+/// Render between the host's top and bottom bars in a full-window flex
+/// column. The surface spans the window width starting at x = 0. The host can
+/// observe pane bounds by supplying a container with a prepaint callback.
+pub fn surface<H: Host>(
+    host: &H,
+    viewport: Viewport,
+    container: impl FnOnce(&[(Tile<H::Pane>, Rect)]) -> Div,
+    window: &Window,
+    cx: &mut Context<H>,
+) -> Div {
+    use divider::Dividers;
+    use tile_menu::TileMenu;
+    let tiling = host.tiling();
+    let geometry = tiling.layout.geometry(viewport);
+    let panes = container(&geometry.panes).absolute().inset_0().children(
+        geometry
+            .panes
+            .into_iter()
+            .map(|(tile, rect)| frame::frame(host, tile, rect, viewport, window, cx)),
+    );
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .mx(px(GUTTER))
+        .child(panes)
+        .when(tiling.layout.focused.is_none(), |s| {
+            s.child(host.empty_layout(cx))
+        })
+        .children(
+            geometry
+                .dividers
+                .into_iter()
+                .map(|divider| host.divider(divider, cx)),
+        )
+        .when_some(tiling.resize, |s, resize| {
+            s.child(host.resize_layer(resize, viewport, cx))
+        })
+        .when_some(tiling.docking.as_ref(), |s, drag| {
+            s.child(drag.layer(viewport, cx))
+        })
+}
+
+impl Viewport {
+    fn drag_layer(self) -> Div {
+        div()
+            .absolute()
+            .left(px(-GUTTER))
+            .right(px(-GUTTER))
+            .top(px(-self.top))
+            .bottom(px(-self.bottom))
+            .occlude()
+    }
+}

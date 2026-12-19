@@ -1,8 +1,4 @@
-use crate::{
-    layout::{Axis, Divider},
-    metrics::{FOOTER_HEIGHT, GUTTER, TITLE_BAR_HEIGHT},
-    AudioToolkitApp,
-};
+use crate::{Axis, Divider, Host, SplitId, Viewport};
 use audio_toolkit_ui::theme::THEME;
 use gpui::{
     div, prelude::*, px, rgb, Context, CursorStyle, Div, MouseButton, MouseDownEvent,
@@ -23,9 +19,13 @@ fn cursor(axis: Axis) -> CursorStyle {
     }
 }
 
-impl AudioToolkitApp {
-    pub(crate) fn divider(&self, divider: Divider, cx: &mut Context<Self>) -> impl IntoElement {
-        let moving = self.resize.is_some_and(|r| r.divider.id == divider.id);
+impl<H: Host> Dividers for H {}
+pub(crate) trait Dividers: Host {
+    fn divider(&self, divider: Divider, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let moving = self
+            .tiling()
+            .resize
+            .is_some_and(|r| r.divider.id == divider.id);
         // Extend the hit target two pixels into each neighbor, leaving the painted gutter unchanged.
         let (dx, dy) = match divider.axis {
             Axis::X => (2., 0.),
@@ -33,8 +33,8 @@ impl AudioToolkitApp {
         };
         let rect = divider.rect;
         div()
-            .id(format!("divider-{:?}", divider.id))
-            .debug_selector(move || format!("divider-{:?}", divider.id))
+            .id(divider.id.selector())
+            .debug_selector(move || divider.id.selector())
             .absolute()
             .left(px(rect.x - dx))
             .top(px(rect.y - dy))
@@ -56,10 +56,10 @@ impl AudioToolkitApp {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     if event.click_count == 2 {
-                        this.workspace.remember();
-                        this.workspace.layout_mut().reset_divider(divider.id);
+                        this.tiling_mut()
+                            .edit_layout(|layout| layout.reset_divider(divider));
                     } else {
-                        this.resize = Some(Resize {
+                        this.tiling_mut().resize = Some(Resize {
                             divider,
                             start: event.position,
                             moved: false,
@@ -70,34 +70,33 @@ impl AudioToolkitApp {
             )
     }
 
-    /// Keep the drag active over neighboring panes without scrubbing their plots.
-    pub(crate) fn resize_layer(&self, resize: Resize, cx: &mut Context<Self>) -> Div {
-        div()
-            .absolute()
-            .left(px(-GUTTER))
-            .right(px(-GUTTER))
-            .top(px(-TITLE_BAR_HEIGHT))
-            .bottom(px(-FOOTER_HEIGHT))
-            .occlude()
+    /// Keep the drag active without sending pointer events to neighboring panes.
+    fn resize_layer(&self, resize: Resize, viewport: Viewport, cx: &mut Context<Self>) -> Div {
+        viewport
+            .drag_layer()
             .cursor(cursor(resize.divider.axis))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.dragging() {
-                    let delta = event.position - resize.start;
-                    if let Some(r) = &mut this.resize {
-                        if !r.moved {
-                            r.moved = true;
-                            this.workspace.remember();
-                        }
-                    }
-                    this.workspace.layout_mut().resize(
-                        resize.divider,
-                        match resize.divider.axis {
+                    let tiling = this.tiling_mut();
+                    let Some(active) = &mut tiling.resize else {
+                        return;
+                    };
+                    let delta = event.position - active.start;
+                    let divider = active.divider;
+                    let previous = (!active.moved).then(|| tiling.layout.clone());
+                    let changed = tiling.layout.resize(
+                        divider,
+                        match divider.axis {
                             Axis::X => delta.x.into(),
                             Axis::Y => delta.y.into(),
                         },
                     );
+                    if let Some(previous) = previous.filter(|_| changed) {
+                        active.moved = true;
+                        tiling.remember(previous);
+                    }
                 } else {
-                    this.resize = None;
+                    this.tiling_mut().resize = None;
                 }
                 cx.notify();
             }))
@@ -106,7 +105,16 @@ impl AudioToolkitApp {
     }
 
     fn finish_resize(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.resize = None;
+        self.tiling_mut().resize = None;
         cx.notify();
+    }
+}
+
+impl SplitId {
+    fn selector(self) -> String {
+        match self {
+            Self::Named(name) => format!("divider-{name}"),
+            Self::Custom(id) => format!("divider-Custom({id})"),
+        }
     }
 }
