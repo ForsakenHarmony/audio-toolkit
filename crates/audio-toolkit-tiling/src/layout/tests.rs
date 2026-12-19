@@ -208,3 +208,13 @@ fn nested_drag_stops_at_the_tightest_neighbor_on_either_side_without_drift() {
     stable(&restored);
     assert_eq!(restored.dividers[0].rect, main.rect);
 }
+
+#[test]
+fn horizontal_pointer_fraction_accounts_for_the_outer_gutter_and_pane_offset() {
+    let rect = editors().geometry(VIEWPORT).panes[1].1;
+    let left = rect.x + GUTTER;
+    assert_eq!(rect.x_fraction(left - 1.), 0.);
+    assert_eq!(rect.x_fraction(left + rect.w / 2.), 0.5);
+    assert_eq!(rect.x_fraction(left + rect.w + 1.), 1.);
+    assert_eq!(Rect { w: 0., ..rect }.x_fraction(left), 0.);
+}

@@ -3,16 +3,11 @@ use crate::{
     layout::{Pane, Rect, Tile},
     plots, AudioToolkitApp,
 };
-use audio_toolkit_tiling::{GUTTER, TILE_HEADER_HEIGHT};
-use gpui::{
-    div, prelude::*, px, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
-};
+use gpui::{div, prelude::*, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Window};
 
 impl AudioToolkitApp {
     pub(crate) fn cursor_surface(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
-        let at = move |x: gpui::Pixels| {
-            frequency_at(((f32::from(x) - GUTTER - rect.x) / rect.w).clamp(0., 1.))
-        };
+        let at = move |x: gpui::Pixels| frequency_at(rect.x_fraction(x.into()));
         div()
             .cursor(gpui::CursorStyle::Crosshair)
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -62,20 +57,10 @@ impl AudioToolkitApp {
                 rect.w,
                 tile.settings.impulse_duration,
             )),
-            Pane::Transfer => frame
-                .pt(px(TILE_HEADER_HEIGHT))
-                .child(self.transfer(tile.id, window, cx)),
-            Pane::Live => frame
-                .pt(px(TILE_HEADER_HEIGHT))
-                .child(self.live(window, cx)),
-            Pane::Project => {
-                frame
-                    .pt(px(TILE_HEADER_HEIGHT))
-                    .child(self.project(tile.id, rect.w <= 224., cx))
-            }
-            Pane::Inspector => frame
-                .pt(px(TILE_HEADER_HEIGHT))
-                .child(self.inspector(rect.w, rect.h, cx)),
+            Pane::Transfer => frame.child(self.transfer(tile.id, window, cx)),
+            Pane::Live => frame.child(self.live(window, cx)),
+            Pane::Project => frame.child(self.project(tile.id, rect.w <= 224., cx)),
+            Pane::Inspector => frame.child(self.inspector(rect.w, rect.h, cx)),
             Pane::History => frame.child(self.history_view(tile.id, rect, cx)),
         }
     }
