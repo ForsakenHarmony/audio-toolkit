@@ -212,3 +212,27 @@ fn dropping_after_an_edit_cannot_revert_the_edit() {
         });
     }
 }
+
+#[test]
+fn dragging_against_a_divider_limit_does_not_spend_undo_steps() {
+    let (mut cx, window, mut ui) = setup();
+    let divider = |ui: &mut VisualTestContext| ui.debug_bounds("divider-columns").unwrap().center();
+    let original = divider(&mut ui);
+    for _ in 0..3 {
+        let start = divider(&mut ui);
+        let end = point(px(5.), start.y);
+        ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        assert_eq!(ui.debug_bounds("pane-editor").unwrap().size.width, px(80.));
+    }
+    window
+        .update(&mut cx, |this, _, cx| {
+            this.tiling.undo();
+            assert!(!this.tiling.can_undo());
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(divider(&mut ui), original);
+}

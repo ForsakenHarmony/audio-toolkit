@@ -83,17 +83,18 @@ pub(crate) trait Dividers: Host {
                     };
                     let delta = event.position - active.start;
                     let divider = active.divider;
-                    if !active.moved {
-                        active.moved = true;
-                        tiling.remember(tiling.layout.clone());
-                    }
-                    tiling.layout.resize(
+                    let previous = (!active.moved).then(|| tiling.layout.clone());
+                    let changed = tiling.layout.resize(
                         divider,
                         match divider.axis {
                             Axis::X => delta.x.into(),
                             Axis::Y => delta.y.into(),
                         },
                     );
+                    if let Some(previous) = previous.filter(|_| changed) {
+                        active.moved = true;
+                        tiling.remember(previous);
+                    }
                 } else {
                     this.tiling_mut().resize = None;
                 }
