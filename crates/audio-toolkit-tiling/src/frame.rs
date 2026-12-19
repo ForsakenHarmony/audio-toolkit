@@ -1,5 +1,5 @@
 use crate::{header::Header, Host, Pane, Rect, Tile, Viewport};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, Context, IntoElement, MouseButton, Window};
 
 pub(crate) fn frame<H: Host>(

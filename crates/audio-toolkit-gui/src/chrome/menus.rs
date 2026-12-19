@@ -1,4 +1,4 @@
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{
     deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Global, IntoElement,
     Stateful, Window,

@@ -3,7 +3,7 @@ use super::{
     ResponseAxis::{Magnitude, Phase},
     Series,
 };
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{fill, px, rgb, rgba, ShapedLine, Window};
 
 impl Series {

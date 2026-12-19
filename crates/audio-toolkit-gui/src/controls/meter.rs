@@ -1,6 +1,6 @@
 use super::{leader, row};
 use crate::{comparison::signed, AudioToolkitApp};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{
     canvas, div, fill, point, prelude::*, px, relative, rgb, size, Bounds, Context, Div, Role,
 };

@@ -1,4 +1,4 @@
-use crate::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{prelude::*, px, rgb};
 use gpui_base::Button;
 

@@ -7,7 +7,7 @@ mod grid;
 mod impulse;
 mod response;
 
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{
     canvas, fill, point, px, rgb, rgba, size, App, Bounds, ContentMask, IntoElement, LineJoin,
     PathBuilder, PathStyle, Pixels, StrokeOptions, Styled, TextAlign, Window,

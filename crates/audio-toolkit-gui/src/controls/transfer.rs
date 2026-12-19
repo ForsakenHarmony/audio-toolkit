@@ -1,6 +1,6 @@
 use super::{body, button, leader, meter, row, Spacing};
 use crate::{comparison::signed, AudioToolkitApp};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, relative, rgb, svg, Context, Div, Window};
 

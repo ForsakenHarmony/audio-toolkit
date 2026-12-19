@@ -2,7 +2,7 @@ use crate::{
     comparison::{format_hz, signed, Comparison, Reading, COHERENCE_LIMIT},
     AudioToolkitApp,
 };
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, Context, Div, IntoElement};
 
 fn row(h: f32) -> Div {

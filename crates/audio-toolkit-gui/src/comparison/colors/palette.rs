@@ -1,5 +1,5 @@
 //! Generate ordered and independent trace colors in the same OKLCH range.
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use color::{Oklab, Oklch, OpaqueColor, Srgb};
 
 const MIN_CONTRAST: f32 = 6.;

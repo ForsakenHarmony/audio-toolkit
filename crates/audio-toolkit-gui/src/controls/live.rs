@@ -4,7 +4,7 @@ use super::{
     Drag, Spacing,
 };
 use crate::AudioToolkitApp;
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{
     div, prelude::*, px, relative, rgb, Bounds, Context, KeyDownEvent, MouseButton, MouseDownEvent,
     Pixels, Role, Window,

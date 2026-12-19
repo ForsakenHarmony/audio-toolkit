@@ -1,4 +1,4 @@
-use audio_toolkit_ui::theme::{with_alpha, THEME};
+use audio_toolkit_theme::{with_alpha, THEME};
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
@@ -6,8 +6,6 @@ use gpui::{
     rgba, size, App, Bounds, CursorStyle, Entity, LineJoin, MouseButton, PathBuilder, PathStyle,
     Pixels, StrokeOptions, TextAlign, Window,
 };
-
-use audio_toolkit_ui::row;
 
 /// The sample function takes milliseconds relative to this trace's arrival.
 pub struct ImpulseTrace {
@@ -124,7 +122,10 @@ impl RenderOnce for ImpulsePlot {
         let caption =
             format!("Window {left:+.2} → {right:+.2} ms ({:.2})", right - left).replace('-', "−");
         div().flex().flex_col().size_full().child(plot).child(
-            row()
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
                 .h(px(15.))
                 .mb(px(5.))
                 .px(px(8.))

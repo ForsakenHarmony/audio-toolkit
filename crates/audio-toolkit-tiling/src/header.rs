@@ -2,7 +2,7 @@ use crate::{
     tile_menu::{MenuTrigger, TileMenu},
     Host, Pane, Rect, Tile, Viewport, TILE_HEADER_HEIGHT,
 };
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, svg, Context, Div, IntoElement};
 
 const DOWN: &[u8] = include_bytes!("../assets/icons/pane-down.svg");

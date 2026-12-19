@@ -4,7 +4,7 @@ use crate::{
     layout::{Rect, TileId},
     AudioToolkitApp,
 };
-use audio_toolkit_ui::theme::{with_alpha, THEME};
+use audio_toolkit_theme::{with_alpha, THEME};
 use gpui::{
     canvas, div, point, prelude::*, px, rgb, size, Bounds, Context, Div, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, RenderImage, ScrollEvent,

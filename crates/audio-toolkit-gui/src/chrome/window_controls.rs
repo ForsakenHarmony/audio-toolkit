@@ -1,4 +1,4 @@
-use audio_toolkit_ui::theme::{with_alpha, THEME};
+use audio_toolkit_theme::{with_alpha, THEME};
 use gpui::{
     div, prelude::*, px, rgb, App, IntoElement, Pixels, RenderOnce, Window, WindowControlArea,
 };

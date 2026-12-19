@@ -1,5 +1,5 @@
 use super::window_controls;
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 
 use gpui::{
     div, prelude::*, px, rgb, svg, Context, Div, Entity, Focusable, IntoElement, KeyDownEvent,

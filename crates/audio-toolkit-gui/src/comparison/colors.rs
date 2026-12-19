@@ -2,7 +2,7 @@ mod palette;
 
 use super::{Comparison, TraceSource};
 use crate::demo::{ANGLES, LISTENING, TRACES};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use palette::{distinct_color, sweep_color};
 use std::{collections::HashSet, sync::LazyLock};
 
