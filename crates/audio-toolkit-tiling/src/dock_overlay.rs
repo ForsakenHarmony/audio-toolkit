@@ -2,7 +2,7 @@ use crate::{
     docking::{Kind, Side, Targets},
     Axis, Host, Pane, Rect, Tile, Tiling, Viewport, GUTTER,
 };
-use audio_toolkit_ui::theme::{with_alpha, THEME};
+use audio_toolkit_theme::{with_alpha, THEME};
 use gpui::{
     div, prelude::*, px, rgb, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels,
     Point,

@@ -1,5 +1,5 @@
-use crate::theme::THEME;
 use crate::{control_bounds, Navigation};
+use audio_toolkit_theme::THEME;
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, rgb, AccessibleAction, Anchor, Bounds, Context,
     Div, KeyDownEvent, MouseButton, Pixels, Role,

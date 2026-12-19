@@ -4,8 +4,8 @@ use crate::{
     layout::{Pane, Rect, Tile},
     AudioToolkitApp,
 };
+use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::header::{row, setting};
-use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 

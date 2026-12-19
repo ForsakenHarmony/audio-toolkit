@@ -1,5 +1,5 @@
 //! Shared single-line editor with native text input, selection and clipboard support.
-use crate::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{
     canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
     DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,

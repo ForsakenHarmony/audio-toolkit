@@ -3,6 +3,7 @@ members = [
     "crates/audio-toolkit",
     "crates/audio-toolkit-gui",
     "crates/audio-toolkit-plots",
+    "crates/audio-toolkit-theme",
     "crates/audio-toolkit-tiling",
     "crates/audio-toolkit-ui",
 ]
@@ -18,6 +19,7 @@ publish = false
 [workspace.dependencies]
 audio-toolkit-gui = { path = "crates/audio-toolkit-gui" }
 audio-toolkit-plots = { path = "crates/audio-toolkit-plots" }
+audio-toolkit-theme = { path = "crates/audio-toolkit-theme" }
 audio-toolkit-tiling = { path = "crates/audio-toolkit-tiling" }
 audio-toolkit-ui = { path = "crates/audio-toolkit-ui" }
 gpui = { package = "gpui-fast", version = "0.1.23" }

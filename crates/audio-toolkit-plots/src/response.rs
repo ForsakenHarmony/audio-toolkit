@@ -1,5 +1,5 @@
 use super::{frequency_at, frequency_x, Plot, Series};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{point, px, rgb, PathBuilder, Window};
 
 #[derive(Clone, Copy)]

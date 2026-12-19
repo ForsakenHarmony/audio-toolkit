@@ -1,6 +1,6 @@
 use super::{button, row, Drag};
 use crate::{layout::TileId, AudioToolkitApp};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 use gpui::{
     div, prelude::*, px, rgb, Context, CursorStyle, Div, Entity, Focusable, KeyDownEvent,

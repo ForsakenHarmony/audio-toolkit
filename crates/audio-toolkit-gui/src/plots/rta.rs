@@ -2,7 +2,7 @@
 use super::{frequency_plot, Comparison, NYQUIST_HZ};
 use crate::history::History;
 use audio_toolkit_plots::{frequency_x, Spectrum};
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::IntoElement;
 use std::rc::Rc;
 

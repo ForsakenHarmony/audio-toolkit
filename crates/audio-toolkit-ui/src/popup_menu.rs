@@ -1,5 +1,6 @@
 //! Anchored action menus. Each open menu owns its focus and keyboard selection.
-use crate::{theme::THEME, Navigation};
+use crate::Navigation;
+use audio_toolkit_theme::THEME;
 use gpui::{
     anchored, deferred, div, prelude::*, px, rgb, svg, App, Context, Div, FocusHandle,
     KeyDownEvent, MouseButton, Pixels, Point, Role, Stateful, Window,

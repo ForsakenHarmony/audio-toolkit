@@ -4,7 +4,7 @@ use crate::{
     demo::{ANGLES, LISTENING},
     AudioToolkitApp,
 };
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
 
 #[derive(Default)]

@@ -50,7 +50,7 @@ impl AudioToolkitApp {
         reserve_window_controls: bool,
     ) -> Self {
         crate::shortcuts::install(cx);
-        audio_toolkit_ui::theme::load_fonts(cx);
+        audio_toolkit_theme::load_fonts(cx);
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let workspace = Workspace::default();
@@ -175,7 +175,7 @@ impl Render for AudioToolkitApp {
         )
         .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
-        let root = self.bind_actions(audio_toolkit_ui::theme::root_style(root), cx);
+        let root = self.bind_actions(audio_toolkit_theme::root_style(root), cx);
         self.bind_shortcuts(root, window, cx)
             .track_focus(&self.focus_handle)
             .when_some(self.drag, |root, drag| self.track_drag(root, drag, cx))

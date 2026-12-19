@@ -24,7 +24,8 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `crates/audio-toolkit-gui/`: desktop workspace, layout presets, pane content, controls and simulated data.
 - `crates/audio-toolkit-plots/`: frequency and impulse plotting.
 - `crates/audio-toolkit-tiling/`: split layouts, docking, tile controls and undo.
-- `crates/audio-toolkit-ui/`: GPUI controls, theme and bundled fonts.
+- `crates/audio-toolkit-ui/`: GPUI controls.
+- `crates/audio-toolkit-theme/`: static theme and bundled fonts.
 - `docs/roadmap.md`: internal product roadmap.
 - `docs/ideas.md`: unscheduled idea pool.
 - `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.

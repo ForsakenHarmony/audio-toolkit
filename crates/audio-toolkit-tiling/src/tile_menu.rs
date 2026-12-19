@@ -1,6 +1,7 @@
 //! One compact action menu for both the persistent header button and right-click.
 use crate::{docking::Side, Host, Pane, Rect, Tile, TileId, Viewport, GUTTER, TILE_HEADER_HEIGHT};
-use audio_toolkit_ui::{theme::THEME, MenuItem, MenuSpec};
+use audio_toolkit_theme::THEME;
+use audio_toolkit_ui::{MenuItem, MenuSpec};
 use gpui::{div, point, prelude::*, px, rgb, Context, Div, Pixels, Point, Window};
 
 const WIDTH: f32 = 154.;

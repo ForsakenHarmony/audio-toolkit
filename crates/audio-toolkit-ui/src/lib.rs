@@ -10,7 +10,6 @@ mod inline_editor;
 mod navigation;
 mod popup_menu;
 mod switch;
-pub mod theme;
 
 pub use button::button;
 pub use dropdown::{Dropdown, OpenDropdown};

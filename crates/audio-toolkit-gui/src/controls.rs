@@ -9,7 +9,7 @@ mod tests;
 mod transfer;
 mod transport;
 
-use audio_toolkit_ui::theme::THEME;
+use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{button, control_bounds, leader, row};
 use gpui::{div, prelude::*, px, rgb, Div, Window};
 

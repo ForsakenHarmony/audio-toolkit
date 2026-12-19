@@ -1,5 +1,5 @@
 use super::Plot;
-use audio_toolkit_ui::theme::{with_alpha, THEME};
+use audio_toolkit_theme::{with_alpha, THEME};
 use gpui::{fill, linear_color_stop, linear_gradient, rgb, Window};
 
 impl Plot {

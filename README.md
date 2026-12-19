@@ -10,7 +10,7 @@ Click a project row to select A and Shift-click another to select B. Drag the pa
 
 ## Desktop theme
 
-[The shared Rust theme](crates/audio-toolkit-ui/src/theme.rs) defines colors, typography, corner radii and opacity for controls, panes and plots. Edit `THEME` and rebuild to change the appearance. Sizes use logical pixels.
+[The shared Rust theme](crates/audio-toolkit-theme/src/lib.rs) defines colors, typography, corner radii and opacity for controls, panes and plots. Edit `THEME` and rebuild to change the appearance. Sizes use logical pixels.
 
 ## Workspace
 
@@ -20,9 +20,10 @@ Click a project row to select A and Shift-click another to select B. Drag the pa
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Owns windows, commands, tabs, pane content, layout presets, comparison state and demo data. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
 | [audio-toolkit-tiling](crates/audio-toolkit-tiling/src/lib.rs) | Arranges panes and handles docking, resizing, tile actions and undo within each layout. |
-| [audio-toolkit-ui](crates/audio-toolkit-ui/src/lib.rs) | Provides controls, the palette and fonts on top of GPUI Fast and GPUI Base. |
+| [audio-toolkit-theme](crates/audio-toolkit-theme/src/lib.rs) | Supplies the static theme and bundled fonts. |
+| [audio-toolkit-ui](crates/audio-toolkit-ui/src/lib.rs) | Provides controls on top of GPUI Fast and GPUI Base. |
 
-The GUI supplies pane types, settings and presets to the tiling library. Both tiling and plots use shared UI styles and controls. The libraries are independent of the GUI and executable.
+The GUI supplies pane types, settings and presets to the tiling library. Tiling and plots use the shared theme. Tiling also uses UI controls. The libraries are independent of the GUI and executable.
 
 ## Verify
 

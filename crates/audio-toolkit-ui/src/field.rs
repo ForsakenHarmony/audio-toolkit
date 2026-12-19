@@ -1,4 +1,4 @@
-use crate::theme::THEME;
+use audio_toolkit_theme::THEME;
 use gpui::{canvas, div, fill, point, prelude::*, px, rgb, size, Bounds, Div, Pixels};
 use std::{cell::Cell, rc::Rc};
 
