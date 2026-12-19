@@ -1,11 +1,11 @@
 # Compare the HTML reference with the native workspace
 
-Run from this directory on a Mac with Metal, Rust 1.100 or newer and Node 20 or newer. The first run builds the Rust example. All captures use local files and simulated data.
+Run from this directory on a Mac with Metal, Rust 1.100 or newer, Node 20 or newer and pnpm 12. The first run builds the Rust example. All captures use local files and simulated data.
 
 ```sh
-npm ci
-npx playwright install chromium
-npm run visual
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm run visual
 ```
 
 To use an installed Chromium instead, skip the browser install and set `CHROMIUM_PATH` to the executable. Use the same browser build and platform when comparing runs.
@@ -27,10 +27,10 @@ Each size in [the output directory](../../target/visual-tests/) contains the fol
 Start at 1440 × 900. Check the compact layouts at 1100 × 700 and 1100 × 640. Both versions fold spectrograph history at the shortest height. The prototype clock stops before the first simulation tick. The native example opens Compare with the same two traces and cursor pinned at 1,600 Hz.
 
 ```sh
-npm test
-npm run reference
-npm run compare -- --check-geometry
-npm run compare -- --region titlebar
+pnpm test
+pnpm run reference
+pnpm run compare --check-geometry
+pnpm run compare --region titlebar
 ```
 
 The test captures the HTML workspace twice in independent browser contexts, then shifts a grip by one physical pixel and checks that the difference stays inside Magnitude. Run `reference` when the prototype changes. Run `compare` repeatedly while editing Rust. It reuses the saved HTML reference and captures the native app again. Omit `--region` to regenerate all pane crops. The region names come from `reference.json`.
@@ -51,7 +51,7 @@ for size in 1440x900 1100x700 1100x640; do
   mkdir "$baseline/$size"
   cp "../../target/visual-tests/$size/native.png" "$baseline/$size/"
 done
-npm run compare -- --baseline "$baseline"
+pnpm run compare --baseline "$baseline"
 ```
 
 This checks fresh native renders against the saved PNGs and exits with a failure if pixels changed. It still uses the HTML region coordinates. Keep the same reference for region checks. Generated files under `target` are disposable.

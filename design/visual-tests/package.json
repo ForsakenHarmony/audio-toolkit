@@ -2,8 +2,9 @@
   "name": "audio-toolkit-visual-tests",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "visual": "npm run reference && npm run compare",
+    "visual": "pnpm run reference && pnpm run compare",
     "reference": "node capture.mjs",
     "compare": "node compare.mjs",
     "test": "node --test"
