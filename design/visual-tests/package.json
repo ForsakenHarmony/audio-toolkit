@@ -1,0 +1,16 @@
+{
+  "name": "audio-toolkit-visual-tests",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.11.2",
+  "scripts": {
+    "visual": "pnpm run reference && pnpm run compare",
+    "reference": "node capture.mjs",
+    "compare": "node compare.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "pngjs": "7.0.0"
+  }
+}
