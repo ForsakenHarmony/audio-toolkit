@@ -55,7 +55,7 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 
 ## Pull Requests
 
-PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. Include screenshots or recordings for UI changes and list the verification commands you ran.
+PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran. Attach screenshots or recordings directly to the PR for UI changes. Never commit PNG files.
 
 ## Planned Architecture
 
