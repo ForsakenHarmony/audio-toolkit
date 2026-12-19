@@ -31,8 +31,8 @@ The app runs on [simulated responses](../crates/audio-toolkit-gui/src/demo.rs) a
 | Area | Rust | HTML reference |
 | --- | --- | --- |
 | Project name, layout tabs and commands | [Workspace](../crates/audio-toolkit-gui/src/workspace.rs), [title bar](../crates/audio-toolkit-gui/src/chrome/titlebar.rs) and [key bindings](../crates/audio-toolkit-gui/src/shortcuts.rs) | [Title bar](../design/prototypes/titlebar.js) |
-| Pane placement, divider positions and compact layouts | [Layout](../crates/audio-toolkit-gui/src/layout.rs) and [pane frame](../crates/audio-toolkit-gui/src/pane.rs) | [Layout](../design/prototypes/layout.js) |
-| Tile actions and drop targets | [Actions](../crates/audio-toolkit-gui/src/tile_menu.rs), [popup menu](../crates/audio-toolkit-ui/src/popup_menu.rs), [targets](../crates/audio-toolkit-gui/src/layout/docking.rs) and [overlay](../crates/audio-toolkit-gui/src/dock_overlay.rs) | [Docking](../design/prototypes/docking.js) |
+| Pane placement, divider positions and compact layouts | [Presets](../crates/audio-toolkit-gui/src/layout/presets.rs), [layout](../crates/audio-toolkit-tiling/src/layout.rs), [dividers](../crates/audio-toolkit-tiling/src/divider.rs) and [pane frame](../crates/audio-toolkit-tiling/src/frame.rs) | [Layout](../design/prototypes/layout.js) |
+| Tile actions and drop targets | [Actions](../crates/audio-toolkit-tiling/src/tile_menu.rs), [popup menu](../crates/audio-toolkit-ui/src/popup_menu.rs), [targets](../crates/audio-toolkit-tiling/src/layout/docking.rs) and [overlay](../crates/audio-toolkit-tiling/src/dock_overlay.rs) | [Docking](../design/prototypes/docking.js) |
 | A/B selection, visible traces and cursor readings | [Comparison](../crates/audio-toolkit-gui/src/comparison.rs) and [selection](../crates/audio-toolkit-gui/src/comparison/selection.rs) | [Comparison](../design/prototypes/compare.js) |
 | Simulated data and presentation | [Demo](../crates/audio-toolkit-gui/src/demo.rs) and [plot adapters](../crates/audio-toolkit-gui/src/plots.rs) | [Demo](../design/prototypes/demo.js) |
 | Frequency axis, grid, response curves and edge fades | [Frequency plots](../crates/audio-toolkit-plots/src/lib.rs) | [Plot drawing](../design/prototypes/plots.js) |
@@ -40,7 +40,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-gui/src/demo.rs) a
 | Live and Transfer | [Panels](../crates/audio-toolkit-gui/src/controls.rs) and [reusable controls](../crates/audio-toolkit-ui/src/lib.rs) | [Controls](../design/prototypes/controls.js) |
 | Spectrograph timeline | [History](../crates/audio-toolkit-gui/src/history.rs) | [History](../design/prototypes/history.js) |
 
-Each layout stores tile positions, plot settings, focus and its own undo history. Every layout reads the same comparison. The GUI supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
+Each tab owns a [tiling state](../crates/audio-toolkit-tiling/src/tiling.rs) with tile positions, plot settings, focus and its own undo history. The [GUI](../crates/audio-toolkit-gui/src/app.rs) supplies the [pane content](../crates/audio-toolkit-gui/src/pane.rs) and [header controls](../crates/audio-toolkit-gui/src/header.rs). Every layout reads the same comparison. The GUI supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
 
 The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
 

@@ -5,6 +5,7 @@ use crate::{
     layout::{Pane, Tile},
     AudioToolkitApp,
 };
+use audio_toolkit_tiling::Pane as _;
 use audio_toolkit_ui::theme::THEME;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div};
@@ -13,7 +14,10 @@ impl AudioToolkitApp {
     pub(super) fn legend(&self, tile: Tile, width: f32, cx: &mut Context<Self>) -> Div {
         let pane = tile.pane;
         let c = &self.comparison;
-        let coherence = tile.coherence.unwrap_or(c.display.coherence_overlay);
+        let coherence = tile
+            .settings
+            .coherence
+            .unwrap_or(c.display.coherence_overlay);
         let mag = pane == Pane::Magnitude;
         let available = (width - if mag { 278. } else { 210. }).max(0.);
         let count = c.visible().count();
@@ -32,7 +36,7 @@ impl AudioToolkitApp {
             .text_size(px(THEME.font.compact))
             .children(c.visible().take(limit).map(|id| {
                 let trace = c.trace(id);
-                let r = c.reading_wrapped(id, c.cursor_hz, tile.wrap);
+                let r = c.reading_wrapped(id, c.cursor_hz, tile.settings.wrap);
                 let low = r.is_some_and(|r| r.low());
                 let value = r
                     .map(|r| {
@@ -87,14 +91,14 @@ impl AudioToolkitApp {
                 "range",
                 "Magnitude range",
                 &["±12 dB", "±18 dB", "±24 dB"],
-                (tile.range as usize - 12) / 6,
+                (tile.settings.range as usize - 12) / 6,
             )
         } else {
             Dropdown::new(
                 "wrap",
                 "Phase wrap",
                 &["±180°", "−360 … 0°"],
-                usize::from(tile.wrap == 360.),
+                usize::from(tile.settings.wrap == 360.),
             )
         };
         row()
@@ -126,7 +130,8 @@ impl AudioToolkitApp {
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
-                                .edit_plot(tile.id, |t| t.coherence = Some(!coherence));
+                                .tiling_mut()
+                                .edit_settings(tile.id, |t| t.coherence = Some(!coherence));
                             cx.notify();
                         })),
                 )
@@ -138,7 +143,7 @@ impl AudioToolkitApp {
                     setting(scale.value()).px(px(3.)),
                     cx,
                     move |this, index, _| {
-                        this.workspace.edit_plot(tile.id, |tile| {
+                        this.workspace.tiling_mut().edit_settings(tile.id, |tile| {
                             if mag {
                                 tile.range = [12., 18., 24.][index];
                             } else {

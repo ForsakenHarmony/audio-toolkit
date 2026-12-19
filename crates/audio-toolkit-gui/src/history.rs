@@ -355,7 +355,7 @@ impl AudioToolkitApp {
                         cx.notify();
                     })),
             )
-            .when(self.workspace.layout().can_fold_history(id), |s| {
+            .when(self.workspace.layout().can_fold(id), |s| {
                 s.child(
                     div()
                         .id("fold-history")
@@ -365,8 +365,7 @@ impl AudioToolkitApp {
                         .hover(|s| s.bg(rgb(THEME.colors.hover)))
                         .child(if rect.h <= 46. { "⌃" } else { "⌄" })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.workspace.remember();
-                            this.workspace.layout_mut().fold_history = Some(rect.h > 46.);
+                            this.workspace.tiling_mut().set_folded(id, rect.h > 46.);
                             cx.notify();
                         })),
                 )

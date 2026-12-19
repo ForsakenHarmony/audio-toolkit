@@ -51,6 +51,7 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
             .layout()
             .active()
             .unwrap()
+            .settings
             .range),
         18.
     );
@@ -65,12 +66,12 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
     cx.read(|cx| {
         let app = window.read(cx).unwrap();
         let tile = |p: Pane| app.workspace.layout().tile(TileId(p as usize)).unwrap();
-        assert_eq!(tile(Pane::Magnitude).range, 24.);
-        assert_eq!(tile(Pane::Phase).wrap, 360.);
+        assert_eq!(tile(Pane::Magnitude).settings.range, 24.);
+        assert_eq!(tile(Pane::Phase).settings.wrap, 360.);
         assert_eq!(app.history.span, 5.);
         assert_eq!(
             app.comparison
-                .impulse_duration(tile(Pane::Impulse).impulse_duration),
+                .impulse_duration(tile(Pane::Impulse).settings.impulse_duration),
             Some(24)
         );
         assert!(app.comparison.pinned);
@@ -170,6 +171,7 @@ fn layouts_share_comparison_and_keyboard_navigation_is_scoped_to_tabs() {
             .layout()
             .active()
             .unwrap()
+            .settings
             .banding),
         3
     );

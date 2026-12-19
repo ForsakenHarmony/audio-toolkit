@@ -1,5 +1,5 @@
 use crate::{
-    layout::{Pane, Rect},
+    layout::{viewport, Pane},
     test_support::{click, setup},
 };
 use gpui::{point, px, size, Modifiers, MouseButton};
@@ -60,7 +60,7 @@ fn picker_changes_one_view_and_actions_address_the_clicked_copy() {
             .unwrap()
             .workspace
             .layout()
-            .geometry(Rect::workspace(1100., 700.))
+            .geometry(viewport(1100., 700.))
             .panes
             .into_iter()
             .find(|(t, _)| t.pane == Pane::Phase)
@@ -74,7 +74,7 @@ fn picker_changes_one_view_and_actions_address_the_clicked_copy() {
                 .unwrap()
                 .workspace
                 .layout()
-                .geometry(Rect::workspace(1100., 700.))
+                .geometry(viewport(1100., 700.))
                 .panes
                 .iter()
                 .filter(|(t, _)| t.pane == Pane::Phase)
@@ -95,7 +95,7 @@ fn picker_changes_one_view_and_actions_address_the_clicked_copy() {
         .unwrap()
         .workspace
         .layout()
-        .geometry(Rect::workspace(1100., 700.))
+        .geometry(viewport(1100., 700.))
         .panes
         .contains(&original)));
     click(&mut ui, "layout-Undo");
@@ -114,7 +114,7 @@ fn actions_menu_and_header_zoom_do_not_shift_controls() {
                 .unwrap()
                 .workspace
                 .layout()
-                .maximized
+                .maximized()
                 .is_some()
         })
     };
@@ -162,7 +162,7 @@ fn drag_to_workspace_rail_and_alt_copy_and_cancel() {
                 .unwrap()
                 .workspace
                 .layout()
-                .geometry(Rect::workspace(1100., 700.))
+                .geometry(viewport(1100., 700.))
                 .panes
                 .len()
         })
@@ -187,10 +187,10 @@ fn drag_to_workspace_rail_and_alt_copy_and_cancel() {
         let active = cx.read(|cx| {
             let layout = window.read(cx).unwrap().workspace.layout();
             layout
-                .geometry(Rect::workspace(1100., 700.))
+                .geometry(viewport(1100., 700.))
                 .panes
                 .into_iter()
-                .find(|(tile, _)| Some(tile.id) == layout.focused)
+                .find(|(tile, _)| Some(tile.id) == layout.focused())
                 .unwrap()
         });
         assert_eq!(active.0.pane, Pane::Phase, "copy={copy} cancel={cancel}");
@@ -214,7 +214,7 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
             let app = window.read(cx).unwrap();
             let c = &app.comparison;
             (
-                app.workspace.layout().focused,
+                app.workspace.layout().focused(),
                 c.a(),
                 c.b(),
                 c.pinned,
@@ -263,7 +263,7 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
     let moved = ui.debug_bounds("divider-Response").unwrap().center();
     assert!(moved.y > response.y && moved.y < end.y);
     assert_eq!(state(), unpinned);
-    assert!(cx.read(|cx| window.read(cx).unwrap().resize.is_none()));
+    assert!(cx.read(|cx| !window.read(cx).unwrap().workspace.tiling().dragging()));
 
     ui.simulate_event(gpui::MouseDownEvent {
         button: MouseButton::Left,
@@ -299,11 +299,11 @@ fn copies_have_independent_range_menus_and_plot_settings() {
             .unwrap()
             .workspace
             .layout()
-            .geometry(Rect::workspace(1100., 700.))
+            .geometry(viewport(1100., 700.))
             .panes
             .into_iter()
             .filter(|(t, _)| t.pane == Pane::Magnitude)
-            .map(|(t, _)| t.range)
+            .map(|(t, _)| t.settings.range)
             .collect::<Vec<_>>()
     });
     assert_eq!(ranges, [12., 24.]);
@@ -338,6 +338,7 @@ fn compass_drop_splits_only_the_hovered_tile_and_undo_restores_the_layout() {
                 .layout()
                 .active()
                 .unwrap()
+                .settings
                 .range
         })
     };
@@ -347,7 +348,7 @@ fn compass_drop_splits_only_the_hovered_tile_and_undo_restores_the_layout() {
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), mag);
     ui.simulate_keystrokes("ctrl-z");
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), original);
-    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.can_undo()));
+    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.tiling().can_undo()));
 }
 
 #[test]
@@ -362,7 +363,7 @@ fn tile_picker_navigates_from_the_current_view_and_returns_focus() {
     assert!(ui.debug_bounds("pane-magnitude").is_none());
     ui.simulate_keystrokes("ctrl-z");
     assert!(ui.debug_bounds("pane-magnitude").is_some());
-    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.can_undo()));
+    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.tiling().can_undo()));
 }
 
 #[test]
@@ -382,7 +383,7 @@ fn switching_popup_triggers_dismisses_the_previous_menu() {
 #[test]
 fn plot_undo_skips_no_ops_and_is_scoped_to_the_active_layout() {
     let (cx, window, mut ui) = setup();
-    let can_undo = || cx.read(|cx| window.read(cx).unwrap().workspace.can_undo());
+    let can_undo = || cx.read(|cx| window.read(cx).unwrap().workspace.tiling().can_undo());
     click(&mut ui, "range");
     click(&mut ui, "range-option-1");
     assert!(!can_undo());
@@ -420,7 +421,7 @@ fn workspace_bindings_respect_editors_menus_and_key_repeat() {
     });
     cx.read(|cx| {
         let app = window.read(cx).unwrap();
-        assert!(app.workspace.can_undo());
+        assert!(app.workspace.tiling().can_undo());
         assert_eq!(app.comparison.saved_ids().len(), 0);
         assert!(!app.transport.paused);
     });

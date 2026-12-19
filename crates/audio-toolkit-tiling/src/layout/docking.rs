@@ -1,9 +1,12 @@
 //! Candidates are actual layouts. The preview and drop therefore use identical geometry.
-use super::{Axis, Divider, Geometry, Layout, Node, Rect, Split, SplitId, Tile, TileId, GUTTER};
+use super::{
+    Axis, Divider, Geometry, Layout, Node, Pane, Rect, Split, SplitId, Tile, TileId, Viewport,
+    GUTTER,
+};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Side {
+pub enum Side {
     Left,
     Top,
     Right,
@@ -30,8 +33,14 @@ impl Side {
     }
 }
 
-impl Layout {
-    fn split(&mut self, target: Option<TileId>, tile: Tile, side: Side) {
+impl<P: Pane> Layout<P> {
+    /// Compare tile order and axis changes independently of divider sizes
+    /// and equivalent nesting along a single axis.
+    pub fn arrangement(&self) -> impl Eq + std::hash::Hash {
+        self.root.arrangement()
+    }
+
+    fn split(&mut self, target: Option<TileId>, tile: Tile<P>, side: Side) {
         let id = SplitId::Custom(self.new_id().0);
         let node = match target {
             Some(id) => self.root.leaf_mut(id).expect("existing destination tile"),
@@ -48,16 +57,20 @@ impl Layout {
         };
     }
 
-    pub fn duplicate(&mut self, mut tile: Tile, side: Side) {
-        let original = tile.id;
+    /// Duplicate the current settings of a tile that still exists.
+    pub fn duplicate(&mut self, original: TileId, side: Side) -> bool {
+        let Some(mut tile) = self.tile(original) else {
+            return false;
+        };
         tile.id = self.new_id();
         self.split(Some(original), tile, side);
         self.focused = Some(tile.id);
         self.maximized = None;
+        true
     }
 
     // Insert between both subtrees of a split, keeping their relative proportions.
-    fn insert(&mut self, edge: Divider, tile: Tile) {
+    fn insert(&mut self, edge: Divider, tile: Tile<P>) {
         let length = (edge.span - GUTTER).max(1.);
         let cap = if edge.axis == Axis::X { 310. } else { 235. };
         let span = (length / 3.)
@@ -85,7 +98,7 @@ fn minimum(axis: Axis) -> f32 {
     }
 }
 
-fn branch(id: SplitId, axis: Axis, fraction: f32, children: [Node; 2]) -> Node {
+fn branch<P: Pane>(id: SplitId, axis: Axis, fraction: f32, children: [Node<P>; 2]) -> Node<P> {
     Node::Split(Box::new(Split {
         id,
         axis,
@@ -93,6 +106,8 @@ fn branch(id: SplitId, axis: Axis, fraction: f32, children: [Node; 2]) -> Node {
         minimum: [minimum(axis); 2],
         ratio: Some(fraction),
         initial_ratio: Some(0.5),
+        fold: None,
+        allow_small_default: false,
         default_size: match axis {
             Axis::X => |_, bounds| bounds.w / 2.,
             Axis::Y => |_, bounds| bounds.h / 2.,
@@ -100,20 +115,11 @@ fn branch(id: SplitId, axis: Axis, fraction: f32, children: [Node; 2]) -> Node {
     }))
 }
 
-impl Node {
-    fn split_mut(&mut self, id: SplitId) -> Option<&mut Split> {
-        let Self::Split(s) = self else { return None };
-        if s.id == id {
-            Some(s)
-        } else {
-            s.children.iter_mut().find_map(|n| n.split_mut(id))
-        }
-    }
-
+impl<P: Pane> Node<P> {
     // A | (B | C) and (A | B) | C give the same destination. Ignore sizing
     // and same-axis nesting, but retain each change of axis and each tile ID.
-    pub(super) fn arrangement(&self) -> String {
-        fn visit(node: &Node, parent: Option<Axis>, out: &mut String) {
+    fn arrangement(&self) -> String {
+        fn visit<P: Pane>(node: &Node<P>, parent: Option<Axis>, out: &mut String) {
             match node {
                 Node::Empty => (),
                 Node::Leaf(t) => {
@@ -141,27 +147,27 @@ impl Node {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Kind {
+pub enum Kind {
     Outer(Side),
     Shared(Axis, Rect),
     Compass(Side),
 }
 
-pub(crate) struct Target {
+pub struct Target<P: Pane> {
     pub kind: Kind,
     pub rect: Rect,
-    pub result: Layout,
+    pub result: Layout<P>,
 }
 
-pub(crate) struct Targets {
-    workspace: Rect,
-    original: Geometry,
-    base: Layout,
-    moving: Tile,
+pub struct Targets<P: Pane> {
+    viewport: Viewport,
+    original: Geometry<P>,
+    base: Layout<P>,
+    moving: Tile<P>,
     reserved: HashSet<String>,
-    rails: Vec<Target>,
-    pub(super) outer: Vec<Target>,
-    local: Vec<Target>,
+    rails: Vec<Target<P>>,
+    outer: Vec<Target<P>>,
+    local: Vec<Target<P>>,
     hovered: Option<TileId>,
     pub selected: Option<usize>,
 }
@@ -191,9 +197,18 @@ impl Rect {
     }
 }
 
-impl Targets {
-    pub fn new(layout: &Layout, mut moving: Tile, copy: bool, workspace: Rect) -> Self {
-        let original = layout.geometry(workspace);
+impl<P: Pane> Targets<P> {
+    /// Resolve the source from the current layout so a stale drag cannot
+    /// bring back a closed tile or overwrite its settings.
+    pub fn for_tile(
+        layout: &Layout<P>,
+        id: TileId,
+        copy: bool,
+        viewport: Viewport,
+    ) -> Option<Self> {
+        let mut moving = layout.tile(id)?;
+        let workspace = viewport.bounds();
+        let original = layout.geometry(viewport);
         let mut base = layout.clone();
         if copy {
             moving.id = base.new_id();
@@ -224,7 +239,7 @@ impl Targets {
         }
         // Position rails on the visible split, but compute insertions on the tree
         // after removing the source. Its immediate parent no longer exists there.
-        let remaining = base.geometry(workspace);
+        let remaining = base.geometry(viewport);
         for edge in &original.dividers {
             let Some(&divider) = remaining.dividers.iter().find(|d| d.id == edge.id) else {
                 continue;
@@ -239,8 +254,8 @@ impl Targets {
                 });
             }
         }
-        Self {
-            workspace,
+        Some(Self {
+            viewport,
             original,
             base,
             moving,
@@ -250,10 +265,10 @@ impl Targets {
             local: Vec::new(),
             hovered: None,
             selected: None,
-        }
+        })
     }
 
-    fn hover(&mut self, hover: Option<(Tile, Rect)>) {
+    fn hover(&mut self, hover: Option<(Tile<P>, Rect)>) {
         let id = hover.map(|(tile, _)| tile.id);
         if id == self.hovered {
             return;
@@ -319,16 +334,16 @@ impl Targets {
         Some((rect.x + rect.w / 2., rect.y + rect.h / 2.))
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Target> {
+    pub fn iter(&self) -> impl Iterator<Item = &Target<P>> {
         self.outer.iter().chain(&self.local)
     }
-    pub fn choice(&self) -> Option<&Target> {
+    pub fn choice(&self) -> Option<&Target<P>> {
         self.iter().nth(self.selected?)
     }
     pub fn preview(&self) -> Option<Rect> {
         self.choice()?
             .result
-            .geometry(self.workspace)
+            .geometry(self.viewport)
             .panes
             .into_iter()
             .find(|(t, _)| t.id == self.moving.id)
@@ -336,8 +351,8 @@ impl Targets {
     }
 
     pub fn update(&mut self, x: f32, y: f32) {
-        let w = self.workspace;
-        let hit = |t: &Target| t.rect.contains(x, y, 2.);
+        let w = self.viewport.bounds();
+        let hit = |t: &Target<P>| t.rect.contains(x, y, 2.);
         let edges = [x, y, w.w - x, w.h - y];
         let nearest = (0..4)
             .min_by(|&a, &b| edges[a].total_cmp(&edges[b]))

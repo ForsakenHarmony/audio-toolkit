@@ -1,4 +1,4 @@
-use crate::{comparison::Comparison, menu::Trigger, AudioToolkitApp};
+use crate::{comparison::Comparison, AudioToolkitApp};
 use audio_toolkit_ui::{MenuItem, MenuSpec};
 use gpui::{Context, Pixels, Point, Window};
 
@@ -36,8 +36,8 @@ impl AudioToolkitApp {
             items,
             highlighted: Some(0),
         };
-        self.show_menu(
-            Trigger::Trace,
+        self.show_popup(
+            None,
             menu,
             move |this, run, cx| {
                 this.edit(cx, |c| run(c, id));

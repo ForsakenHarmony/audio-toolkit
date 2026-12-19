@@ -2,14 +2,13 @@ use crate::{
     chrome,
     comparison::Comparison,
     controls,
-    divider::Resize,
-    layout::{Rect, TileId},
-    metrics::GUTTER,
+    layout::{viewport, Pane, Rect, Tile, TileId},
     workspace::{Rename, Workspace},
     CloseWindow,
 };
+use audio_toolkit_tiling::{Host, MenuTrigger, Pane as _, Tiling};
 use gpui::{
-    div, prelude::*, px, Bounds, Context, Div, FocusHandle, IntoElement, Pixels, Render, Window,
+    div, prelude::*, Bounds, Context, Div, FocusHandle, IntoElement, Pixels, Render, Window,
 };
 use std::rc::Rc;
 
@@ -21,7 +20,6 @@ pub struct AudioToolkitApp {
     pub(crate) comparison: Rc<Comparison>,
     pub(crate) transport: controls::Transport,
     pub(crate) history: crate::history::History,
-    pub(crate) docking: Option<crate::dock_overlay::DockDrag>,
     pub(crate) menu: Option<crate::menu::OpenMenu>,
 
     pub(crate) focus_handle: FocusHandle,
@@ -30,7 +28,6 @@ pub struct AudioToolkitApp {
     pub(crate) dropdown: Option<(TileId, audio_toolkit_ui::OpenDropdown)>,
     pub(crate) drag: Option<controls::Drag>,
     pub(crate) delay_edit: Option<controls::DelayEdit>,
-    pub(crate) resize: Option<Resize>,
 
     reserve_window_controls: bool,
     layout_observer: Option<LayoutObserver>,
@@ -62,7 +59,7 @@ impl AudioToolkitApp {
             if this.menu.is_some() {
                 window.focus(&this.focus_handle, cx);
             }
-            if this.dropdown.is_some() || this.menu.is_some() || this.docking.is_some() {
+            if this.dropdown.is_some() || this.menu.is_some() || this.tiling().docking() {
                 this.clear_tile_interactions();
                 cx.notify();
             }
@@ -73,7 +70,6 @@ impl AudioToolkitApp {
             comparison: Rc::new(Comparison::default()),
             transport: controls::Transport::default(),
             history: crate::history::History::new(),
-            docking: None,
             menu: None,
             focus_handle,
             title: chrome::TitleBar::new(cx.focus_handle()),
@@ -83,7 +79,6 @@ impl AudioToolkitApp {
             delay_edit: None,
             reserve_window_controls,
             layout_observer: None,
-            resize: None,
         }
     }
 
@@ -110,14 +105,11 @@ impl AudioToolkitApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &chrome::ToggleMaximize, _, cx| {
-                let layout = this.workspace.layout_mut();
-                if let Some(id) = layout.focused {
-                    layout.toggle_maximize(id);
-                }
+                this.tiling_mut().toggle_maximize();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &chrome::ResetLayout, _, cx| {
-                this.workspace.reset();
+                this.tiling_mut().reset();
                 this.clear_tile_interactions();
                 cx.notify();
             }))
@@ -158,15 +150,14 @@ impl AudioToolkitApp {
     }
 
     pub(crate) fn clear_tile_interactions(&mut self) {
-        self.docking = None;
-        self.resize = None;
+        self.tiling_mut().cancel_drag();
         self.menu = None;
         self.dropdown = None;
     }
 
     fn undo_layout(&mut self, cx: &mut Context<Self>) {
         self.clear_tile_interactions();
-        self.workspace.undo();
+        self.tiling_mut().undo();
         cx.notify();
     }
 }
@@ -174,40 +165,15 @@ impl AudioToolkitApp {
 impl Render for AudioToolkitApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
-        let workspace = Rect::workspace(size.width.into(), size.height.into());
-        let geometry = self.workspace.layout().geometry(workspace);
-        let panes = self
-            .layout_group(geometry.panes.iter().map(|(tile, _)| tile.pane.key()))
-            .absolute()
-            .inset_0()
-            .children(
-                geometry
-                    .panes
-                    .into_iter()
-                    .map(|(tile, rect)| self.pane(tile, rect, window, cx)),
-            );
-        let content = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .mx(px(GUTTER))
-            .child(panes)
-            .when(self.workspace.layout().focused.is_none(), |s| {
-                s.child(self.empty_layout(cx))
-            })
-            .children(
-                geometry
-                    .dividers
-                    .into_iter()
-                    .map(|divider| self.divider(divider, cx)),
-            )
-            .when_some(self.resize, |s, resize| {
-                s.child(self.resize_layer(resize, cx))
-            })
-            .when_some(self.docking.as_ref(), |s, drag| {
-                s.child(drag.layer(workspace, cx))
-            })
-            .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
+        let viewport = viewport(size.width.into(), size.height.into());
+        let content = audio_toolkit_tiling::surface(
+            self,
+            viewport,
+            |panes| self.layout_group(panes.iter().map(|(tile, _)| tile.pane.key())),
+            window,
+            cx,
+        )
+        .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
         let root = self.bind_actions(audio_toolkit_ui::theme::root_style(root), cx);
         self.bind_shortcuts(root, window, cx)
@@ -224,8 +190,8 @@ impl Render for AudioToolkitApp {
                     .layout()
                     .active()
                     .map_or("No tiles", |t| t.pane.name()),
-                self.workspace.can_undo(),
-                self.workspace.layout().maximized.is_some(),
+                self.tiling().can_undo(),
+                self.workspace.layout().maximized().is_some(),
                 self.comparison.pinned,
                 self.transport.status(),
                 cx,
@@ -236,3 +202,55 @@ impl Render for AudioToolkitApp {
 // GPUI only records debug selector bounds in debug builds.
 #[cfg(all(test, debug_assertions))]
 mod tests;
+
+impl Host for AudioToolkitApp {
+    type Pane = Pane;
+
+    fn tiling(&self) -> &Tiling<Pane> {
+        self.workspace.tiling()
+    }
+
+    fn tiling_mut(&mut self) -> &mut Tiling<Pane> {
+        self.workspace.tiling_mut()
+    }
+
+    fn focus_handle(&self) -> &FocusHandle {
+        &self.focus_handle
+    }
+
+    fn menu_open(&self, trigger: MenuTrigger) -> bool {
+        self.menu
+            .as_ref()
+            .is_some_and(|menu| menu.trigger == Some(trigger))
+    }
+
+    fn dismiss_menu(&mut self) {
+        self.menu = None;
+    }
+
+    fn show_menu<A: Copy + 'static>(
+        &mut self,
+        trigger: MenuTrigger,
+        spec: audio_toolkit_ui::MenuSpec<A>,
+        run: impl Fn(&mut Self, A, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_popup(Some(trigger), spec, run, window, cx);
+    }
+
+    fn body(
+        &self,
+        frame: gpui::Stateful<Div>,
+        tile: Tile,
+        rect: Rect,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        self.pane(frame, tile, rect, window, cx)
+    }
+
+    fn header_controls(&self, head: Div, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> Div {
+        self.header(head, tile, rect, cx)
+    }
+}

@@ -1,40 +1,33 @@
 //! Presets share responsive branches until the user moves a divider.
-use super::{Axis, Layout, Node, Pane, Rect, Split, SplitId, Tile, TileId, Viewport};
-use Axis::{X, Y};
+use super::{Layout, Pane, Rect, TileId, Viewport};
+use crate::metrics::{COMPACT_HEIGHT, FOLDED_HISTORY_HEIGHT};
+use audio_toolkit_tiling::Axis::{X, Y};
 use Pane::*;
 
-fn split(
-    id: SplitId,
-    axis: Axis,
-    minimum: [f32; 2],
-    default_size: fn(Viewport, Rect) -> f32,
-    children: [Node; 2],
-) -> Node {
-    Node::Split(Box::new(Split {
-        id,
-        axis,
-        minimum,
-        default_size,
-        initial_ratio: None,
-        ratio: None,
-        children,
-    }))
+type Preset = audio_toolkit_tiling::Preset<Pane>;
+
+fn leaf(pane: Pane) -> Preset {
+    Preset::leaf(TileId(pane as usize), pane)
 }
 
-fn leaf(pane: Pane) -> Node {
-    Node::Leaf(Tile::new(TileId(pane as usize), pane))
-}
-
-fn sidebar(main: Node) -> Node {
-    let sidebar = split(
-        SplitId::Project,
+fn sidebar(main: Preset) -> Preset {
+    let sidebar = Preset::split(
+        "Project",
         Y,
         [170., 135.],
-        |viewport, bounds| (bounds.h - if viewport.compact { 299. } else { 314. }).min(390.),
+        |viewport, bounds| {
+            (bounds.h
+                - if viewport.height <= COMPACT_HEIGHT {
+                    299.
+                } else {
+                    314.
+                })
+            .min(390.)
+        },
         [leaf(Project), leaf(Inspector)],
     );
-    split(
-        SplitId::Sidebar,
+    Preset::split(
+        "Sidebar",
         X,
         [196., 610.],
         |viewport, _| (viewport.width * 0.18).clamp(224., 290.),
@@ -42,9 +35,9 @@ fn sidebar(main: Node) -> Node {
     )
 }
 
-fn response() -> Node {
-    split(
-        SplitId::Response,
+fn response() -> Preset {
+    Preset::split(
+        "Response",
         Y,
         [140., 124.],
         |_, bounds| bounds.h * 0.55,
@@ -52,27 +45,46 @@ fn response() -> Node {
     )
 }
 
-fn stack(top: Node, bottom: Pane, size: fn(Viewport, Rect) -> f32) -> Node {
-    split(SplitId::History, Y, [268., 90.], size, [top, leaf(bottom)])
+fn stack(
+    top: Preset,
+    bottom: Pane,
+    threshold: Option<f32>,
+    size: fn(Viewport, Rect) -> f32,
+) -> Preset {
+    Preset::split("History", Y, [268., 90.], size, [top, leaf(bottom)])
+        .foldable(History, 45., threshold)
 }
 
-fn controls(center: Node, lower: Pane) -> Node {
-    let bottom = split(
-        SplitId::Transfer,
+fn controls(center: Preset, lower: Pane) -> Preset {
+    let bottom = Preset::split(
+        "Transfer",
         Y,
         [128., 105.],
-        |viewport, _| if viewport.compact { 275. } else { 293. },
+        |viewport, _| {
+            if viewport.height <= COMPACT_HEIGHT {
+                275.
+            } else {
+                293.
+            }
+        },
         [leaf(Transfer), leaf(lower)],
     );
-    let controls = split(
-        SplitId::Live,
+    let controls = Preset::split(
+        "Live",
         Y,
         [112., 332.],
-        |viewport, _| if viewport.compact { 111. } else { 117. },
+        |viewport, _| {
+            if viewport.height <= COMPACT_HEIGHT {
+                111.
+            } else {
+                117.
+            }
+        },
         [leaf(Live), bottom],
-    );
-    split(
-        SplitId::Controls,
+    )
+    .allow_small_default();
+    Preset::split(
+        "Controls",
         X,
         [350., 204.],
         |viewport, bounds| bounds.w - (viewport.width * 0.2).clamp(249., 310.),
@@ -80,38 +92,29 @@ fn controls(center: Node, lower: Pane) -> Node {
     )
 }
 
-impl Layout {
-    fn preset(root: Node, focused: Pane) -> Self {
-        Self {
-            root,
-            next_id: Pane::ALL.len(),
-            focused: Some(TileId(focused as usize)),
-            maximized: None,
-            fold_history: Some(false),
-        }
-    }
-
-    pub fn transfer() -> Self {
-        Self::preset(controls(response(), Impulse), Magnitude)
-    }
-
-    pub fn impulse() -> Self {
-        let center = stack(leaf(Impulse), Magnitude, |_, bounds| bounds.h * 0.60);
-        Self::preset(sidebar(center), Impulse)
-    }
-
-    pub fn spectrum() -> Self {
-        let center = stack(leaf(Rta), History, |_, bounds| bounds.h * 0.47);
-        Self::preset(controls(center, Project), Rta)
-    }
+pub(crate) fn compare() -> Layout {
+    let center = stack(
+        response(),
+        History,
+        Some(FOLDED_HISTORY_HEIGHT),
+        |_, bounds| bounds.h * 0.68,
+    );
+    Layout::new(
+        sidebar(controls(center, Impulse)),
+        TileId(Magnitude as usize),
+    )
 }
 
-impl Default for Layout {
-    fn default() -> Self {
-        let center = stack(response(), History, |_, bounds| bounds.h * 0.68);
-        Self {
-            fold_history: None,
-            ..Self::preset(sidebar(controls(center, Impulse)), Magnitude)
-        }
-    }
+pub(crate) fn transfer() -> Layout {
+    Layout::new(controls(response(), Impulse), TileId(Magnitude as usize))
+}
+
+pub(crate) fn impulse() -> Layout {
+    let center = stack(leaf(Impulse), Magnitude, None, |_, bounds| bounds.h * 0.60);
+    Layout::new(sidebar(center), TileId(Impulse as usize))
+}
+
+pub(crate) fn spectrum() -> Layout {
+    let center = stack(leaf(Rta), History, None, |_, bounds| bounds.h * 0.47);
+    Layout::new(controls(center, Project), TileId(Rta as usize))
 }

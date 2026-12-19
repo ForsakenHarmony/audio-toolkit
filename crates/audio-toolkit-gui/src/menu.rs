@@ -1,29 +1,17 @@
-use crate::{layout::TileId, AudioToolkitApp};
+use crate::AudioToolkitApp;
+use audio_toolkit_tiling::MenuTrigger;
 use audio_toolkit_ui::{MenuSpec, PopupMenu};
 use gpui::{AnyView, AppContext, Context, Focusable, Window};
 
-#[derive(PartialEq)]
-pub(crate) enum Trigger {
-    Tile(TileId),
-    Picker(TileId),
-    Trace,
-}
-
 pub(crate) struct OpenMenu {
-    pub trigger: Trigger,
+    pub trigger: Option<MenuTrigger>,
     pub view: AnyView,
 }
 
 impl AudioToolkitApp {
-    pub(crate) fn menu_open(&self, trigger: Trigger) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.trigger == trigger)
-    }
-
-    pub(crate) fn show_menu<A: Copy + 'static>(
+    pub(crate) fn show_popup<A: Copy + 'static>(
         &mut self,
-        trigger: Trigger,
+        trigger: Option<MenuTrigger>,
         spec: MenuSpec<A>,
         run: impl Fn(&mut Self, A, &mut Context<Self>) + 'static,
         window: &mut Window,
