@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 
-use crate::{AudioBackend, AudioStream, ConfigurationError, Stream, StreamConfig, Streams};
+use crate::{
+    AudioBackend, AudioStream, ConfigurationError, RequiredChannels, Stream, StreamConfig, Streams,
+};
 
 pub struct FakeBackend {
     pub config: StreamConfig,
@@ -70,7 +72,11 @@ impl AudioBackend for FakeBackend {
     type Error = ConfigurationError;
     type Stream = FakeStream;
 
-    fn open(&mut self, config: &StreamConfig) -> Result<FakeStream, Self::Error> {
+    fn prepare(
+        &mut self,
+        config: &StreamConfig,
+        required: RequiredChannels,
+    ) -> Result<FakeStream, Self::Error> {
         let stream = |channels| Stream {
             rate_hz: self.config.rate_hz,
             channels,
@@ -83,13 +89,14 @@ impl AudioBackend for FakeBackend {
             output: stream(self.output_channels),
         };
         streams.validate_rate(config.rate_hz)?;
+        streams.validate_channels(required)?;
         let mut cables = Vec::new();
         if config == &self.config {
             for connection in &self.connections {
-                streams.input.validate_channel("input", connection.input)?;
-                streams
-                    .output
-                    .validate_channel("output", connection.output)?;
+                streams.validate_channels(RequiredChannels {
+                    highest_input: connection.input,
+                    highest_output: connection.output,
+                })?;
                 cables.push(Cable::new(connection.clone())?);
             }
         }

@@ -1,6 +1,12 @@
 mod common;
 use audio_toolkit_measurement::{
-    AudioBackend, AudioStream, ConfigurationError, FakeBackend, FakeConnection, StreamConfig,
+    AudioBackend, AudioStream, ConfigurationError, FakeBackend, FakeConnection, RequiredChannels,
+    StreamConfig,
+};
+
+const STEREO: RequiredChannels = RequiredChannels {
+    highest_input: 1,
+    highest_output: 1,
 };
 
 #[test]
@@ -22,7 +28,7 @@ fn arbitrary_blocks_share_delay_history_across_exchanges() {
             impulse: vec![1., -0.5],
         }],
     };
-    let mut stream = backend.open(&devices).unwrap();
+    let mut stream = backend.prepare(&devices, STEREO).unwrap();
     let mut input = [99.; 4];
     assert_eq!(stream.exchange(&[0., 1., 0., 2.], &mut input).unwrap(), 2);
     assert_eq!(input, [0.; 4]);
@@ -37,7 +43,7 @@ fn arbitrary_blocks_share_delay_history_across_exchanges() {
 fn rejects_partial_or_unequal_frames_without_advancing_the_stream() {
     let mut backend = common::loopback();
     backend.connections[0].delay_frames = 10;
-    let mut stream = backend.open(&common::settings().stream).unwrap();
+    let mut stream = backend.prepare(&common::settings().stream, STEREO).unwrap();
     for (out, input) in [(3, 2), (4, 1), (8, 2)] {
         assert_eq!(
             stream.exchange(&vec![1.; out], &mut vec![0.; input]),
@@ -52,7 +58,7 @@ fn rejects_an_unrepresentable_delay_before_allocating_history() {
     let mut backend = common::loopback();
     backend.connections[0].delay_frames = usize::MAX;
     assert!(matches!(
-        backend.open(&common::settings().stream),
+        backend.prepare(&common::settings().stream, STEREO),
         Err(ConfigurationError::DelayTooLong)
     ));
 }

@@ -28,6 +28,15 @@ pub struct Measurement {
 }
 
 impl Measurement {
+    /// Sample with the greatest absolute amplitude, which may be a reflection.
+    pub fn impulse_peak(&self) -> Option<&ImpulsePoint> {
+        self.impulse.iter().max_by(|a, b| {
+            a.relative_amplitude
+                .abs()
+                .total_cmp(&b.relative_amplitude.abs())
+        })
+    }
+
     pub fn input_index(&self) -> u16 {
         self.input_index
     }

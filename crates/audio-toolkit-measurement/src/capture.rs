@@ -4,7 +4,8 @@ use thiserror::Error;
 
 use crate::{
     AudioBackend, AudioStream, CaptureControl, Channel, ConfigurationError, InputChannel, Progress,
-    RecordedInput, Recording, SignalGenerator, Stimulus, StreamConfig, SweepError, SweepSettings,
+    RecordedInput, Recording, RequiredChannels, SignalGenerator, Stimulus, StreamConfig,
+    SweepError, SweepSettings,
 };
 
 #[derive(Clone, Debug)]
@@ -80,14 +81,20 @@ impl Capture {
         let mut generator = settings.sweep.generator(settings.stream.rate_hz)?;
         let sweep = generator.sweep();
         let mut selected = HashSet::new();
-        if settings.inputs.is_empty()
-            || settings
-                .inputs
-                .iter()
-                .any(|i| !selected.insert(i.channel.index))
+        if settings
+            .inputs
+            .iter()
+            .any(|i| !selected.insert(i.channel.index))
         {
             return Err(CaptureError::InvalidInputs);
         }
+        let required = RequiredChannels {
+            highest_input: selected
+                .into_iter()
+                .max()
+                .ok_or(CaptureError::InvalidInputs)?,
+            highest_output: settings.output.index,
+        };
         let total = sweep.frames();
         // Bound the combined retained input and playback buffers per request.
         const MAX_SAMPLES: usize = 128 * 1024 * 1024 / size_of::<f32>();
@@ -95,15 +102,11 @@ impl Capture {
             return Err(CaptureError::RecordingTooLarge);
         }
         let mut stream = backend
-            .open(&settings.stream)
+            .prepare(&settings.stream, required)
             .map_err(CaptureError::Backend)?;
         let info = stream.streams();
         info.validate_rate(settings.stream.rate_hz)?;
-        info.output
-            .validate_channel("output", settings.output.index)?;
-        for input in &settings.inputs {
-            info.input.validate_channel("input", input.channel.index)?;
-        }
+        info.validate_channels(required)?;
         let mut inputs: Vec<_> = settings
             .inputs
             .into_iter()

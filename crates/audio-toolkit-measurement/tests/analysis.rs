@@ -36,15 +36,7 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
         request.sweep.lead_in = std::time::Duration::from_millis(lead_in);
         let source = Capture::new(request.clone()).run(&mut fake).unwrap();
         let response = SweepAnalysis::new(1).analyze(&source).unwrap();
-        let peak = response
-            .impulse
-            .iter()
-            .max_by(|a, b| {
-                a.relative_amplitude
-                    .abs()
-                    .total_cmp(&b.relative_amplitude.abs())
-            })
-            .unwrap();
+        let peak = response.impulse_peak().unwrap();
         assert!((peak.seconds * 48_000. - 513.).abs() <= 1.);
         check_db(20. * peak.relative_amplitude.log10(), -12.0412);
         for hz in [100., 1000., 10_000.] {

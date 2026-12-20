@@ -46,13 +46,25 @@ pub struct StreamConfig {
     pub rate_hz: u32,
 }
 
+/// Highest zero-based channel index needed in each direction. The backend
+/// may select a wider layout, for example four outputs for output index 2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequiredChannels {
+    pub highest_input: u16,
+    pub highest_output: u16,
+}
+
 pub trait AudioBackend {
     type Error: std::error::Error + Send + Sync + 'static;
     type Stream: AudioStream<Error = Self::Error>;
 
-    /// Prepare an idle stream and report its actual configuration. Start I/O
-    /// on the first exchange, after channel validation. Drop to close it.
-    fn open(&mut self, config: &StreamConfig) -> Result<Self::Stream, Self::Error>;
+    /// Check both devices and select compatible layouts before opening
+    /// native streams. Start I/O on the first exchange. Drop to close.
+    fn prepare(
+        &mut self,
+        config: &StreamConfig,
+        required: RequiredChannels,
+    ) -> Result<Self::Stream, Self::Error>;
 }
 
 /// Worker-side interface. Native callbacks can run independently through
@@ -73,24 +85,23 @@ pub trait AudioStream {
     }
 }
 
-impl Stream {
-    pub fn validate_channel(
-        &self,
-        direction: &'static str,
-        index: u16,
-    ) -> Result<(), ConfigurationError> {
-        if index >= self.channels {
-            return Err(ConfigurationError::Channel {
-                direction,
-                index,
-                channels: self.channels,
-            });
+impl Streams {
+    pub fn validate_channels(&self, required: RequiredChannels) -> Result<(), ConfigurationError> {
+        for (direction, channels, index) in [
+            ("input", self.input.channels, required.highest_input),
+            ("output", self.output.channels, required.highest_output),
+        ] {
+            if index >= channels {
+                return Err(ConfigurationError::Channel {
+                    direction,
+                    index,
+                    channels,
+                });
+            }
         }
         Ok(())
     }
-}
 
-impl Streams {
     pub fn validate_rate(&self, expected: u32) -> Result<(), ConfigurationError> {
         for (direction, stream) in [("input", &self.input), ("output", &self.output)] {
             if stream.rate_hz != expected {

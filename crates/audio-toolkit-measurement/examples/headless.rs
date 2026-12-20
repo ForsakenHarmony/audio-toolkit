@@ -50,13 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let measurement = SweepAnalysis::new(0).analyze(&recording)?;
     let peak = measurement
-        .impulse
-        .iter()
-        .max_by(|a, b| {
-            a.relative_amplitude
-                .abs()
-                .total_cmp(&b.relative_amplitude.abs())
-        })
+        .impulse_peak()
         .expect("a sweep produces at least one impulse sample");
     println!(
         "Peak at {:.3} ms with relative amplitude {:.3}",
