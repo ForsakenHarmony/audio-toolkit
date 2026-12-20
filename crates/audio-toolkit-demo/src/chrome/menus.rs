@@ -217,7 +217,7 @@ fn project(menus: &Entity<Menus>, custom: bool) -> impl IntoElement {
         .child(
             action(super::CAPTURE_LIVE, Box::new(super::CaptureLive))
                 .justify_between()
-                .child(div().text_color(rgb(THEME.colors.muted)).child("C")),
+                .child(super::keycap("C")),
         )
         .child(disabled("Export selected trace…"))
         .child(divider())

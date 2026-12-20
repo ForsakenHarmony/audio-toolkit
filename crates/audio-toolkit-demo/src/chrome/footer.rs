@@ -84,16 +84,6 @@ fn shortcut(key: &'static str, label: &'static str) -> impl IntoElement {
         .flex()
         .items_center()
         .gap(px(2.))
-        .child(
-            div()
-                .text_size(px(THEME.font.small))
-                .line_height(px(THEME.font.small_line))
-                .text_color(rgb(THEME.colors.text))
-                .border_1()
-                .border_color(rgb(THEME.colors.outline))
-                .rounded(px(THEME.radius.control))
-                .px(px(3.))
-                .child(key),
-        )
+        .child(super::keycap(key))
         .child(label)
 }
