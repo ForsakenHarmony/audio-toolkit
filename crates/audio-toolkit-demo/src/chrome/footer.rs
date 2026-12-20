@@ -1,5 +1,5 @@
 use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, Context, IntoElement};
+use gpui::{div, prelude::*, px, rgb, Context, IntoElement, Pixels};
 
 use super::menus::show_hints;
 use crate::AudioToolkitApp;
@@ -9,9 +9,17 @@ pub(crate) fn footer(
     can_undo: bool,
     maximized: bool,
     pinned: bool,
+    width: Pixels,
     status: &'static str,
     cx: &mut Context<AudioToolkitApp>,
 ) -> impl IntoElement {
+    let shortcuts = show_hints(cx) && !maximized;
+    let cursor_hint = match (pinned, shortcuts && width < px(1100.)) {
+        (true, true) => "Click plot to unpin",
+        (false, true) => "Hover to inspect",
+        (true, false) => "Cursor pinned · Click a plot to release",
+        (false, false) => "Move across plots to inspect",
+    };
     audio_toolkit_shell::footer()
         .child(
             div()
@@ -22,7 +30,7 @@ pub(crate) fn footer(
         .when(show_hints(cx) && maximized, |row| {
             row.child(shortcut("Esc", "Restore tile"))
         })
-        .when(show_hints(cx) && !maximized, |row| {
+        .when(shortcuts, |row| {
             row.children(
                 [
                     ("Drag", "Dock tile"),
@@ -35,11 +43,7 @@ pub(crate) fn footer(
                 .map(|(key, label)| shortcut(key, label)),
             )
         })
-        .child(div().flex_1().min_w_0().truncate().child(if pinned {
-            "Cursor pinned · Click a plot to release"
-        } else {
-            "Move across plots to inspect"
-        }))
+        .child(div().flex_1().min_w_0().truncate().child(cursor_hint))
         .children(["Undo", "Reset"].map(|label| {
             let enabled = label == "Reset" || can_undo;
             div()

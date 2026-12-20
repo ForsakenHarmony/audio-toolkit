@@ -118,7 +118,7 @@ $('#capture').onclick = () => {
   paint();
   for (let el = takes; el; el = el.parentElement) if (el.tagName === 'DETAILS') el.open = true;
   files.get(m).scrollIntoView({ block: 'nearest' });
-  hint('Added ' + m.name + ' to Captured measurements');
+  hint('Added to Captured measurements');
 };
 // Measure actual label widths so adding a trace never pushes out the plot controls.
 

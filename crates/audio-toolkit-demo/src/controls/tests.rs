@@ -109,6 +109,7 @@ fn capture_from_each_entry_point_and_suppress_shortcuts_while_typing() {
     assert_eq!(count(), 2);
     click(&mut ui, "Capture live");
     assert_eq!(count(), 3);
+    assert_eq!(selected(), ("Mic 3 · Take 3".into(), 7.65));
     click(&mut ui, "add-layout");
     ui.simulate_keystrokes("c space escape");
     assert_eq!(count(), 3);

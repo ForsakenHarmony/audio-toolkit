@@ -187,6 +187,7 @@ impl Render for AudioToolkitApp {
                 self.tiling().can_undo(),
                 self.workspace.layout().maximized().is_some(),
                 self.comparison.pinned,
+                size.width,
                 self.transport.status(),
                 cx,
             ))
