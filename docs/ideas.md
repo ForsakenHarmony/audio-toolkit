@@ -16,6 +16,12 @@ Moving an idea into the roadmap requires a user outcome, known prerequisites, an
 - Automatic turntable control
 - Pink-noise stimulus generation with a configurable target crest factor
 
+## Projects and analysis
+
+- If a listening-window average and an EQ experiment use the same angles, should editing that selection update both? Revisit reusable groups when the project tree alone makes this hard.
+- Compare a full impulse response with a gated version. Both measurements would share one recording but have independent analysis settings.
+- Duplicate an average to try different settings while following the same sources. Freeze it to keep its current values and a record of how you calculated them.
+
 ## Automation and integration
 
 - User-defined measurement sequences and processing chains

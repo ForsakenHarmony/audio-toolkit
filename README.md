@@ -8,7 +8,9 @@ Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measur
 
 Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison workspace. Changes last until you quit.
 
-Click a project row to select A and Shift-click another to select B. Drag the pane grips to rearrange the workspace. Press Space to pause the simulation or C to capture a comparison trace. The [workspace guide](docs/workspace-port.md) covers the other controls.
+In the demo, press Space to pause or C to keep the current measurement for comparison. Click a project row to select A and Shift-click another to select B. Drag the pane grips to rearrange the workspace.
+
+See the [workspace guide](docs/workspace-port.md) for the other controls and the [glossary](GLOSSARY.md) for measurement terms.
 
 Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gallery. The standard and compact forms share values so you can compare their spacing with the same content.
 

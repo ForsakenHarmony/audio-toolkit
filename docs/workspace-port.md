@@ -22,7 +22,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) 
 
 - In Live, use **Space** with the workspace focused to pause or resume. Turn pink noise off to hold the plots. Turning it back on ramps the meters up over one second. The output level is limited to −6 dBFS.
 - In Transfer, change the input, averaging and smoothing. Click the reference delay to type a value or drag sideways anywhere on the joined control. Each pixel adjusts the delay by 0.01 ms. **Escape** cancels a drag. **Find & align** uses the simulated input's arrival time.
-- Press **C** or click **Capture trace** to select a frozen take under **Measurements → Saved traces**. Takes retain the input, delay and simulated response at that instant. Averaging and smoothing are shared display settings. Takes last until the app closes.
+- Press **C** or click **Capture trace**. The demo adds the current measurement to **Measurements → Saved traces** and selects it. Each take keeps its input, delay and simulated response until you quit. Averaging and smoothing apply to all takes.
 - Right-click a trace in Project to choose A or B, solo the row or toggle visibility. In a dropdown use the arrow keys to highlight an option, Enter to accept or Escape to cancel.
 - Choose an impulse time range in the pane header. Ref zoom aligns each peak to its reference delay. Fixed ranges show absolute time and expand to include the selected peaks. Drag the window edges or use Left and Right when focused. The visual window leaves the frequency response ungated.
 
@@ -42,7 +42,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) 
 
 Each tab owns a [tiling state](../crates/audio-toolkit-tiling/src/tiling.rs) with tile positions, plot settings, focus and its own undo history. The [demo](../crates/audio-toolkit-demo/src/app.rs) supplies the [pane content](../crates/audio-toolkit-demo/src/pane.rs) and [header controls](../crates/audio-toolkit-demo/src/header.rs). Every layout reads the same comparison. The demo supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
 
-The HTML reference and Rust demo use the same seeded responses. A saved demo take freezes its simulation parameters. It contains no recorded samples. See the [glossary](../CONTEXT.md) for the distinction between captures, measurements and traces.
+The HTML reference and Rust demo use the same seeded responses. One demo take supplies the magnitude, phase and impulse traces. It contains no audio samples. The planned **Capture sweep** action in Measurement will play a sweep and keep the [recording](../GLOSSARY.md#capturing-measurements) for analysis.
 
 The [demo palette](../crates/audio-toolkit-demo/src/comparison/colors/palette.rs) maps each angle’s position in the sweep to a narrow OKLCH hue range around the theme accent. Lightness decreases as the angle increases. Listening positions and saved takes use the same contrast and lightness limits. They aim for the largest OKLab distance from existing traces, giving visible traces priority when saving a take. Each take keeps its assigned color. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
 

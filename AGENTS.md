@@ -50,7 +50,7 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 
 - Standard Rust style: 4-space indentation, `snake_case` for functions/modules, `CamelCase` for types, and `SCREAMING_SNAKE_CASE` for constants.
 - Unit tests go in `#[cfg(test)]` modules; integration tests go under the relevant crate’s `tests/` directory.
-- Commit messages should follow Conventional Commits, for example `feat(ui): add measurement workspace` or `fix(audio): clamp invalid channel count`.
+- Use Conventional Commits for commit messages and PR titles, for example `feat(ui): add measurement workspace` or `fix(audio): clamp invalid channel count`.
 - Every change should pass `cargo check`, `cargo test`, `cargo clippy`, and `cargo fmt --all`.
 
 ## Pull Requests
