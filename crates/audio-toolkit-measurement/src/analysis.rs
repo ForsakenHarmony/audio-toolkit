@@ -36,11 +36,16 @@ impl Measurement {
 pub enum AnalysisError {
     #[error("response contains non-finite samples")]
     NonFinite,
+    #[error("response exceeded the recording tail, capture again with a longer tail")]
+    Truncated,
     #[error("analysis needs a {required}-point FFT, exceeding the configured limit")]
     FftLimit { required: usize },
 }
 
 impl Recording {
+    /// Recover the full-band impulse of a deterministic path. Weak stimulus
+    /// bins outside the sweep band can amplify noise in hardware recordings.
+    /// The magnitude trace only covers the swept frequencies.
     pub fn analyze(self: &Arc<Self>) -> Result<Measurement, AnalysisError> {
         self.analyze_with_fft_limit(usize::MAX)
     }
@@ -50,7 +55,14 @@ impl Recording {
         self: &Arc<Self>,
         max_points: usize,
     ) -> Result<Measurement, AnalysisError> {
-        let n = self.samples().len().next_power_of_two();
+        if self.truncated() {
+            return Err(AnalysisError::Truncated);
+        }
+        // Only delays through the end of the tail have a complete return.
+        // Leave a full recording of padding beyond that interval so negative
+        // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
+        let tail = self.sweep().tail_frames();
+        let n = (self.samples().len() + tail).next_power_of_two();
         if n > max_points {
             return Err(AnalysisError::FftLimit { required: n });
         }
@@ -101,7 +113,7 @@ impl Recording {
         planner.plan_fft_inverse(n).process(&mut response);
         let impulse = response
             .into_iter()
-            .take(self.samples().len())
+            .take(tail + 1)
             .enumerate()
             .map(|(i, bin)| ImpulsePoint {
                 seconds: i as f32 / rate,

@@ -63,6 +63,16 @@ impl Transport for FakeTransport {
                 total,
             });
         }
-        Ok(Acquisition { streams, samples })
+        let truncated = connected
+            && self
+                .impulse
+                .iter()
+                .rposition(|&tap| tap != 0.)
+                .is_some_and(|last| self.delay_frames.saturating_add(last) > sweep.tail_frames());
+        Ok(Acquisition {
+            streams,
+            samples,
+            truncated,
+        })
     }
 }

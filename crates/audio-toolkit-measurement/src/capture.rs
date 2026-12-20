@@ -102,6 +102,8 @@ pub struct Acquisition {
     pub streams: Streams,
     /// Converted samples from the selected input only.
     pub samples: Vec<f32>,
+    /// True when the transport knows the response outlasted the tail.
+    pub truncated: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +113,7 @@ pub enum Progress {
 }
 
 pub trait Transport {
-    type Error: std::error::Error;
+    type Error: std::error::Error + Send + Sync + 'static;
 
     /// Check both directions before opening streams. Play the entire sweep
     /// on the excitation output and record the selected input concurrently.
@@ -136,6 +138,14 @@ pub enum CaptureError<E> {
     FrameCount { actual: usize, expected: usize },
 }
 
+/// A channel of the immutable recording, with its identity and role.
+#[derive(Debug)]
+pub struct RecordedInput<'a> {
+    pub channel: &'a Channel,
+    pub role: InputRole,
+    pub samples: &'a [f32],
+}
+
 /// A completed single-path recording. Each direction has one retained
 /// channel and one sample per frame, including lead-in and tail.
 #[derive(Debug)]
@@ -146,6 +156,14 @@ pub struct Recording {
 }
 
 impl Recording {
+    pub fn inputs(&self) -> [RecordedInput<'_>; 1] {
+        [RecordedInput {
+            channel: &self.path.input,
+            role: self.path.input_role,
+            samples: self.samples(),
+        }]
+    }
+
     pub fn path(&self) -> &MeasurementPath {
         &self.path
     }
@@ -156,6 +174,10 @@ impl Recording {
 
     pub fn streams(&self) -> &Streams {
         &self.acquired.streams
+    }
+
+    pub fn truncated(&self) -> bool {
+        self.acquired.truncated
     }
 
     pub fn clipped(&self) -> bool {

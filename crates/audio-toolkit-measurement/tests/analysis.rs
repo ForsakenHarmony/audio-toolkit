@@ -31,9 +31,9 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
     let mut fake = loopback();
     fake.delay_frames = 513;
     fake.impulse = vec![0.25];
-    for lead_in in [0, 4800, 23_123] {
+    for lead_in in [0, 100, 481] {
         let mut request = settings();
-        request.sweep.lead_in_frames = lead_in;
+        request.sweep.lead_in = std::time::Duration::from_millis(lead_in);
         let source = capture(&mut fake, &request, |_| {}).unwrap();
         let response = source.analyze().unwrap();
         let peak = response
@@ -100,12 +100,44 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
     let original = source.samples().to_vec();
     assert!(source.clipped());
     assert!(matches!(
-        source.analyze_with_fft_limit(131_072),
-        Err(audio_toolkit_measurement::AnalysisError::FftLimit { required: 262_144 })
+        source.analyze_with_fft_limit(source.samples().len() / 2),
+        Err(audio_toolkit_measurement::AnalysisError::FftLimit { .. })
     ));
     let measurement = source.analyze().unwrap();
     assert!(Arc::ptr_eq(&source, measurement.source()));
     assert_eq!(measurement.source().samples(), original);
     assert!(measurement.source().clipped());
     check_db(measurement.magnitude[100].relative_db, 32.0412);
+}
+
+#[test]
+fn the_default_tail_captures_a_14000_sample_delay_at_high_rates() {
+    let mut fake = loopback();
+    fake.rate_hz = 192_000;
+    fake.delay_frames = 14_000;
+    let mut request = settings();
+    request.project_rate_hz = fake.rate_hz;
+    let source = capture(&mut fake, &request, |_| {}).unwrap();
+    let result = source.analyze().unwrap();
+    check_db(20. * result.impulse[14_000].relative_amplitude.log10(), 0.);
+    assert_eq!(result.impulse[14_000].seconds, 14_000. / 192_000.);
+}
+
+#[test]
+fn the_last_tap_must_fit_in_the_tail() {
+    let mut fake = loopback();
+    fake.impulse = vec![1., 0.125];
+    fake.delay_frames = 479;
+    let mut request = settings();
+    request.sweep.tail = std::time::Duration::from_millis(10);
+    let source = capture(&mut fake, &request, |_| {}).unwrap();
+    let result = source.analyze().unwrap();
+    assert!((result.impulse[480].relative_amplitude - 0.125).abs() < 0.001);
+    fake.delay_frames += 1;
+    let truncated = capture(&mut fake, &request, |_| {}).unwrap();
+    assert!(matches!(
+        truncated.analyze(),
+        Err(audio_toolkit_measurement::AnalysisError::Truncated)
+    ));
+    assert_eq!(truncated.samples().len(), source.samples().len());
 }

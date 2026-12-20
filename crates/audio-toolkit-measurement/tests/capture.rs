@@ -1,5 +1,5 @@
 mod common;
-use audio_toolkit_measurement::{capture, Progress};
+use audio_toolkit_measurement::{capture, CaptureError, ConfigurationError, Progress};
 use common::{loopback, settings};
 
 #[test]
@@ -11,7 +11,7 @@ fn only_the_selected_path_reaches_the_recording() {
     assert_eq!(recording.path(), &request.path);
     assert_eq!(recording.sweep().settings(), request.sweep);
     assert_eq!(recording.samples(), recording.sweep().samples());
-    assert_eq!(recording.samples().len(), 256_800);
+    assert_eq!(recording.samples().len(), 268_800);
     let streams = recording.streams();
     assert_eq!(streams.input.channels, 2);
     assert_eq!(streams.output.channels, 4);
@@ -23,8 +23,8 @@ fn only_the_selected_path_reaches_the_recording() {
     assert_eq!(
         progress.last(),
         Some(&Progress::Recording {
-            frames: 256_800,
-            total: 256_800
+            frames: 268_800,
+            total: 268_800
         })
     );
 
@@ -38,14 +38,35 @@ fn only_the_selected_path_reaches_the_recording() {
 
 #[test]
 fn rejects_unavailable_channels_and_rate_changes() {
-    let mut fake = loopback();
-    for (out, input, rate) in [(4, 0, 48_000), (0, 2, 48_000), (2, 1, 44_100)] {
+    let reject = |out, input, rate| {
         let mut request = settings();
         request.path.output.index = out;
         request.path.input.index = input;
         request.project_rate_hz = rate;
-        assert!(capture(&mut fake, &request, |_| {}).is_err());
-    }
+        capture(&mut loopback(), &request, |_| {}).unwrap_err()
+    };
+    assert!(matches!(
+        reject(4, 0, 48_000),
+        CaptureError::Transport(ConfigurationError::Channel {
+            direction: "output",
+            ..
+        })
+    ));
+    assert!(matches!(
+        reject(0, 2, 48_000),
+        CaptureError::Transport(ConfigurationError::Channel {
+            direction: "input",
+            ..
+        })
+    ));
+    assert!(matches!(
+        reject(2, 1, 44_100),
+        CaptureError::Transport(ConfigurationError::Rate {
+            actual: 48_000,
+            expected: 44_100,
+            ..
+        })
+    ));
 }
 
 #[test]

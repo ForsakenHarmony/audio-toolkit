@@ -1,22 +1,22 @@
-use std::f64::consts::TAU;
+use std::{f64::consts::TAU, time::Duration};
 
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SweepSettings {
     pub peak_dbfs: f32,
-    pub lead_in_frames: usize,
+    pub lead_in: Duration,
     /// Allow enough silence to capture the path delay and full impulse
     /// response. A shorter tail truncates the return and biases the result.
-    pub tail_frames: usize,
+    pub tail: Duration,
 }
 
 impl Default for SweepSettings {
     fn default() -> Self {
         Self {
             peak_dbfs: -30.,
-            lead_in_frames: 4800,
-            tail_frames: 12000,
+            lead_in: Duration::from_millis(100),
+            tail: Duration::from_millis(500),
         }
     }
 }
@@ -42,6 +42,18 @@ pub struct Sweep {
 impl Sweep {
     pub const START_HZ: f64 = 20.;
     pub const SECONDS: usize = 5;
+
+    pub fn lead_in_frames(&self) -> usize {
+        self.frames(self.settings.lead_in)
+    }
+
+    pub fn tail_frames(&self) -> usize {
+        self.frames(self.settings.tail)
+    }
+
+    fn frames(&self, duration: Duration) -> usize {
+        (duration.as_secs_f64() * f64::from(self.rate_hz)).round() as usize
+    }
 
     pub fn samples(&self) -> &[f32] {
         &self.samples
@@ -81,16 +93,14 @@ impl SweepSettings {
         let frames = (rate_hz as usize)
             .checked_mul(Sweep::SECONDS)
             .ok_or(SweepError::TooLong)?;
+        let lead_in = sweep.lead_in_frames();
         let total = frames
-            .checked_add(self.lead_in_frames)
-            .and_then(|n| n.checked_add(self.tail_frames))
+            .checked_add(lead_in)
+            .and_then(|n| n.checked_add(sweep.tail_frames()))
             .filter(|&n| n <= MAX_FRAMES)
             .ok_or(SweepError::TooLong)?;
         sweep.samples.resize(total, 0.);
-        for (i, sample) in sweep.samples[self.lead_in_frames..][..frames]
-            .iter_mut()
-            .enumerate()
-        {
+        for (i, sample) in sweep.samples[lead_in..][..frames].iter_mut().enumerate() {
             let time = i as f64 / f64::from(rate_hz);
             // Integrate f(t) = f_start * exp(log_rate * t) to get phase.
             let phase = TAU * Sweep::START_HZ * (log_rate * time).exp_m1() / log_rate;
