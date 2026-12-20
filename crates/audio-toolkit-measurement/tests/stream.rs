@@ -1,14 +1,24 @@
 mod common;
 use audio_toolkit_measurement::{
-    AnalysisError, AudioBackend, AudioStream, Capture, CaptureError, ConfigurationError,
-    FakeStream, InputRole, Progress, RequiredChannels, Stimulus, StreamConfig, Streams,
+    AnalysisError, AudioBackend, AudioStream, Capture, CaptureError, FakeError, FakeStream,
+    InputRole, PrepareError, Progress, RequiredChannels, Stimulus, StreamConfig, Streams,
     SweepAnalysis,
 };
 use common::{loopback, settings};
 use std::time::Duration;
 
 /// Wrap the loopback stream to supply timing, distortion and input errors.
-struct Input<F>(F);
+struct Input<F> {
+    on_prepare: Box<dyn Fn(&mut Streams)>,
+    process: F,
+}
+
+fn input<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>>(process: F) -> Input<F> {
+    Input {
+        on_prepare: Box::new(|_| {}),
+        process,
+    }
+}
 
 struct InputStream<F> {
     inner: FakeStream,
@@ -16,15 +26,15 @@ struct InputStream<F> {
     process: F,
 }
 
-impl<F: FnMut(&mut [f32], usize) -> usize + Clone> AudioBackend for Input<F> {
-    type Error = ConfigurationError;
+impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError> + Clone> AudioBackend for Input<F> {
+    type Error = FakeError;
     type Stream = InputStream<F>;
 
     fn prepare(
         &mut self,
         config: &StreamConfig,
         required: RequiredChannels,
-    ) -> Result<Self::Stream, Self::Error> {
+    ) -> Result<Self::Stream, PrepareError<Self::Error>> {
         assert_eq!(
             required,
             RequiredChannels {
@@ -36,16 +46,17 @@ impl<F: FnMut(&mut [f32], usize) -> usize + Clone> AudioBackend for Input<F> {
         let mut metadata = inner.streams().clone();
         metadata.input.first_sample_time = Some(Duration::from_secs(3));
         metadata.output.first_sample_time = Some(Duration::from_secs(4));
+        (self.on_prepare)(&mut metadata);
         Ok(InputStream {
             inner,
             metadata,
-            process: self.0.clone(),
+            process: self.process.clone(),
         })
     }
 }
 
-impl<F: FnMut(&mut [f32], usize) -> usize> AudioStream for InputStream<F> {
-    type Error = ConfigurationError;
+impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>> AudioStream for InputStream<F> {
+    type Error = FakeError;
 
     fn streams(&self) -> &Streams {
         &self.metadata
@@ -53,7 +64,7 @@ impl<F: FnMut(&mut [f32], usize) -> usize> AudioStream for InputStream<F> {
 
     fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error> {
         let frames = self.inner.exchange(output, input)?;
-        Ok((self.process)(input, frames))
+        (self.process)(input, frames)
     }
 }
 
@@ -61,7 +72,7 @@ impl<F: FnMut(&mut [f32], usize) -> usize> AudioStream for InputStream<F> {
 fn distortion_does_not_wrap_into_a_late_reflection() {
     let mut request = settings();
     request.sweep.tail = std::time::Duration::from_millis(250);
-    let mut nonlinear = Input(|samples: &mut [f32], frames| {
+    let mut nonlinear = input(|samples: &mut [f32], frames| {
         // Add a second harmonic at one percent of the stimulus amplitude.
         let amplitude = 0.03162278;
         for x in samples.iter_mut() {
@@ -69,7 +80,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
                 *x += 0.01 * amplitude * (1. - 2. * (*x / amplitude).powi(2));
             }
         }
-        frames
+        Ok(frames)
     });
     let source = Capture::new(request).run(&mut nonlinear).unwrap();
     let result = SweepAnalysis::new(1).analyze(&source).unwrap();
@@ -86,7 +97,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
 
 #[test]
 fn incomplete_input_never_becomes_a_recording() {
-    let mut short = Input(|_: &mut [f32], frames: usize| frames - 1);
+    let mut short = input(|_: &mut [f32], frames: usize| Ok(frames - 1));
     let job = Capture::new(settings());
     let control = job.control();
     let result = job.run(&mut short);
@@ -98,9 +109,9 @@ fn incomplete_input_never_becomes_a_recording() {
 
 #[test]
 fn non_finite_input_survives_failed_analysis() {
-    let mut invalid = Input(|samples: &mut [f32], frames| {
+    let mut invalid = input(|samples: &mut [f32], frames| {
         samples[1] = f32::NAN;
-        frames
+        Ok(frames)
     });
     let source = Capture::new(settings()).run(&mut invalid).unwrap();
     assert!(matches!(
@@ -112,13 +123,17 @@ fn non_finite_input_survives_failed_analysis() {
 
 #[test]
 fn retained_input_identifies_the_channel_role_and_stream_timing() {
-    let mut timed = Input(|_: &mut [f32], frames: usize| frames);
+    let mut timed = input(|_: &mut [f32], frames: usize| Ok(frames));
+    timed.on_prepare =
+        Box::new(|streams| streams.input.device_description = "USB interface".into());
     let mut request = settings();
     request.inputs[0].role = InputRole::ElectricalLoopback;
     let source = Capture::new(request.clone()).run(&mut timed).unwrap();
     let [input] = source.inputs() else {
         panic!("expected one input")
     };
+    assert_eq!(source.config().input_device, "in");
+    assert_eq!(source.streams().input.device_description, "USB interface");
     assert_eq!(input.channel, request.inputs[0].channel);
     assert_eq!(input.role, request.inputs[0].role);
     assert_eq!(input.samples, source.playback());
@@ -139,11 +154,11 @@ fn a_controller_can_stop_a_worker_without_owning_the_stream() {
     let capture = Capture::new(settings());
     let control = capture.control();
     let worker = std::thread::spawn(move || {
-        let mut backend = Input(move |_: &mut [f32], frames| {
+        let mut backend = input(move |_: &mut [f32], frames| {
             let (resume, wait) = mpsc::sync_channel(0);
             tx.send(resume).unwrap();
             wait.recv().unwrap();
-            frames
+            Ok(frames)
         });
         capture.run(&mut backend)
     });
@@ -179,11 +194,70 @@ fn stop_during_stream_teardown_keeps_the_completed_recording() {
     let on_close = StopOnDrop(control.clone());
     // The test backend clones the callback into the stream. Its copy is
     // dropped with the stream before the worker publishes the result.
-    let mut backend = Input(move |_: &mut [f32], frames| {
+    let mut backend = input(move |_: &mut [f32], frames| {
         let _ = &on_close;
-        frames
+        Ok(frames)
     });
     let recording = capture.run(&mut backend).unwrap();
     assert_eq!(control.progress(), Progress::Recorded);
     assert_eq!(recording.inputs()[0].samples, recording.playback());
+}
+
+#[test]
+fn known_minimum_latency_must_fit_the_tail_before_playback() {
+    let mut backend = input(|_, _| panic!("must reject before playback"));
+    backend.on_prepare = Box::new(|streams| streams.minimum_round_trip_frames = Some(24_001));
+    assert!(matches!(
+        Capture::new(settings()).run(&mut backend),
+        Err(CaptureError::TailTooShort {
+            tail: 24_000,
+            minimum: 24_001
+        })
+    ));
+    for minimum in [Some(24_000), None] {
+        let mut backend = input(|_, frames| Ok(frames));
+        backend.on_prepare = Box::new(move |streams| streams.minimum_round_trip_frames = minimum);
+        let recording = Capture::new(settings()).run(&mut backend).unwrap();
+        assert_eq!(recording.streams().minimum_round_trip_frames, minimum);
+    }
+}
+
+#[test]
+fn stop_during_preparation_prevents_the_first_exchange() {
+    let job = Capture::new(settings());
+    let control = job.control();
+    let stop = control.clone();
+    let mut backend = input(|_, _| panic!("cancelled before playback"));
+    backend.on_prepare = Box::new(move |_| {
+        assert_eq!(stop.progress(), Progress::Preparing);
+        stop.stop();
+    });
+    assert!(matches!(
+        job.run(&mut backend),
+        Err(CaptureError::Cancelled)
+    ));
+    assert_eq!(control.progress(), Progress::Cancelled);
+}
+
+#[test]
+fn a_backend_error_discards_partial_input_and_allows_retry() {
+    use std::{cell::Cell, rc::Rc};
+    let blocks = Rc::new(Cell::new(0));
+    let mut backend = input(move |_, frames| {
+        blocks.set(blocks.get() + 1);
+        if blocks.get() == 2 {
+            return Err(FakeError::BlockSize);
+        }
+        Ok(frames)
+    });
+    let job = Capture::new(settings());
+    let control = job.control();
+    assert!(matches!(
+        job.run(&mut backend),
+        Err(CaptureError::Backend(FakeError::BlockSize))
+    ));
+    assert_eq!(control.progress(), Progress::Failed);
+    let next = Capture::new(settings()).run(&mut backend).unwrap();
+    assert_eq!(next.inputs()[0].samples, next.playback());
+    assert_eq!(control.progress(), Progress::Failed);
 }

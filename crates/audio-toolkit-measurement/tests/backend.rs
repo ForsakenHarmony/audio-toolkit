@@ -1,7 +1,7 @@
 mod common;
 use audio_toolkit_measurement::{
-    AudioBackend, AudioStream, ConfigurationError, FakeBackend, FakeConnection, RequiredChannels,
-    StreamConfig,
+    AudioBackend, AudioStream, FakeBackend, FakeConnection, FakeError, PrepareError,
+    RequiredChannels, StreamConfig,
 };
 
 const STEREO: RequiredChannels = RequiredChannels {
@@ -47,7 +47,7 @@ fn rejects_partial_or_unequal_frames_without_advancing_the_stream() {
     for (out, input) in [(3, 2), (4, 1), (8, 2)] {
         assert_eq!(
             stream.exchange(&vec![1.; out], &mut vec![0.; input]),
-            Err(ConfigurationError::BlockSize)
+            Err(FakeError::BlockSize)
         );
     }
     assert!(!stream.has_pending_input(1));
@@ -59,6 +59,6 @@ fn rejects_an_unrepresentable_delay_before_allocating_history() {
     backend.connections[0].delay_frames = usize::MAX;
     assert!(matches!(
         backend.prepare(&common::settings().stream, STEREO),
-        Err(ConfigurationError::DelayTooLong)
+        Err(PrepareError::Backend(FakeError::DelayTooLong))
     ));
 }

@@ -3,6 +3,8 @@ use thiserror::Error;
 
 #[derive(Clone, Debug)]
 pub struct Stream {
+    /// Device name for display, captured alongside the ID in StreamConfig.
+    pub device_description: String,
     pub rate_hz: u32,
     pub channels: u16,
     pub format: String,
@@ -15,6 +17,9 @@ pub struct Stream {
 pub struct Streams {
     pub input: Stream,
     pub output: Stream,
+    /// Lower bound on the delay added by the backend and devices, including
+    /// any output prefill. Excludes propagation through the system under test.
+    pub minimum_round_trip_frames: Option<usize>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -31,17 +36,24 @@ pub enum ConfigurationError {
         index: u16,
         channels: u16,
     },
-    #[error("input and output blocks must have the same number of complete frames")]
-    BlockSize,
-    #[error("fake response exceeds the delay buffer limit")]
-    DelayTooLong,
+}
+
+/// Keep incompatible settings distinct from failures of the native audio API.
+#[derive(Debug, Error)]
+pub enum PrepareError<E> {
+    #[error(transparent)]
+    Configuration(#[from] ConfigurationError),
+    #[error("could not prepare audio devices")]
+    Backend(#[source] E),
 }
 
 /// Device selection only. Routing and channel roles belong to the caller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamConfig {
     pub host: String,
+    /// Backend device ID for this session.
     pub input_device: String,
+    /// Backend device ID for this session.
     pub output_device: String,
     pub rate_hz: u32,
 }
@@ -64,7 +76,7 @@ pub trait AudioBackend {
         &mut self,
         config: &StreamConfig,
         required: RequiredChannels,
-    ) -> Result<Self::Stream, Self::Error>;
+    ) -> Result<Self::Stream, PrepareError<Self::Error>>;
 }
 
 /// Worker-side interface. Native callbacks can run independently through
@@ -74,12 +86,19 @@ pub trait AudioStream {
 
     fn streams(&self) -> &Streams;
 
-    /// Exchange frame-aligned, interleaved blocks of equal duration. Fill
-    /// every input channel and report the number of input frames received.
-    /// No total duration is implied. Implementations must bound the wait.
+    /// Exchange interleaved blocks of equal duration with a bounded wait.
+    /// Success means every output frame was accepted and every input channel
+    /// was filled. Return exactly `output.len() / output_channels` frames.
+    /// Fail on short transfers, input overruns or output underruns. Never
+    /// conceal missing frames by inserting silence or repeating samples.
+    ///
+    /// The adapter owns callback buffering. Initial silence for output prefill
+    /// adds to the measured delay and must be included in the known minimum
+    /// round trip. The recording tail must cover that delay and the response.
     fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error>;
 
     /// True only when the backend knows more signal remains in flight.
+    /// False cannot rule out a late acoustic return on real hardware.
     fn has_pending_input(&self, _channel: u16) -> bool {
         false
     }

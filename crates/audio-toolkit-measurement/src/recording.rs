@@ -2,7 +2,7 @@ use crate::{StreamConfig, Streams, Sweep};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channel {
-    /// Description of the selected audio device at capture time.
+    /// Channel label within the selected device.
     pub description: String,
     /// Zero-based index in this device's stream.
     pub index: u16,

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 pub enum Progress {
     Ready,
     Preparing,
+    /// Frames accepted before the current block. Finishing means all frames are in.
     Recording {
         frames: usize,
         total: usize,

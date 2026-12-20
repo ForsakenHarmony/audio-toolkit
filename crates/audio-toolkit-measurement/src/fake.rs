@@ -1,8 +1,16 @@
 use std::collections::VecDeque;
 
 use crate::{
-    AudioBackend, AudioStream, ConfigurationError, RequiredChannels, Stream, StreamConfig, Streams,
+    AudioBackend, AudioStream, PrepareError, RequiredChannels, Stream, StreamConfig, Streams,
 };
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum FakeError {
+    #[error("input and output blocks must have the same number of complete frames")]
+    BlockSize,
+    #[error("fake response exceeds the delay buffer limit")]
+    DelayTooLong,
+}
 
 pub struct FakeBackend {
     pub config: StreamConfig,
@@ -28,7 +36,7 @@ struct Cable {
 }
 
 impl Cable {
-    fn new(mut connection: FakeConnection) -> Result<Self, ConfigurationError> {
+    fn new(mut connection: FakeConnection) -> Result<Self, FakeError> {
         while connection.impulse.last() == Some(&0.) {
             connection.impulse.pop();
         }
@@ -36,7 +44,7 @@ impl Cable {
             .delay_frames
             .checked_add(connection.impulse.len())
             .filter(|&n| n <= 1 << 22)
-            .ok_or(ConfigurationError::DelayTooLong)?;
+            .ok_or(FakeError::DelayTooLong)?;
         Ok(Self {
             connection,
             history: vec![0.; length].into(),
@@ -69,15 +77,16 @@ pub struct FakeStream {
 }
 
 impl AudioBackend for FakeBackend {
-    type Error = ConfigurationError;
+    type Error = FakeError;
     type Stream = FakeStream;
 
     fn prepare(
         &mut self,
         config: &StreamConfig,
         required: RequiredChannels,
-    ) -> Result<FakeStream, Self::Error> {
-        let stream = |channels| Stream {
+    ) -> Result<FakeStream, PrepareError<Self::Error>> {
+        let stream = |channels, device: &str| Stream {
+            device_description: device.to_owned(),
             rate_hz: self.config.rate_hz,
             channels,
             format: "f32".into(),
@@ -85,8 +94,9 @@ impl AudioBackend for FakeBackend {
             first_sample_time: None,
         };
         let streams = Streams {
-            input: stream(self.input_channels),
-            output: stream(self.output_channels),
+            input: stream(self.input_channels, &config.input_device),
+            output: stream(self.output_channels, &config.output_device),
+            minimum_round_trip_frames: Some(0),
         };
         streams.validate_rate(config.rate_hz)?;
         streams.validate_channels(required)?;
@@ -97,7 +107,7 @@ impl AudioBackend for FakeBackend {
                     highest_input: connection.input,
                     highest_output: connection.output,
                 })?;
-                cables.push(Cable::new(connection.clone())?);
+                cables.push(Cable::new(connection.clone()).map_err(PrepareError::Backend)?);
             }
         }
         Ok(FakeStream { streams, cables })
@@ -105,7 +115,7 @@ impl AudioBackend for FakeBackend {
 }
 
 impl AudioStream for FakeStream {
-    type Error = ConfigurationError;
+    type Error = FakeError;
 
     fn streams(&self) -> &Streams {
         &self.streams
@@ -122,7 +132,7 @@ impl AudioStream for FakeStream {
             || !output.len().is_multiple_of(outs)
             || input.len() / ins != output.len() / outs
         {
-            return Err(ConfigurationError::BlockSize);
+            return Err(FakeError::BlockSize);
         }
         input.fill(0.);
         for (src, dst) in output.chunks_exact(outs).zip(input.chunks_exact_mut(ins)) {

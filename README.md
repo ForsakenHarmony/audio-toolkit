@@ -42,6 +42,8 @@ A caller can run `Capture::run` inline or on its own worker. A GUI or remote com
 
 The backend exchanges interleaved audio blocks. Sweep capture drives one output, saves the generated playback and retains selected input channels in the requested order. `SweepAnalysis` works on a completed recording and selects an input by its device channel index. The generated signal remains the reference, so timing and level are uncalibrated.
 
+Capture rejects a tail shorter than the minimum round-trip delay reported by the backend. Hardware and acoustic delays can exceed that minimum. A successful capture alone cannot establish that the full response fits in the tail.
+
 ## Verify
 
 Run `cargo test -p audio-toolkit-measurement` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-measurement/tests/analysis.rs) show how to reuse the recording after an analysis failure.

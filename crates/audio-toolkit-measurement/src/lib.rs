@@ -12,6 +12,6 @@ pub use analysis::{AnalysisError, ImpulsePoint, MagnitudePoint, Measurement, Swe
 pub use backend::*;
 pub use capture::{Capture, CaptureError, CaptureSettings};
 pub use control::{CaptureControl, Progress};
-pub use fake::{FakeBackend, FakeConnection, FakeStream};
+pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
 pub use recording::*;
 pub use sweep::{SignalGenerator, Sweep, SweepError, SweepGenerator, SweepSettings};

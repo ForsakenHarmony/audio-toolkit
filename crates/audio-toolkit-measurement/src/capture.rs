@@ -3,9 +3,9 @@ use std::{collections::HashSet, sync::Arc};
 use thiserror::Error;
 
 use crate::{
-    AudioBackend, AudioStream, CaptureControl, Channel, ConfigurationError, InputChannel, Progress,
-    RecordedInput, Recording, RequiredChannels, SignalGenerator, Stimulus, StreamConfig,
-    SweepError, SweepSettings,
+    AudioBackend, AudioStream, CaptureControl, Channel, ConfigurationError, InputChannel,
+    PrepareError, Progress, RecordedInput, Recording, RequiredChannels, SignalGenerator, Stimulus,
+    StreamConfig, SweepError, SweepSettings,
 };
 
 #[derive(Clone, Debug)]
@@ -21,18 +21,31 @@ pub struct CaptureSettings {
 pub enum CaptureError<E> {
     #[error(transparent)]
     Sweep(#[from] SweepError),
-    #[error("audio I/O failed: {0}")]
+    #[error("audio I/O failed")]
     Backend(#[source] E),
     #[error(transparent)]
     Configuration(#[from] ConfigurationError),
     #[error("select at least one input channel, with no duplicates")]
     InvalidInputs,
+    #[error(
+        "recording tail of {tail} frames cannot cover the minimum round trip of {minimum} frames"
+    )]
+    TailTooShort { tail: usize, minimum: usize },
     #[error("recording would exceed 128 MiB of sample data")]
     RecordingTooLarge,
     #[error("received {actual} frames in a block of {expected}")]
     FrameCount { actual: usize, expected: usize },
     #[error("capture cancelled")]
     Cancelled,
+}
+
+impl<E> From<PrepareError<E>> for CaptureError<E> {
+    fn from(error: PrepareError<E>) -> Self {
+        match error {
+            PrepareError::Configuration(error) => Self::Configuration(error),
+            PrepareError::Backend(error) => Self::Backend(error),
+        }
+    }
 }
 
 /// A single capture command. Run inline or move it to an application worker.
@@ -101,12 +114,17 @@ impl Capture {
         if total > MAX_SAMPLES / (1 + settings.inputs.len()) {
             return Err(CaptureError::RecordingTooLarge);
         }
-        let mut stream = backend
-            .prepare(&settings.stream, required)
-            .map_err(CaptureError::Backend)?;
+        let mut stream = backend.prepare(&settings.stream, required)?;
+        if self.control.progress() == Progress::Stopping {
+            return Err(CaptureError::Cancelled);
+        }
         let info = stream.streams();
         info.validate_rate(settings.stream.rate_hz)?;
         info.validate_channels(required)?;
+        let tail = sweep.tail_frames();
+        if let Some(minimum) = info.minimum_round_trip_frames.filter(|&n| n > tail) {
+            return Err(CaptureError::TailTooShort { tail, minimum });
+        }
         let mut inputs: Vec<_> = settings
             .inputs
             .into_iter()

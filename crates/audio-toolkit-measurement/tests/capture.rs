@@ -44,21 +44,21 @@ fn rejects_unavailable_channels_and_rate_changes() {
     };
     assert!(matches!(
         reject(4, 0, 48_000),
-        CaptureError::Backend(ConfigurationError::Channel {
+        CaptureError::Configuration(ConfigurationError::Channel {
             direction: "output",
             ..
         })
     ));
     assert!(matches!(
         reject(0, 2, 48_000),
-        CaptureError::Backend(ConfigurationError::Channel {
+        CaptureError::Configuration(ConfigurationError::Channel {
             direction: "input",
             ..
         })
     ));
     assert!(matches!(
         reject(2, 1, 44_100),
-        CaptureError::Backend(ConfigurationError::Rate {
+        CaptureError::Configuration(ConfigurationError::Rate {
             actual: 48_000,
             expected: 44_100,
             ..
