@@ -24,6 +24,7 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
+| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Captures and analyzes a single sweep headlessly with a deterministic fake audio transport. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration and title bar and footer containers. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
@@ -34,6 +35,10 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 The demo supplies pane types, settings and presets to the tiling library. Tiling and plots use the shared theme. Tiling also uses UI controls. The libraries are independent of the GUI and executable.
 
 ## Verify
+
+Run `cargo test -p audio-toolkit-measurement` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-measurement/tests/analysis.rs) show how to reuse the recording after an analysis failure.
+
+CI runs the workspace checks on macOS, Windows and Linux.
 
 ```sh
 cargo fmt --all -- --check

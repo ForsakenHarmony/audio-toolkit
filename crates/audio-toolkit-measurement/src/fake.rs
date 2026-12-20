@@ -1,0 +1,67 @@
+use crate::{Acquisition, MeasurementPath, Progress, Stream, Streams, Sweep, Transport};
+
+/// One simulated cable from an output to an input, independent of the
+/// selected measurement path. All other connections are silent.
+pub struct FakeTransport {
+    pub rate_hz: u32,
+    pub output_channels: u16,
+    pub input_channels: u16,
+    pub from_output: u16,
+    pub to_input: u16,
+    pub delay_frames: usize,
+    /// Causal FIR taps. Use an empty response for silence or one tap for gain.
+    pub impulse: Vec<f32>,
+}
+
+impl FakeTransport {
+    fn stream(&self, channels: u16) -> Stream {
+        Stream {
+            rate_hz: self.rate_hz,
+            channels,
+            format: "f32".into(),
+            buffer_frames: None,
+            first_sample_time: None,
+        }
+    }
+}
+
+impl Transport for FakeTransport {
+    type Error = crate::ConfigurationError;
+
+    fn acquire(
+        &mut self,
+        path: &MeasurementPath,
+        sweep: &Sweep,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<Acquisition, Self::Error> {
+        let streams = Streams {
+            input: self.stream(self.input_channels),
+            output: self.stream(self.output_channels),
+        };
+        streams.validate(path, sweep.rate_hz())?;
+        let total = sweep.samples().len();
+        let mut samples = vec![0.; total];
+        let connected = self.from_output == path.output.index && self.to_input == path.input.index;
+        const BLOCK: usize = 1024;
+        for (block, chunk) in samples.chunks_mut(BLOCK).enumerate() {
+            let start = block * BLOCK;
+            if connected {
+                for (i, sample) in chunk.iter_mut().enumerate() {
+                    if let Some(end) = (start + i).checked_sub(self.delay_frames) {
+                        *sample = sweep.samples()[..=end]
+                            .iter()
+                            .rev()
+                            .zip(&self.impulse)
+                            .map(|(x, tap)| x * tap)
+                            .sum();
+                    }
+                }
+            }
+            progress(Progress::Recording {
+                frames: start + chunk.len(),
+                total,
+            });
+        }
+        Ok(Acquisition { streams, samples })
+    }
+}

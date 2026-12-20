@@ -1,0 +1,111 @@
+mod common;
+use audio_toolkit_measurement::capture;
+use common::{loopback, settings};
+use std::sync::Arc;
+
+#[test]
+fn sweep_followed_by_its_inverse_recovers_a_unit_impulse() {
+    let source = capture(&mut loopback(), &settings(), |_| {}).unwrap();
+    let measurement = source.analyze().unwrap();
+    assert!(Arc::ptr_eq(&source, &measurement.source));
+    assert_eq!(measurement.impulse[0].seconds, 0.);
+    assert!((measurement.impulse[0].relative_amplitude - 1.).abs() < 0.001);
+    assert!(measurement.impulse[1..]
+        .iter()
+        .all(|p| p.relative_amplitude.abs() < 0.001));
+    let magnitude = &measurement.magnitude;
+    assert!((20. ..21.).contains(&magnitude.first().unwrap().hz));
+    assert!((19_999. ..=20_000.).contains(&magnitude.last().unwrap().hz));
+    assert!(magnitude.iter().all(|p| p.relative_db.abs() < 0.1));
+}
+
+fn check_db(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() <= 0.1,
+        "got {actual} dB, expected {expected} dB"
+    );
+}
+
+#[test]
+fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
+    let mut fake = loopback();
+    fake.delay_frames = 513;
+    fake.impulse = vec![0.25];
+    for lead_in in [0, 4800, 23_123] {
+        let mut request = settings();
+        request.sweep.lead_in_frames = lead_in;
+        let source = capture(&mut fake, &request, |_| {}).unwrap();
+        let response = source.analyze().unwrap();
+        let peak = response
+            .impulse
+            .iter()
+            .max_by(|a, b| {
+                a.relative_amplitude
+                    .abs()
+                    .total_cmp(&b.relative_amplitude.abs())
+            })
+            .unwrap();
+        assert!((peak.seconds * 48_000. - 513.).abs() <= 1.);
+        check_db(20. * peak.relative_amplitude.log10(), -12.0412);
+        for hz in [100., 1000., 10_000.] {
+            check_db(
+                response
+                    .magnitude
+                    .iter()
+                    .find(|p| (p.hz - hz).abs() < 0.1)
+                    .unwrap()
+                    .relative_db,
+                -12.0412,
+            );
+        }
+    }
+}
+
+#[test]
+fn two_tap_response_is_repeatable_from_fixed_samples() {
+    let mut fake = loopback();
+    fake.impulse = vec![0.5, 0.25];
+    let source = capture(&mut fake, &settings(), |_| {}).unwrap();
+    let first = source.analyze().unwrap();
+    assert!((first.impulse[0].relative_amplitude - 0.5).abs() < 0.001);
+    assert!((first.impulse[1].relative_amplitude - 0.25).abs() < 0.001);
+    // At 12 kHz (one quarter of the sample rate), the taps are in quadrature.
+    let point = first.magnitude.iter().find(|p| p.hz == 12_000.).unwrap();
+    check_db(point.relative_db, -5.0515);
+    let second = source.analyze().unwrap();
+    assert_eq!(first.impulse, second.impulse);
+    assert_eq!(first.magnitude, second.magnitude);
+}
+
+#[test]
+fn silence_has_zero_amplitude_and_negative_infinite_decibels() {
+    let mut fake = loopback();
+    fake.impulse.clear();
+    let source = capture(&mut fake, &settings(), |_| {}).unwrap();
+    let response = source.analyze().unwrap();
+    assert!(response.impulse.iter().all(|p| p.relative_amplitude == 0.));
+    assert!(response
+        .magnitude
+        .iter()
+        .all(|p| p.relative_db == f32::NEG_INFINITY));
+}
+
+#[test]
+fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
+    let source = {
+        let mut fake = loopback();
+        fake.impulse = vec![40.];
+        capture(&mut fake, &settings(), |_| {}).unwrap()
+    };
+    let original = source.samples().to_vec();
+    assert!(source.clipped());
+    assert!(matches!(
+        source.analyze_with_fft_limit(131_072),
+        Err(audio_toolkit_measurement::AnalysisError::FftLimit { required: 262_144 })
+    ));
+    let measurement = source.analyze().unwrap();
+    assert!(Arc::ptr_eq(&source, &measurement.source));
+    assert_eq!(measurement.source.samples(), original);
+    assert!(measurement.source.clipped());
+    check_db(measurement.magnitude[100].relative_db, 32.0412);
+}
