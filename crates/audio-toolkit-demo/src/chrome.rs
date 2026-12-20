@@ -5,10 +5,12 @@ mod titlebar;
 pub(crate) use footer::footer;
 pub(crate) use titlebar::TitleBar;
 
+pub(crate) const CAPTURE_LIVE: &str = "Capture live";
+
 gpui::actions!(
     chrome,
     [
-        CaptureTrace,
+        CaptureLive,
         TogglePause,
         UndoLayout,
         SoloSelected,

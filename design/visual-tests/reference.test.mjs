@@ -45,6 +45,31 @@ test('the HTML reference is repeatable and detects one physical pixel of grip mo
   }
 });
 
+test('Capture live and C select the new measurement with its current input and delay', async t => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await openReference(browser, 1100, 640);
+  const capture = page.locator('#capture');
+  assert.match(await capture.innerText(), /Capture live/);
+  assert.equal(await capture.getAttribute('aria-keyshortcuts'), 'C');
+  const selected = page.locator('summary:text-is("Captured measurements") + div .selected .file');
+  const delay = page.locator('.source-data tr', { hasText: 'Ref delay' }).locator('td').first();
+
+  await page.locator('#more').click();
+  await page.keyboard.press('c');
+  assert.equal(await selected.getAttribute('aria-label'), 'A · Mic 1 · Take 1');
+  assert.equal(await delay.textContent(), '2.91 ms');
+  await page.locator('#input').selectOption({ index: 2 });
+  await page.locator('#align').click();
+  await capture.click();
+  assert.equal(await selected.getAttribute('aria-label'), 'A · Mic 3 · Take 2');
+  assert.equal(await delay.textContent(), '7.65 ms');
+  assert.match(await page.locator('#hint').textContent(), /Captured measurements/);
+  await page.locator('#projectMenu').click();
+  await page.locator('#commands button', { hasText: 'Capture live' }).click();
+  assert.equal(await selected.getAttribute('aria-label'), 'A · Mic 3 · Take 3');
+});
+
 test('saved takes keep distinct swatches through solo and show all', async t => {
   const browser = await launch();
   t.after(() => browser.close());

@@ -214,7 +214,11 @@ fn project(menus: &Entity<Menus>, custom: bool) -> impl IntoElement {
         .flex()
         .flex_col()
         .child(action("Rename project", Box::new(super::RenameProject)))
-        .child(action("Capture trace", Box::new(super::CaptureTrace)))
+        .child(
+            action(super::CAPTURE_LIVE, Box::new(super::CaptureLive))
+                .justify_between()
+                .child(div().text_color(rgb(THEME.colors.muted)).child("C")),
+        )
         .child(disabled("Export selected trace…"))
         .child(divider())
         .children(

@@ -21,7 +21,7 @@ const root = folder(tree, $('#projectName').textContent),
 const measurements = folder(root, 'Measurements'),
   horizontal = folder(measurements, 'Horizontal · 1 m');
 const positions = folder(measurements, 'Listening area'),
-  takes = folder(measurements, 'Saved traces');
+  takes = folder(measurements, 'Captured measurements');
 
 function syncTree() {
   for (const [m, el] of files) {
@@ -118,7 +118,7 @@ $('#capture').onclick = () => {
   paint();
   for (let el = takes; el; el = el.parentElement) if (el.tagName === 'DETAILS') el.open = true;
   files.get(m).scrollIntoView({ block: 'nearest' });
-  hint('Saved ' + m.name + ' under Measurements / Saved traces');
+  hint('Added ' + m.name + ' to Captured measurements');
 };
 // Measure actual label widths so adding a trace never pushes out the plot controls.
 

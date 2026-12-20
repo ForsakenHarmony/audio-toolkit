@@ -20,7 +20,7 @@ enum Folder {
     Measurements,
     Horizontal,
     Listening,
-    Saved,
+    Captured,
 }
 
 const EYE: &[u8] = include_bytes!("../assets/icons/visible.svg");
@@ -36,10 +36,10 @@ fn row() -> Div {
 }
 
 impl AudioToolkitApp {
-    pub(crate) fn capture_trace(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn capture_live(&mut self, cx: &mut Context<Self>) {
         self.edit(cx, Comparison::capture);
         // Reveal the new take even when the project tree is in another layout.
-        for folder in [Folder::Project, Folder::Measurements, Folder::Saved] {
+        for folder in [Folder::Project, Folder::Measurements, Folder::Captured] {
             self.tree.collapsed.remove(&folder);
         }
         self.tree.scroll.scroll_to_bottom();
@@ -77,7 +77,7 @@ impl AudioToolkitApp {
         let measurements = div()
             .child(self.folder(Folder::Horizontal, "Horizontal · 1 m", angles, cx))
             .child(self.folder(Folder::Listening, "Listening area", seats, cx))
-            .child(self.folder(Folder::Saved, "Saved traces", saved, cx));
+            .child(self.folder(Folder::Captured, "Captured measurements", saved, cx));
         let content = div().child(inputs).child(self.folder(
             Folder::Measurements,
             "Measurements",

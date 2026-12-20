@@ -89,12 +89,25 @@ fn capture_from_each_entry_point_and_suppress_shortcuts_while_typing() {
         prefer_character_input: false,
     });
     assert_eq!(count(), 0);
+    let selected = || {
+        cx.read(|cx| {
+            let c = &window.read(cx).unwrap().comparison;
+            let take = c.trace(c.a());
+            (take.name.clone(), take.delay)
+        })
+    };
+    click(&mut ui, "more");
     ui.simulate_keystrokes("c");
+    assert_eq!(selected(), ("Mic 1 · Take 1".into(), 2.91));
+    click(&mut ui, "input");
+    click(&mut ui, "input-option-2");
+    click(&mut ui, "align");
     click(&mut ui, "capture");
+    assert_eq!(selected(), ("Mic 3 · Take 2".into(), 7.65));
     click(&mut ui, "project-menu");
     ui.simulate_keystrokes("c");
     assert_eq!(count(), 2);
-    click(&mut ui, "Capture trace");
+    click(&mut ui, "Capture live");
     assert_eq!(count(), 3);
     click(&mut ui, "add-layout");
     ui.simulate_keystrokes("c space escape");

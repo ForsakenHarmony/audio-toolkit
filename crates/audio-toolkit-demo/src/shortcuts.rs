@@ -91,7 +91,7 @@ impl AudioToolkitApp {
             .key_context("Workspace")
             .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
             .on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx));
-        let root = on_press::<CaptureKey>(root, chrome::CaptureTrace);
+        let root = on_press::<CaptureKey>(root, chrome::CaptureLive);
         // Space activates the focused control when focus leaves the workspace or tabs.
         if self.focus_handle.is_focused(window) || self.title.tabs_focus.is_focused(window) {
             on_press::<PauseKey>(root, chrome::TogglePause)

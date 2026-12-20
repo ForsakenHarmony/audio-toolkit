@@ -28,6 +28,7 @@ pub(crate) fn footer(
                     ("Drag", "Dock tile"),
                     ("Alt-drag", "Copy tile"),
                     ("Space", "Pause / resume"),
+                    ("C", super::CAPTURE_LIVE),
                     ("Click", "Pin cursor"),
                     ("Shift-click", "Set B"),
                 ]

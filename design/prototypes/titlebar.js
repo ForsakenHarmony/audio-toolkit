@@ -176,7 +176,7 @@ function setupTitleBar() {
   }
   projectMenu.ondblclick = renameProject;
   command('Rename project', renameProject);
-  command('Capture trace', () => $('#capture').click(), 'C');
+  command('Capture live', () => $('#capture').click(), 'C');
   command('Export selected trace…', exportTrace);
   menu.append(document.createElement('hr'));
   command('Solo selected trace', () => $('#solo').click());
