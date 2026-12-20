@@ -3,8 +3,8 @@ use std::time::Duration;
 use thiserror::Error;
 
 #[derive(Clone, Debug)]
-pub struct Stream {
-    /// Device name for display, captured alongside the ID in StreamConfig.
+pub struct StreamInfo {
+    /// Device name for display, captured alongside the ID in DuplexConfig.
     pub device_description: String,
     pub rate_hz: u32,
     pub channels: u16,
@@ -15,9 +15,9 @@ pub struct Stream {
 }
 
 #[derive(Clone, Debug)]
-pub struct Streams {
-    pub input: Stream,
-    pub output: Stream,
+pub struct DuplexInfo {
+    pub input: StreamInfo,
+    pub output: StreamInfo,
     /// Lower bound on the delay added by the backend and devices, including
     /// any output prefill. Excludes propagation through the system under test.
     pub minimum_round_trip_frames: Option<usize>,
@@ -48,9 +48,9 @@ pub enum PrepareError<E> {
     Backend(#[source] E),
 }
 
-/// Device selection only. Routing and channel roles belong to the caller.
+/// Devices for coordinated input and output at the project rate.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StreamConfig {
+pub struct DuplexConfig {
     pub host: String,
     /// Backend device ID for this session.
     pub input_device: String,
@@ -67,25 +67,29 @@ pub struct RequiredChannels {
     pub highest_output: u16,
 }
 
-pub trait AudioBackend {
+/// Prepare input and output together for operations such as a sweep.
+pub trait DuplexBackend {
     type Error: std::error::Error + Send + Sync + 'static;
-    type Stream: AudioStream<Error = Self::Error>;
+    type Stream: DuplexStream<Error = Self::Error>;
 
     /// Check both devices and select compatible layouts before opening
     /// native streams. Start I/O on the first exchange. Drop to close.
     fn prepare(
         &mut self,
-        config: &StreamConfig,
+        config: &DuplexConfig,
         required: RequiredChannels,
     ) -> Result<Self::Stream, PrepareError<Self::Error>>;
 }
 
-/// Worker-side interface. Native callbacks can run independently through
-/// bounded queues. Never call application code from a real-time callback.
-pub trait AudioStream {
+/// Coordinated recording and playback on a worker. Matching frame counts
+/// alone cannot establish clock synchronization or round-trip latency.
+///
+/// Native callbacks can use bounded queues to communicate with the worker.
+/// Never call application code from a real-time callback.
+pub trait DuplexStream {
     type Error: std::error::Error + Send + Sync + 'static;
 
-    fn streams(&self) -> &Streams;
+    fn streams(&self) -> &DuplexInfo;
 
     /// Exchange interleaved blocks of equal duration with a bounded wait.
     /// Success means every output frame was accepted and every input channel
@@ -105,7 +109,7 @@ pub trait AudioStream {
     }
 }
 
-impl Streams {
+impl DuplexInfo {
     pub fn validate_channels(&self, required: RequiredChannels) -> Result<(), ConfigurationError> {
         for (direction, channels, index) in [
             ("input", self.input.channels, required.highest_input),

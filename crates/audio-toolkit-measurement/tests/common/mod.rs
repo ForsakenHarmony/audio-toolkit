@@ -1,11 +1,11 @@
 use audio_toolkit_measurement::{
-    CaptureSettings, Channel, FakeBackend, FakeConnection, InputChannel, InputRole, StreamConfig,
-    SweepSettings,
+    Channel, DuplexConfig, FakeBackend, FakeConnection, InputChannel, InputSource,
+    SweepCaptureSettings, SweepSettings,
 };
 
-pub fn settings() -> CaptureSettings {
-    CaptureSettings {
-        stream: StreamConfig {
+pub fn settings() -> SweepCaptureSettings {
+    SweepCaptureSettings {
+        stream: DuplexConfig {
             host: "Test host".into(),
             input_device: "in".into(),
             output_device: "out".into(),
@@ -20,7 +20,7 @@ pub fn settings() -> CaptureSettings {
                 description: "Mic".into(),
                 index: 1,
             },
-            role: InputRole::Microphone,
+            source: InputSource::Microphone,
         }],
         sweep: SweepSettings::default(),
     }

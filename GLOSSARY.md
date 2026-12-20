@@ -42,8 +42,11 @@ _Avoid_: Audio device when referring specifically to hardware
 One input or output signal on an **Audio device**.
 _Avoid_: Measurement path
 
+**Input source**:
+What feeds an input **Channel**, such as a microphone, an **Electrical loopback** or a signal from a mixing console (a mixer feed). The **Recording** preserves this information.
+
 **Channel role**:
-The job a **Channel** has in a **Measurement**, such as playing the stimulus, recording the microphone or providing a reference.
+The job a **Channel** has in a **Measurement**, such as playing the stimulus, supplying the measured response or providing a reference. The same recorded input can have different roles in different analyses.
 _Avoid_: Channel number
 
 **Measurement path**:

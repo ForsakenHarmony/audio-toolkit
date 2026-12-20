@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 
 use crate::{
-    AudioBackend, AudioStream, PrepareError, RequiredChannels, Stream, StreamConfig, Streams,
+    DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, PrepareError, RequiredChannels,
+    StreamInfo,
 };
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -13,7 +14,7 @@ pub enum FakeError {
 }
 
 pub struct FakeBackend {
-    pub config: StreamConfig,
+    pub config: DuplexConfig,
     pub output_channels: u16,
     pub input_channels: u16,
     pub connections: Vec<FakeConnection>,
@@ -77,20 +78,20 @@ impl Cable {
 }
 
 pub struct FakeStream {
-    streams: Streams,
+    streams: DuplexInfo,
     cables: Vec<Cable>,
 }
 
-impl AudioBackend for FakeBackend {
+impl DuplexBackend for FakeBackend {
     type Error = FakeError;
     type Stream = FakeStream;
 
     fn prepare(
         &mut self,
-        config: &StreamConfig,
+        config: &DuplexConfig,
         required: RequiredChannels,
     ) -> Result<FakeStream, PrepareError<Self::Error>> {
-        let stream = |channels, device: &str| Stream {
+        let stream = |channels, device: &str| StreamInfo {
             device_description: device.to_owned(),
             rate_hz: self.config.rate_hz,
             channels,
@@ -99,7 +100,7 @@ impl AudioBackend for FakeBackend {
             first_sample_time: None,
         };
 
-        let streams = Streams {
+        let streams = DuplexInfo {
             input: stream(self.input_channels, &config.input_device),
             output: stream(self.output_channels, &config.output_device),
             minimum_round_trip_frames: Some(0),
@@ -123,10 +124,10 @@ impl AudioBackend for FakeBackend {
     }
 }
 
-impl AudioStream for FakeStream {
+impl DuplexStream for FakeStream {
     type Error = FakeError;
 
-    fn streams(&self) -> &Streams {
+    fn streams(&self) -> &DuplexInfo {
         &self.streams
     }
 

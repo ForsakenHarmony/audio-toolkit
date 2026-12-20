@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rustfft::{num_complex::Complex32, FftPlanner};
 use thiserror::Error;
 
-use crate::{Recording, Stimulus, Sweep};
+use crate::{Sweep, SweepRecording};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
@@ -21,8 +21,8 @@ pub struct MagnitudePoint {
 /// Uncalibrated response relative to the generated sweep.
 #[derive(Debug)]
 pub struct Measurement {
-    source: Arc<Recording>,
-    input_index: u16,
+    source: Arc<SweepRecording>,
+    response_input_index: u16,
     pub impulse: Vec<ImpulsePoint>,
     pub magnitude: Vec<MagnitudePoint>,
 }
@@ -37,11 +37,11 @@ impl Measurement {
         })
     }
 
-    pub fn input_index(&self) -> u16 {
-        self.input_index
+    pub fn response_input_index(&self) -> u16 {
+        self.response_input_index
     }
 
-    pub fn source(&self) -> &Arc<Recording> {
+    pub fn source(&self) -> &Arc<SweepRecording> {
         &self.source
     }
 }
@@ -58,31 +58,32 @@ pub enum AnalysisError {
     FftLimit { required: usize },
 }
 
-/// Analyze one input against the generated sweep. The index is the device
-/// channel number, independent of the order of the retained inputs.
+/// Use the generated sweep as the reference. Any recorded input can supply
+/// the response, including an electrical loopback used to check the interface.
 #[derive(Clone, Copy, Debug)]
 pub struct SweepAnalysis {
-    pub input_index: u16,
+    /// Device channel index, independent of recording order.
+    pub response_input_index: u16,
     pub max_fft_points: usize,
 }
 
 impl SweepAnalysis {
-    pub fn new(input_index: u16) -> Self {
+    pub fn new(response_input_index: u16) -> Self {
         Self {
-            input_index,
+            response_input_index,
             max_fft_points: usize::MAX,
         }
     }
 
     /// Weak stimulus bins outside the sweep band can amplify hardware noise.
     /// The magnitude trace only covers the swept frequencies.
-    pub fn analyze(&self, source: &Arc<Recording>) -> Result<Measurement, AnalysisError> {
-        let Stimulus::LogSweep(sweep) = source.stimulus();
+    pub fn analyze(&self, source: &Arc<SweepRecording>) -> Result<Measurement, AnalysisError> {
+        let sweep = source.playback().sweep;
         let input = source
             .inputs()
             .iter()
-            .find(|input| input.channel.index == self.input_index)
-            .ok_or(AnalysisError::MissingInput(self.input_index))?;
+            .find(|input| input.channel.index == self.response_input_index)
+            .ok_or(AnalysisError::MissingInput(self.response_input_index))?;
 
         if input.truncated {
             return Err(AnalysisError::Truncated);
@@ -112,7 +113,7 @@ impl SweepAnalysis {
 
         // Include identical lead-in and tail in both transforms so division
         // cancels the stimulus phase, leaving only the measurement path delay.
-        let reference = spectrum(source.playback());
+        let reference = spectrum(&source.playback().samples);
         let mut response = spectrum(&input.samples);
 
         // Suppress spectral nulls below -120 dB relative to the strongest bin.
@@ -160,7 +161,7 @@ impl SweepAnalysis {
 
         Ok(Measurement {
             source: Arc::clone(source),
-            input_index: self.input_index,
+            response_input_index: self.response_input_index,
             impulse,
             magnitude,
         })

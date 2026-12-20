@@ -3,15 +3,14 @@ mod common;
 use std::time::Duration;
 
 use audio_toolkit_measurement::{
-    AnalysisError, AudioBackend, AudioStream, Capture, CaptureError, FakeError, FakeStream,
-    InputRole, PrepareError, Progress, RequiredChannels, Stimulus, StreamConfig, Streams,
-    SweepAnalysis,
+    AnalysisError, CaptureError, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, FakeError,
+    FakeStream, InputSource, PrepareError, Progress, RequiredChannels, SweepAnalysis, SweepCapture,
 };
 use common::{loopback, settings};
 
 /// Wrap the loopback stream to supply timing, distortion and input errors.
 struct Input<F> {
-    on_prepare: Box<dyn Fn(&mut Streams)>,
+    on_prepare: Box<dyn Fn(&mut DuplexInfo)>,
     process: F,
 }
 
@@ -24,17 +23,17 @@ fn input<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>>(process: F) ->
 
 struct InputStream<F> {
     inner: FakeStream,
-    metadata: Streams,
+    metadata: DuplexInfo,
     process: F,
 }
 
-impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError> + Clone> AudioBackend for Input<F> {
+impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError> + Clone> DuplexBackend for Input<F> {
     type Error = FakeError;
     type Stream = InputStream<F>;
 
     fn prepare(
         &mut self,
-        config: &StreamConfig,
+        config: &DuplexConfig,
         required: RequiredChannels,
     ) -> Result<Self::Stream, PrepareError<Self::Error>> {
         assert_eq!(
@@ -59,10 +58,10 @@ impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError> + Clone> AudioBacke
     }
 }
 
-impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>> AudioStream for InputStream<F> {
+impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>> DuplexStream for InputStream<F> {
     type Error = FakeError;
 
-    fn streams(&self) -> &Streams {
+    fn streams(&self) -> &DuplexInfo {
         &self.metadata
     }
 
@@ -88,7 +87,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
         Ok(frames)
     });
 
-    let source = Capture::new(request).run(&mut nonlinear).unwrap();
+    let source = SweepCapture::new(request).run(&mut nonlinear).unwrap();
     let result = SweepAnalysis::new(1).analyze(&source).unwrap();
 
     let late = result
@@ -99,14 +98,14 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
         .fold(0., f32::max);
     assert!(late < 0.001, "unexpected late peak {late}");
 
-    let Stimulus::LogSweep(sweep) = source.stimulus();
+    let sweep = source.playback().sweep;
     assert_eq!(result.impulse.len(), sweep.tail_frames() + 1);
 }
 
 #[test]
 fn incomplete_input_never_becomes_a_recording() {
     let mut short = input(|_: &mut [f32], frames: usize| Ok(frames - 1));
-    let job = Capture::new(settings());
+    let job = SweepCapture::new(settings());
     let control = job.control();
 
     let result = job.run(&mut short);
@@ -125,7 +124,7 @@ fn non_finite_input_survives_failed_analysis() {
         Ok(frames)
     });
 
-    let source = Capture::new(settings()).run(&mut invalid).unwrap();
+    let source = SweepCapture::new(settings()).run(&mut invalid).unwrap();
 
     assert!(matches!(
         SweepAnalysis::new(1).analyze(&source),
@@ -135,15 +134,15 @@ fn non_finite_input_survives_failed_analysis() {
 }
 
 #[test]
-fn retained_input_identifies_the_channel_role_and_stream_timing() {
+fn retained_input_identifies_the_channel_source_and_stream_timing() {
     let mut timed = input(|_: &mut [f32], frames: usize| Ok(frames));
     timed.on_prepare =
         Box::new(|streams| streams.input.device_description = "USB interface".into());
 
     let mut request = settings();
-    request.inputs[0].role = InputRole::ElectricalLoopback;
+    request.inputs[0].source = InputSource::ElectricalLoopback;
 
-    let source = Capture::new(request.clone()).run(&mut timed).unwrap();
+    let source = SweepCapture::new(request.clone()).run(&mut timed).unwrap();
 
     let [input] = source.inputs() else {
         panic!("expected one input")
@@ -152,8 +151,8 @@ fn retained_input_identifies_the_channel_role_and_stream_timing() {
     assert_eq!(source.config().input_device, "in");
     assert_eq!(source.streams().input.device_description, "USB interface");
     assert_eq!(input.channel, request.inputs[0].channel);
-    assert_eq!(input.role, request.inputs[0].role);
-    assert_eq!(input.samples, source.playback());
+    assert_eq!(input.source, request.inputs[0].source);
+    assert_eq!(input.samples, source.playback().samples);
     assert_eq!(
         source.streams().input.first_sample_time,
         Some(Duration::from_secs(3))
@@ -169,7 +168,7 @@ fn a_controller_can_stop_a_worker_without_owning_the_stream() {
     use std::sync::mpsc;
 
     let (tx, rx) = mpsc::sync_channel(0);
-    let capture = Capture::new(settings());
+    let capture = SweepCapture::new(settings());
     let control = capture.control();
 
     let worker = std::thread::spawn(move || {
@@ -198,7 +197,7 @@ fn a_controller_can_stop_a_worker_without_owning_the_stream() {
     ));
     assert_eq!(control.progress(), Progress::Cancelled);
 
-    let next = Capture::new(settings());
+    let next = SweepCapture::new(settings());
     control.stop();
     assert!(next.run(&mut loopback()).is_ok());
 }
@@ -214,7 +213,7 @@ fn stop_during_stream_teardown_keeps_the_completed_recording() {
         }
     }
 
-    let capture = Capture::new(settings());
+    let capture = SweepCapture::new(settings());
     let control = capture.control();
     let on_close = StopOnDrop(control.clone());
 
@@ -228,7 +227,7 @@ fn stop_during_stream_teardown_keeps_the_completed_recording() {
     let recording = capture.run(&mut backend).unwrap();
 
     assert_eq!(control.progress(), Progress::Recorded);
-    assert_eq!(recording.inputs()[0].samples, recording.playback());
+    assert_eq!(recording.inputs()[0].samples, recording.playback().samples);
 }
 
 #[test]
@@ -237,7 +236,7 @@ fn known_minimum_latency_must_fit_the_tail_before_playback() {
     backend.on_prepare = Box::new(|streams| streams.minimum_round_trip_frames = Some(24_001));
 
     assert!(matches!(
-        Capture::new(settings()).run(&mut backend),
+        SweepCapture::new(settings()).run(&mut backend),
         Err(CaptureError::TailTooShort {
             tail: 24_000,
             minimum: 24_001
@@ -248,14 +247,14 @@ fn known_minimum_latency_must_fit_the_tail_before_playback() {
         let mut backend = input(|_, frames| Ok(frames));
         backend.on_prepare = Box::new(move |streams| streams.minimum_round_trip_frames = minimum);
 
-        let recording = Capture::new(settings()).run(&mut backend).unwrap();
+        let recording = SweepCapture::new(settings()).run(&mut backend).unwrap();
         assert_eq!(recording.streams().minimum_round_trip_frames, minimum);
     }
 }
 
 #[test]
 fn stop_during_preparation_prevents_the_first_exchange() {
-    let job = Capture::new(settings());
+    let job = SweepCapture::new(settings());
     let control = job.control();
     let stop = control.clone();
 
@@ -285,7 +284,7 @@ fn a_backend_error_discards_partial_input_and_allows_retry() {
         Ok(frames)
     });
 
-    let job = Capture::new(settings());
+    let job = SweepCapture::new(settings());
     let control = job.control();
 
     assert!(matches!(
@@ -294,7 +293,7 @@ fn a_backend_error_discards_partial_input_and_allows_retry() {
     ));
     assert_eq!(control.progress(), Progress::Failed);
 
-    let next = Capture::new(settings()).run(&mut backend).unwrap();
-    assert_eq!(next.inputs()[0].samples, next.playback());
+    let next = SweepCapture::new(settings()).run(&mut backend).unwrap();
+    assert_eq!(next.inputs()[0].samples, next.playback().samples);
     assert_eq!(control.progress(), Progress::Failed);
 }

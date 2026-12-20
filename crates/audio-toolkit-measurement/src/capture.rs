@@ -3,14 +3,14 @@ use std::{collections::HashSet, sync::Arc};
 use thiserror::Error;
 
 use crate::{
-    AudioBackend, AudioStream, CaptureControl, Channel, ConfigurationError, InputChannel,
-    PrepareError, Progress, RecordedInput, Recording, RequiredChannels, SignalGenerator, Stimulus,
-    StreamConfig, SweepError, SweepSettings,
+    input::InputCollector, CaptureControl, Channel, ConfigurationError, DuplexBackend,
+    DuplexConfig, DuplexStream, InputChannel, PrepareError, Progress, RequiredChannels,
+    SignalGenerator, SweepError, SweepPlayback, SweepRecording, SweepSettings,
 };
 
 #[derive(Clone, Debug)]
-pub struct CaptureSettings {
-    pub stream: StreamConfig,
+pub struct SweepCaptureSettings {
+    pub stream: DuplexConfig,
     pub output: Channel,
     /// Selected input channels in recording order.
     pub inputs: Vec<InputChannel>,
@@ -48,14 +48,14 @@ impl<E> From<PrepareError<E>> for CaptureError<E> {
     }
 }
 
-/// A single capture command. Run inline or move it to an application worker.
-pub struct Capture {
-    settings: CaptureSettings,
+/// One duplex sweep. Run inline or move it to an application worker.
+pub struct SweepCapture {
+    settings: SweepCaptureSettings,
     control: CaptureControl,
 }
 
-impl Capture {
-    pub fn new(settings: CaptureSettings) -> Self {
+impl SweepCapture {
+    pub fn new(settings: SweepCaptureSettings) -> Self {
         Self {
             settings,
             control: CaptureControl::new(),
@@ -66,10 +66,10 @@ impl Capture {
         self.control.clone()
     }
 
-    pub fn run<B: AudioBackend>(
+    pub fn run<B: DuplexBackend>(
         self,
         backend: &mut B,
-    ) -> Result<Arc<Recording>, CaptureError<B::Error>> {
+    ) -> Result<Arc<SweepRecording>, CaptureError<B::Error>> {
         let control = self.control();
         let result = self.acquire(backend);
 
@@ -86,10 +86,10 @@ impl Capture {
         result.map(Arc::new)
     }
 
-    fn acquire<B: AudioBackend>(
+    fn acquire<B: DuplexBackend>(
         self,
         backend: &mut B,
-    ) -> Result<Recording, CaptureError<B::Error>> {
+    ) -> Result<SweepRecording, CaptureError<B::Error>> {
         let settings = self.settings;
         if !self.control.advance(Progress::Preparing) {
             return Err(CaptureError::Cancelled);
@@ -134,16 +134,7 @@ impl Capture {
             return Err(CaptureError::TailTooShort { tail, minimum });
         }
 
-        let mut inputs: Vec<_> = settings
-            .inputs
-            .into_iter()
-            .map(|input| RecordedInput {
-                channel: input.channel,
-                role: input.role,
-                samples: Vec::with_capacity(total),
-                truncated: false,
-            })
-            .collect();
+        let mut inputs = InputCollector::new(settings.inputs, info.input.channels, total);
         let mut playback = vec![0.; total];
 
         record_blocks(
@@ -155,24 +146,31 @@ impl Capture {
             &mut inputs,
         )?;
 
-        Ok(Recording {
+        let mut inputs = inputs.finish();
+        for input in &mut inputs {
+            input.truncated = stream.has_pending_input(input.channel.index);
+        }
+
+        Ok(SweepRecording {
             config: settings.stream,
             streams: stream.streams().clone(),
-            output: settings.output,
-            stimulus: Stimulus::LogSweep(sweep),
-            playback,
+            playback: SweepPlayback {
+                output: settings.output,
+                sweep,
+                samples: playback,
+            },
             inputs,
         })
     }
 }
 
-fn record_blocks<S: AudioStream>(
+fn record_blocks<S: DuplexStream>(
     control: &CaptureControl,
     stream: &mut S,
     generator: &mut impl SignalGenerator,
     output_index: u16,
     playback: &mut [f32],
-    inputs: &mut [RecordedInput],
+    inputs: &mut InputCollector,
 ) -> Result<(), CaptureError<S::Error>> {
     let info = stream.streams();
     let total = playback.len();
@@ -210,20 +208,11 @@ fn record_blocks<S: AudioStream>(
             });
         }
 
-        for channel in inputs.iter_mut() {
-            let index = channel.channel.index as usize;
-            channel
-                .samples
-                .extend(input.chunks_exact(input_channels).map(|frame| frame[index]));
-        }
+        inputs.append(input);
     }
 
     if !control.advance(Progress::Finishing) {
         return Err(CaptureError::Cancelled);
-    }
-
-    for channel in inputs {
-        channel.truncated = stream.has_pending_input(channel.channel.index);
     }
 
     Ok(())

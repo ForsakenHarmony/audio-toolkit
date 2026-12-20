@@ -1,8 +1,8 @@
 mod common;
 
 use audio_toolkit_measurement::{
-    AudioBackend, AudioStream, FakeBackend, FakeConnection, FakeError, PrepareError,
-    RequiredChannels, StreamConfig,
+    DuplexBackend, DuplexConfig, DuplexStream, FakeBackend, FakeConnection, FakeError,
+    PrepareError, RequiredChannels,
 };
 
 const STEREO: RequiredChannels = RequiredChannels {
@@ -12,7 +12,7 @@ const STEREO: RequiredChannels = RequiredChannels {
 
 #[test]
 fn arbitrary_blocks_share_delay_history_across_exchanges() {
-    let devices = StreamConfig {
+    let devices = DuplexConfig {
         host: "fake".into(),
         input_device: "in".into(),
         output_device: "out".into(),

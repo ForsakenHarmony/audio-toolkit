@@ -19,15 +19,16 @@ For each milestone, describe what the user can do, what we plan to build or defe
 ### Audio and analysis
 
 - Run acquisition and analysis without GPUI. The UI calls the same coordinator for CPAL and deterministic fake audio.
+- Choose inputs, generated output and reference signals independently for each [audio workflow](adr/0005-separate-input-collection-from-playback.md#audio-workflows).
 - Only CPAL calls platform audio APIs. Check device formats, sample rates, channel layouts and buffer support before opening streams.
 - Keep real-time callbacks independent of GPUI and UI state. Keep backend handles and stream types out of projects, recordings and measurements.
 - Convert native samples to `f32` at the CPAL boundary. Use `f32` for all sample buffers and DSP inputs and outputs. Algorithms may use `f64` for intermediate scalar values.
 
 ### Recordings and sample rates
 
-- Both input and output must support the project sample rate. Changing it affects only new recordings. Show the rate once and mark recordings that differ.
+- Every device used by a workflow must support the project sample rate. A sweep requires both input and output. Changing the rate affects only new recordings. Show the rate once and mark recordings that differ.
 - Never resample silently. If an operation requires matching rates, reject mismatched inputs until the user can resample explicitly without overwriting the originals.
-- Store the actual sample rate, sample counts and any stream timestamps with each recording. DSP reads them from the recording. Identify each input channel, its role and the measurement path, even for one input.
+- Store the actual sample rate, sample counts and any stream timestamps with each recording. DSP reads them from the recording. Preserve each input channel and its source. Keep channel roles and the measurement path with the analysis.
 - Preserve the original samples and metadata [even if analysis fails](adr/0003-retain-recordings-independently-of-analysis.md). Measurements retain links to their sources, including other measurements.
 
 ### Project organization

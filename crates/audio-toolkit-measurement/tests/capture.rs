@@ -1,6 +1,6 @@
 mod common;
 
-use audio_toolkit_measurement::{Capture, CaptureError, ConfigurationError, Stimulus};
+use audio_toolkit_measurement::{CaptureError, ConfigurationError, SweepCapture};
 use common::{loopback, settings};
 
 #[test]
@@ -8,20 +8,20 @@ fn only_the_selected_path_reaches_the_recording() {
     let mut fake = loopback();
     let mut request = settings();
 
-    let recording = Capture::new(request.clone()).run(&mut fake).unwrap();
+    let recording = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
 
     assert_eq!(recording.config(), &request.stream);
-    assert_eq!(recording.output(), &request.output);
+    assert_eq!(recording.playback().output, request.output);
 
     let [input] = recording.inputs() else {
         panic!("expected one input")
     };
     assert_eq!(input.channel, request.inputs[0].channel);
-    assert_eq!(input.role, request.inputs[0].role);
+    assert_eq!(input.source, request.inputs[0].source);
 
-    let Stimulus::LogSweep(sweep) = recording.stimulus();
+    let sweep = recording.playback().sweep;
     assert_eq!(sweep.settings(), request.sweep);
-    assert_eq!(input.samples, recording.playback());
+    assert_eq!(input.samples, recording.playback().samples);
     assert_eq!(input.samples.len(), 268_800);
 
     let streams = recording.streams();
@@ -36,7 +36,7 @@ fn only_the_selected_path_reaches_the_recording() {
         request.output.index = output;
         request.inputs[0].channel.index = input;
 
-        let silent = Capture::new(request.clone()).run(&mut fake).unwrap();
+        let silent = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
         assert!(silent.inputs()[0].samples.iter().all(|&x| x == 0.));
     }
 }
@@ -48,7 +48,7 @@ fn rejects_unavailable_channels_and_rate_changes() {
         request.output.index = out;
         request.inputs[0].channel.index = input;
         request.stream.rate_hz = rate;
-        Capture::new(request).run(&mut loopback()).unwrap_err()
+        SweepCapture::new(request).run(&mut loopback()).unwrap_err()
     };
 
     assert!(matches!(
@@ -83,9 +83,9 @@ fn fake_applies_a_delayed_fir_and_keeps_a_clipping_warning() {
     fake.connections[0].delay_frames = 37;
     fake.connections[0].impulse = vec![40., 0., -5.];
 
-    let recording = Capture::new(settings()).run(&mut fake).unwrap();
+    let recording = SweepCapture::new(settings()).run(&mut fake).unwrap();
     let input = &recording.inputs()[0].samples;
-    let output = recording.playback();
+    let output = &recording.playback().samples;
 
     assert!(input[..37].iter().all(|&x| x == 0.));
     for i in 39..input.len() {
@@ -94,7 +94,7 @@ fn fake_applies_a_delayed_fir_and_keeps_a_clipping_warning() {
     assert!(recording.inputs()[0].clipped());
 
     fake.connections[0].delay_frames = 268_800;
-    let silent = Capture::new(settings()).run(&mut fake).unwrap();
+    let silent = SweepCapture::new(settings()).run(&mut fake).unwrap();
     assert!(silent.inputs()[0].samples.iter().all(|&x| x == 0.));
     assert!(!silent.inputs()[0].clipped());
 }
@@ -113,7 +113,7 @@ fn the_same_channel_numbers_on_another_device_are_not_connected() {
     other_host.stream.host = "other".into();
 
     for request in [other_input, other_output, other_host] {
-        let recording = Capture::new(request.clone()).run(&mut fake).unwrap();
+        let recording = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
         assert!(recording.inputs()[0].samples.iter().all(|&x| x == 0.));
     }
 }
@@ -128,7 +128,7 @@ fn rejects_empty_or_duplicate_inputs_before_playback() {
 
     for request in [empty, duplicate] {
         assert!(matches!(
-            Capture::new(request).run(&mut loopback()),
+            SweepCapture::new(request).run(&mut loopback()),
             Err(CaptureError::InvalidInputs)
         ));
     }
@@ -149,7 +149,7 @@ fn excessive_channel_counts_fail_before_allocating_the_recording() {
     fake.input_channels = 256;
 
     assert!(matches!(
-        Capture::new(request).run(&mut fake),
+        SweepCapture::new(request).run(&mut fake),
         Err(CaptureError::RecordingTooLarge)
     ));
 }

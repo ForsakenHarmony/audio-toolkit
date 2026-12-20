@@ -1,10 +1,10 @@
 use audio_toolkit_measurement::{
-    Capture, CaptureSettings, Channel, FakeBackend, FakeConnection, InputChannel, InputRole,
-    StreamConfig, SweepAnalysis, SweepSettings,
+    Channel, DuplexConfig, FakeBackend, FakeConnection, InputChannel, InputSource, SweepAnalysis,
+    SweepCapture, SweepCaptureSettings, SweepSettings,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let stream = StreamConfig {
+    let stream = DuplexConfig {
         host: "Fake".into(),
         input_device: "in".into(),
         output_device: "out".into(),
@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }],
     };
 
-    let capture = Capture::new(CaptureSettings {
+    let capture = SweepCapture::new(SweepCaptureSettings {
         stream,
         output: Channel {
             description: "Line out".into(),
@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 description: "Line in".into(),
                 index: 0,
             },
-            role: InputRole::ElectricalLoopback,
+            source: InputSource::ElectricalLoopback,
         }],
         sweep: SweepSettings::default(),
     });
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{:?} {} frames",
         control.progress(),
-        recording.playback().len()
+        recording.playback().samples.len()
     );
 
     let measurement = SweepAnalysis::new(0).analyze(&recording)?;

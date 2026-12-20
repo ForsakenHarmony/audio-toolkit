@@ -1,16 +1,21 @@
-//! Headless audio I/O, single-sweep capture and offline analysis.
+//! Headless duplex sweep capture and offline analysis.
+//!
+//! Run a [`SweepCapture`] with a [`DuplexBackend`]. The resulting [`SweepRecording`]
+//! keeps the selected inputs and the exact [`SweepPlayback`]. [`SweepAnalysis`]
+//! selects the response input each time it runs.
 
 mod analysis;
 mod backend;
 mod capture;
 mod control;
 mod fake;
+mod input;
 mod recording;
 mod sweep;
 
 pub use analysis::{AnalysisError, ImpulsePoint, MagnitudePoint, Measurement, SweepAnalysis};
 pub use backend::*;
-pub use capture::{Capture, CaptureError, CaptureSettings};
+pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
 pub use control::{CaptureControl, Progress};
 pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
 pub use recording::*;

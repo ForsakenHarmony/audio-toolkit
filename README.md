@@ -38,9 +38,11 @@ The demo supplies pane types, settings and presets to the tiling library. Tiling
 
 Run `cargo run -p audio-toolkit-measurement --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-measurement/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
 
-A caller can run `Capture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect between blocks. Once the final block is accepted, the recording survives a late Stop. The caller owns threading, command delivery and storage.
+A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect between blocks. Once the final block is accepted, the recording survives a late Stop. The caller owns threading, command delivery and storage.
 
-The backend exchanges interleaved audio blocks. Sweep capture drives one output, saves the generated playback and retains selected input channels in the requested order. `SweepAnalysis` works on a completed recording and selects an input by its device channel index. The generated signal remains the reference, so timing and level are uncalibrated.
+The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`. `SweepAnalysis` selects the response by device channel index. The generated sweep is the reference, so timing and level are uncalibrated.
+
+The [audio workflow table](docs/adr/0005-separate-input-collection-from-playback.md#audio-workflows) shows how inputs, playback and references fit together for sweeps and planned live measurements.
 
 Capture rejects a tail shorter than the minimum round-trip delay reported by the backend. Hardware and acoustic delays can exceed that minimum. A successful capture alone cannot establish that the full response fits in the tail.
 
