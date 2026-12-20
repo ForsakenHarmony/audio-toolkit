@@ -34,6 +34,7 @@ impl CaptureControl {
     /// Request cancellation at the next block boundary. Safe to repeat.
     pub fn stop(&self) {
         let mut state = self.0.lock().unwrap();
+
         if matches!(
             *state,
             Progress::Ready | Progress::Preparing | Progress::Recording { .. }
@@ -45,9 +46,11 @@ impl CaptureControl {
     // Only the coordinator writes progress. Never hold the lock during I/O.
     pub(crate) fn advance(&self, next: Progress) -> bool {
         let mut state = self.0.lock().unwrap();
+
         if *state == Progress::Stopping {
             return false;
         }
+
         *state = next;
         true
     }
@@ -55,10 +58,12 @@ impl CaptureControl {
     // Publish a terminal state only after the backend stream has dropped.
     pub(crate) fn finish(&self, next: Progress) -> bool {
         let mut state = self.0.lock().unwrap();
+
         if *state == Progress::Stopping {
             *state = Progress::Cancelled;
             return false;
         }
+
         *state = next;
         true
     }

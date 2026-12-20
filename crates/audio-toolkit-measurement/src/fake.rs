@@ -32,7 +32,7 @@ pub struct FakeConnection {
 struct Cable {
     connection: FakeConnection,
     history: VecDeque<f32>,
-    pending: usize,
+    pending_frames: usize,
 }
 
 impl Cable {
@@ -40,15 +40,17 @@ impl Cable {
         while connection.impulse.last() == Some(&0.) {
             connection.impulse.pop();
         }
-        let length = connection
+
+        let history_len = connection
             .delay_frames
             .checked_add(connection.impulse.len())
             .filter(|&n| n <= 1 << 22)
             .ok_or(FakeError::DelayTooLong)?;
+
         Ok(Self {
             connection,
-            history: vec![0.; length].into(),
-            pending: 0,
+            history: vec![0.; history_len].into(),
+            pending_frames: 0,
         })
     }
 
@@ -56,13 +58,16 @@ impl Cable {
         if self.connection.impulse.is_empty() {
             return 0.;
         }
+
         self.history.pop_back();
         self.history.push_front(sample);
-        self.pending = if sample != 0. {
+
+        self.pending_frames = if sample != 0. {
             self.history.len() - 1
         } else {
-            self.pending.saturating_sub(1)
+            self.pending_frames.saturating_sub(1)
         };
+
         self.history
             .range(self.connection.delay_frames..)
             .zip(&self.connection.impulse)
@@ -93,13 +98,16 @@ impl AudioBackend for FakeBackend {
             buffer_frames: None,
             first_sample_time: None,
         };
+
         let streams = Streams {
             input: stream(self.input_channels, &config.input_device),
             output: stream(self.output_channels, &config.output_device),
             minimum_round_trip_frames: Some(0),
         };
+
         streams.validate_rate(config.rate_hz)?;
         streams.validate_channels(required)?;
+
         let mut cables = Vec::new();
         if config == &self.config {
             for connection in &self.connections {
@@ -110,6 +118,7 @@ impl AudioBackend for FakeBackend {
                 cables.push(Cable::new(connection.clone()).map_err(PrepareError::Backend)?);
             }
         }
+
         Ok(FakeStream { streams, cables })
     }
 }
@@ -122,31 +131,35 @@ impl AudioStream for FakeStream {
     }
 
     fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error> {
-        let (ins, outs) = (
-            self.streams.input.channels as usize,
-            self.streams.output.channels as usize,
-        );
-        if ins == 0
-            || outs == 0
-            || !input.len().is_multiple_of(ins)
-            || !output.len().is_multiple_of(outs)
-            || input.len() / ins != output.len() / outs
+        let input_channels = self.streams.input.channels as usize;
+        let output_channels = self.streams.output.channels as usize;
+
+        if input_channels == 0
+            || output_channels == 0
+            || !input.len().is_multiple_of(input_channels)
+            || !output.len().is_multiple_of(output_channels)
+            || input.len() / input_channels != output.len() / output_channels
         {
             return Err(FakeError::BlockSize);
         }
+
         input.fill(0.);
-        for (src, dst) in output.chunks_exact(outs).zip(input.chunks_exact_mut(ins)) {
+        let output_frames = output.chunks_exact(output_channels);
+        let input_frames = input.chunks_exact_mut(input_channels);
+
+        for (output_frame, input_frame) in output_frames.zip(input_frames) {
             for cable in &mut self.cables {
-                let x = src[cable.connection.output as usize];
-                dst[cable.connection.input as usize] += cable.process(x);
+                let sample = output_frame[cable.connection.output as usize];
+                input_frame[cable.connection.input as usize] += cable.process(sample);
             }
         }
-        Ok(input.len() / ins)
+
+        Ok(input.len() / input_channels)
     }
 
     fn has_pending_input(&self, channel: u16) -> bool {
         self.cables
             .iter()
-            .any(|c| c.connection.input == channel && c.pending > 0)
+            .any(|cable| cable.connection.input == channel && cable.pending_frames > 0)
     }
 }

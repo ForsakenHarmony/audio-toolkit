@@ -79,34 +79,39 @@ impl SweepSettings {
             rate_hz,
             frames: 0,
         };
-        if !(-60. ..=-6.).contains(&self.peak_dbfs) {
+
+        if !(-60.0..=-6.0).contains(&self.peak_dbfs) {
             return Err(SweepError::InvalidPeak);
         }
         if sweep.end_hz() <= Sweep::START_HZ {
             return Err(SweepError::InvalidRate);
         }
+
         let duration = Sweep::SECONDS as f64;
         let log_rate = (sweep.end_hz() / Sweep::START_HZ).ln() / duration;
         let amplitude = 10_f64.powf(f64::from(self.peak_dbfs) / 20.);
+
         // Bound both the capture allocation and the subsequent padded FFT.
         const MAX_FRAMES: usize = 1 << 22;
-        let frames = (rate_hz as usize)
+        let sweep_frames = (rate_hz as usize)
             .checked_mul(Sweep::SECONDS)
             .ok_or(SweepError::TooLong)?;
+
         let lead_in = sweep.lead_in_frames();
-        let total = frames
+        let total = sweep_frames
             .checked_add(lead_in)
             .and_then(|n| n.checked_add(sweep.tail_frames()))
             .filter(|&n| n <= MAX_FRAMES)
             .ok_or(SweepError::TooLong)?;
         sweep.frames = total;
+
         Ok(SweepGenerator {
             sweep,
             position: 0,
             log_rate,
             amplitude,
             lead_in,
-            end: lead_in + frames,
+            end: lead_in + sweep_frames,
         })
     }
 }
@@ -136,12 +141,14 @@ impl SignalGenerator for SweepGenerator {
         for sample in output {
             *sample = if (self.lead_in..self.end).contains(&self.position) {
                 let time = (self.position - self.lead_in) as f64 / f64::from(self.sweep.rate_hz);
+
                 // Integrate f(t) = f_start * exp(log_rate * t) to get phase.
                 let phase = TAU * Sweep::START_HZ * (self.log_rate * time).exp_m1() / self.log_rate;
                 (self.amplitude * phase.sin()) as f32
             } else {
                 0.
             };
+
             self.position = self.position.saturating_add(1);
         }
     }

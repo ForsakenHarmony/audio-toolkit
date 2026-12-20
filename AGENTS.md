@@ -43,6 +43,7 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 ## Coding Guidelines
 
 - Write idiomatic Rust code with small, focused files and modules.
+- Group related statements together and use blank lines between logical steps. In tests, separate setup, the operation under test and assertions so each is easy to spot.
 - Put each UI component or element in its own module/file.
 - Do not introduce code duplication; consolidate common logic and repeated UI into reusable abstractions or components.
 

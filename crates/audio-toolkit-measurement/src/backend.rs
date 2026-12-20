@@ -1,4 +1,5 @@
 use std::time::Duration;
+
 use thiserror::Error;
 
 #[derive(Clone, Debug)]
@@ -118,6 +119,7 @@ impl Streams {
                 });
             }
         }
+
         Ok(())
     }
 
@@ -131,6 +133,7 @@ impl Streams {
                 });
             }
         }
+
         Ok(())
     }
 }

@@ -10,6 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         output_device: "out".into(),
         rate_hz: 48_000,
     };
+
     let mut backend = FakeBackend {
         config: stream.clone(),
         input_channels: 1,
@@ -21,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             impulse: vec![0.5],
         }],
     };
+
     let capture = Capture::new(CaptureSettings {
         stream,
         output: Channel {
@@ -42,6 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let control = capture.control();
     let worker = std::thread::spawn(move || capture.run(&mut backend));
     let recording = worker.join().expect("capture worker panicked")?;
+
     println!(
         "{:?} {} frames",
         control.progress(),
@@ -52,10 +55,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let peak = measurement
         .impulse_peak()
         .expect("a sweep produces at least one impulse sample");
+
     println!(
         "Peak at {:.3} ms with relative amplitude {:.3}",
         peak.seconds * 1000.,
         peak.relative_amplitude
     );
+
     Ok(())
 }

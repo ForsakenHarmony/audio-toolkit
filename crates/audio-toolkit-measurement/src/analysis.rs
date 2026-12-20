@@ -81,26 +81,31 @@ impl SweepAnalysis {
         let input = source
             .inputs()
             .iter()
-            .find(|i| i.channel.index == self.input_index)
+            .find(|input| input.channel.index == self.input_index)
             .ok_or(AnalysisError::MissingInput(self.input_index))?;
+
         if input.truncated {
             return Err(AnalysisError::Truncated);
         }
+
         // Only delays through the end of the tail have a complete return.
         // Leave a full recording of padding beyond that interval so negative
         // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
-        let tail = sweep.tail_frames();
-        let n = (input.samples.len() + tail).next_power_of_two();
-        if n > self.max_fft_points {
-            return Err(AnalysisError::FftLimit { required: n });
+        let tail_frames = sweep.tail_frames();
+        let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
+        if fft_len > self.max_fft_points {
+            return Err(AnalysisError::FftLimit { required: fft_len });
         }
+
         let mut planner = FftPlanner::new();
-        let forward = planner.plan_fft_forward(n);
+        let forward = planner.plan_fft_forward(fft_len);
+
         let spectrum = |samples: &[f32]| {
-            let mut bins = vec![Complex32::default(); n];
+            let mut bins = vec![Complex32::default(); fft_len];
             for (bin, sample) in bins.iter_mut().zip(samples) {
                 bin.re = *sample;
             }
+
             forward.process(&mut bins);
             bins
         };
@@ -109,26 +114,30 @@ impl SweepAnalysis {
         // cancels the stimulus phase, leaving only the measurement path delay.
         let reference = spectrum(source.playback());
         let mut response = spectrum(&input.samples);
-        let peak = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
+
+        // Suppress spectral nulls below -120 dB relative to the strongest bin.
+        let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
+        let power_floor = peak_power * 1e-12;
+
         for (bin, stimulus) in response.iter_mut().zip(reference) {
-            // Suppress spectral nulls below -120 dB relative to the strongest bin.
             let power = stimulus.norm_sqr();
-            *bin = if power > peak * 1e-12 {
+            *bin = if power > power_floor {
                 *bin * stimulus.conj() / power
             } else {
                 Complex32::default()
             };
+
             if !bin.is_finite() {
                 return Err(AnalysisError::NonFinite);
             }
         }
 
-        let rate = source.streams().input.rate_hz as f32;
-        let magnitude = response[..=n / 2]
+        let rate_hz = source.streams().input.rate_hz as f32;
+        let magnitude = response[..=fft_len / 2]
             .iter()
             .enumerate()
             .filter_map(|(i, bin)| {
-                let hz = i as f32 * rate / n as f32;
+                let hz = i as f32 * rate_hz / fft_len as f32;
                 (Sweep::START_HZ..=sweep.end_hz())
                     .contains(&f64::from(hz))
                     .then(|| MagnitudePoint {
@@ -138,16 +147,17 @@ impl SweepAnalysis {
             })
             .collect();
 
-        planner.plan_fft_inverse(n).process(&mut response);
+        planner.plan_fft_inverse(fft_len).process(&mut response);
         let impulse = response
             .into_iter()
-            .take(tail + 1)
+            .take(tail_frames + 1)
             .enumerate()
             .map(|(i, bin)| ImpulsePoint {
-                seconds: i as f32 / rate,
-                relative_amplitude: bin.re / n as f32,
+                seconds: i as f32 / rate_hz,
+                relative_amplitude: bin.re / fft_len as f32,
             })
             .collect();
+
         Ok(Measurement {
             source: Arc::clone(source),
             input_index: self.input_index,
