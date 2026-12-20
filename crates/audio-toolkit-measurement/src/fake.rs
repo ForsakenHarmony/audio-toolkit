@@ -6,8 +6,7 @@ pub struct FakeTransport {
     pub rate_hz: u32,
     pub output_channels: u16,
     pub input_channels: u16,
-    pub from_output: u16,
-    pub to_input: u16,
+    pub connection: MeasurementPath,
     pub delay_frames: usize,
     /// Causal FIR taps. Use an empty response for silence or one tap for gain.
     pub impulse: Vec<f32>,
@@ -41,7 +40,9 @@ impl Transport for FakeTransport {
         streams.validate(path, sweep.rate_hz())?;
         let total = sweep.samples().len();
         let mut samples = vec![0.; total];
-        let connected = self.from_output == path.output.index && self.to_input == path.input.index;
+        let connected = self.connection.host == path.host
+            && self.connection.output.same_channel(&path.output)
+            && self.connection.input.same_channel(&path.input);
         const BLOCK: usize = 1024;
         for (block, chunk) in samples.chunks_mut(BLOCK).enumerate() {
             let start = block * BLOCK;

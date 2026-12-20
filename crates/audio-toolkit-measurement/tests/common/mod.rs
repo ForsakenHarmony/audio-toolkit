@@ -28,8 +28,7 @@ pub fn loopback() -> FakeTransport {
         rate_hz: 48_000,
         output_channels: 4,
         input_channels: 2,
-        from_output: 2,
-        to_input: 1,
+        connection: settings().path,
         delay_frames: 0,
         impulse: vec![1.],
     }

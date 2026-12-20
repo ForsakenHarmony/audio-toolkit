@@ -6,6 +6,8 @@ use thiserror::Error;
 pub struct SweepSettings {
     pub peak_dbfs: f32,
     pub lead_in_frames: usize,
+    /// Allow enough silence to capture the path delay and full impulse
+    /// response. A shorter tail truncates the return and biases the result.
     pub tail_frames: usize,
 }
 

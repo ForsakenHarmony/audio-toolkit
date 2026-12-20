@@ -66,3 +66,18 @@ fn fake_applies_a_delayed_fir_and_keeps_a_clipping_warning() {
     assert!(silent.samples().iter().all(|&x| x == 0.));
     assert!(!silent.clipped());
 }
+
+#[test]
+fn the_same_channel_numbers_on_another_device_are_not_connected() {
+    let mut fake = loopback();
+    let mut other_input = settings();
+    other_input.path.input.device_id = "other".into();
+    let mut other_output = settings();
+    other_output.path.output.device_id = "other".into();
+    let mut other_host = settings();
+    other_host.path.host = "other".into();
+    for request in [other_input, other_output, other_host] {
+        let recording = capture(&mut fake, &request, |_| {}).unwrap();
+        assert!(recording.samples().iter().all(|&x| x == 0.));
+    }
+}

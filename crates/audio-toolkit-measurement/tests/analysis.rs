@@ -7,7 +7,7 @@ use std::sync::Arc;
 fn sweep_followed_by_its_inverse_recovers_a_unit_impulse() {
     let source = capture(&mut loopback(), &settings(), |_| {}).unwrap();
     let measurement = source.analyze().unwrap();
-    assert!(Arc::ptr_eq(&source, &measurement.source));
+    assert!(Arc::ptr_eq(&source, measurement.source()));
     assert_eq!(measurement.impulse[0].seconds, 0.);
     assert!((measurement.impulse[0].relative_amplitude - 1.).abs() < 0.001);
     assert!(measurement.impulse[1..]
@@ -104,8 +104,8 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
         Err(audio_toolkit_measurement::AnalysisError::FftLimit { required: 262_144 })
     ));
     let measurement = source.analyze().unwrap();
-    assert!(Arc::ptr_eq(&source, &measurement.source));
-    assert_eq!(measurement.source.samples(), original);
-    assert!(measurement.source.clipped());
+    assert!(Arc::ptr_eq(&source, measurement.source()));
+    assert_eq!(measurement.source().samples(), original);
+    assert!(measurement.source().clipped());
     check_db(measurement.magnitude[100].relative_db, 32.0412);
 }

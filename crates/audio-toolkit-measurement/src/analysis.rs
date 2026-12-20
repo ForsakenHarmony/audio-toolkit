@@ -21,9 +21,15 @@ pub struct MagnitudePoint {
 /// Uncalibrated response relative to the generated sweep.
 #[derive(Debug)]
 pub struct Measurement {
-    pub source: Arc<Recording>,
+    source: Arc<Recording>,
     pub impulse: Vec<ImpulsePoint>,
     pub magnitude: Vec<MagnitudePoint>,
+}
+
+impl Measurement {
+    pub fn source(&self) -> &Arc<Recording> {
+        &self.source
+    }
 }
 
 #[derive(Debug, Error, PartialEq)]

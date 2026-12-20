@@ -12,6 +12,12 @@ pub struct Channel {
     pub index: u16,
 }
 
+impl Channel {
+    pub(crate) fn same_channel(&self, other: &Self) -> bool {
+        self.device_id == other.device_id && self.index == other.index
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputRole {
     Microphone,
