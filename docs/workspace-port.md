@@ -22,7 +22,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) 
 
 - In Live, use **Space** with the workspace focused to pause or resume. Turn pink noise off to hold the plots. Turning it back on ramps the meters up over one second. The output level is limited to −6 dBFS.
 - In Transfer, change the input, averaging and smoothing. Click the reference delay to type a value or drag sideways anywhere on the joined control. Each pixel adjusts the delay by 0.01 ms. **Escape** cancels a drag. **Find & align** uses the simulated input's arrival time.
-- Press **C** or click **Capture trace**. The demo adds the current measurement to **Measurements → Saved traces** and selects it. Each take keeps its input, delay and simulated response until you quit. Averaging and smoothing apply to all takes.
+- Press **C** or choose **Capture live** in Transfer or the Project menu. The demo selects the new row under **Measurements → Captured measurements**. Each take keeps its input, delay and simulated response until you quit. Averaging and smoothing apply to all takes. Capturing plays and records no audio and writes no project file.
 - Right-click a trace in Project to choose A or B, solo the row or toggle visibility. In a dropdown use the arrow keys to highlight an option, Enter to accept or Escape to cancel.
 - Choose an impulse time range in the pane header. Ref zoom aligns each peak to its reference delay. Fixed ranges show absolute time and expand to include the selected peaks. Drag the window edges or use Left and Right when focused. The visual window leaves the frequency response ungated.
 

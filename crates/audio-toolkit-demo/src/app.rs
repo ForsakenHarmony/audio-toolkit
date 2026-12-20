@@ -82,7 +82,7 @@ impl AudioToolkitApp {
     }
 
     fn bind_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &chrome::CaptureTrace, _, cx| this.capture_trace(cx)))
+        root.on_action(cx.listener(|this, _: &chrome::CaptureLive, _, cx| this.capture_live(cx)))
             .on_action(cx.listener(|this, _: &chrome::TogglePause, _, cx| this.toggle_pause(cx)))
             .on_action(cx.listener(|this, _: &chrome::UndoLayout, _, cx| this.undo_layout(cx)))
             .on_action(
@@ -187,6 +187,7 @@ impl Render for AudioToolkitApp {
                 self.tiling().can_undo(),
                 self.workspace.layout().maximized().is_some(),
                 self.comparison.pinned,
+                size.width,
                 self.transport.status(),
                 cx,
             ))

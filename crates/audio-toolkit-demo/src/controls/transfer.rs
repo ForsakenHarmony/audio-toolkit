@@ -103,9 +103,9 @@ impl AudioToolkitApp {
                     ),
             )
             .child(
-                shortcut_button("capture", "Capture trace", "C")
+                shortcut_button("capture", crate::chrome::CAPTURE_LIVE, "C")
                     .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::chrome::CaptureTrace), cx)
+                        window.dispatch_action(Box::new(crate::chrome::CaptureLive), cx)
                     })
                     .mt(px(spacing.gap * 2.)),
             )

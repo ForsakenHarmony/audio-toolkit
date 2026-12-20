@@ -1,14 +1,18 @@
 mod footer;
+mod keycap;
 mod menus;
 mod titlebar;
 
 pub(crate) use footer::footer;
+use keycap::keycap;
 pub(crate) use titlebar::TitleBar;
+
+pub(crate) const CAPTURE_LIVE: &str = "Capture live";
 
 gpui::actions!(
     chrome,
     [
-        CaptureTrace,
+        CaptureLive,
         TogglePause,
         UndoLayout,
         SoloSelected,
