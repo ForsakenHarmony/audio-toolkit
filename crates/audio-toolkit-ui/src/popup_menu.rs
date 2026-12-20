@@ -12,9 +12,11 @@ pub fn menu_trigger<T: 'static>(
     button: Stateful<Div>,
     label: String,
     open: bool,
-    show: impl Fn(&mut T, bool, &mut Window, &mut Context<T>) + Copy + 'static,
+    show: impl Fn(&mut T, bool, &mut Window, &mut Context<T>) + Clone + 'static,
     cx: &mut Context<T>,
 ) -> Stateful<Div> {
+    let press = show.clone();
+    let click = show.clone();
     button
         .role(Role::Button)
         .aria_label(label)
@@ -30,14 +32,14 @@ pub fn menu_trigger<T: 'static>(
                 window.prevent_default();
                 cx.stop_propagation();
                 if !open {
-                    show(this, false, window, cx);
+                    press(this, false, window, cx);
                 }
             }),
         )
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 if event.is_keyboard() {
-                    show(this, true, window, cx);
+                    click(this, true, window, cx);
                 }
             }),
         )
