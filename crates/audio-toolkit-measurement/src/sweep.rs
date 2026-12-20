@@ -31,12 +31,12 @@ pub enum SweepError {
     TooLong,
 }
 
-/// The exact digital stimulus, including silence, used as the timing reference.
-#[derive(Debug)]
+/// Sweep parameters resolved at the recording rate, including both silent intervals.
+#[derive(Clone, Copy, Debug)]
 pub struct Sweep {
     settings: SweepSettings,
     rate_hz: u32,
-    samples: Vec<f32>,
+    frames: usize,
 }
 
 impl Sweep {
@@ -44,19 +44,19 @@ impl Sweep {
     pub const SECONDS: usize = 5;
 
     pub fn lead_in_frames(&self) -> usize {
-        self.frames(self.settings.lead_in)
+        self.duration_frames(self.settings.lead_in)
     }
 
     pub fn tail_frames(&self) -> usize {
-        self.frames(self.settings.tail)
+        self.duration_frames(self.settings.tail)
     }
 
-    fn frames(&self, duration: Duration) -> usize {
+    fn duration_frames(&self, duration: Duration) -> usize {
         (duration.as_secs_f64() * f64::from(self.rate_hz)).round() as usize
     }
 
-    pub fn samples(&self) -> &[f32] {
-        &self.samples
+    pub fn frames(&self) -> usize {
+        self.frames
     }
 
     pub fn settings(&self) -> SweepSettings {
@@ -73,11 +73,11 @@ impl Sweep {
 }
 
 impl SweepSettings {
-    pub fn generate(self, rate_hz: u32) -> Result<Sweep, SweepError> {
+    pub fn generator(self, rate_hz: u32) -> Result<SweepGenerator, SweepError> {
         let mut sweep = Sweep {
             settings: self,
             rate_hz,
-            samples: Vec::new(),
+            frames: 0,
         };
         if !(-60. ..=-6.).contains(&self.peak_dbfs) {
             return Err(SweepError::InvalidPeak);
@@ -99,13 +99,50 @@ impl SweepSettings {
             .and_then(|n| n.checked_add(sweep.tail_frames()))
             .filter(|&n| n <= MAX_FRAMES)
             .ok_or(SweepError::TooLong)?;
-        sweep.samples.resize(total, 0.);
-        for (i, sample) in sweep.samples[lead_in..][..frames].iter_mut().enumerate() {
-            let time = i as f64 / f64::from(rate_hz);
-            // Integrate f(t) = f_start * exp(log_rate * t) to get phase.
-            let phase = TAU * Sweep::START_HZ * (log_rate * time).exp_m1() / log_rate;
-            *sample = (amplitude * phase.sin()) as f32;
+        sweep.frames = total;
+        Ok(SweepGenerator {
+            sweep,
+            position: 0,
+            log_rate,
+            amplitude,
+            lead_in,
+            end: lead_in + frames,
+        })
+    }
+}
+
+/// Render the next mono block. The caller decides when to stop requesting audio.
+pub trait SignalGenerator {
+    fn render(&mut self, output: &mut [f32]);
+}
+
+pub struct SweepGenerator {
+    sweep: Sweep,
+    position: usize,
+    log_rate: f64,
+    amplitude: f64,
+    lead_in: usize,
+    end: usize,
+}
+
+impl SweepGenerator {
+    pub fn sweep(&self) -> Sweep {
+        self.sweep
+    }
+}
+
+impl SignalGenerator for SweepGenerator {
+    fn render(&mut self, output: &mut [f32]) {
+        for sample in output {
+            *sample = if (self.lead_in..self.end).contains(&self.position) {
+                let time = (self.position - self.lead_in) as f64 / f64::from(self.sweep.rate_hz);
+                // Integrate f(t) = f_start * exp(log_rate * t) to get phase.
+                let phase = TAU * Sweep::START_HZ * (self.log_rate * time).exp_m1() / self.log_rate;
+                (self.amplitude * phase.sin()) as f32
+            } else {
+                0.
+            };
+            self.position = self.position.saturating_add(1);
         }
-        Ok(sweep)
     }
 }

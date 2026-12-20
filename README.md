@@ -24,7 +24,7 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
-| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Captures and analyzes a single sweep headlessly with a deterministic fake audio transport. |
+| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Runs headless sweep capture and offline analysis with a deterministic fake audio backend. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration and title bar and footer containers. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
@@ -33,6 +33,14 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | [audio-toolkit-ui](crates/audio-toolkit-ui/src/lib.rs) | Provides controls on top of GPUI Fast and GPUI Base. |
 
 The demo supplies pane types, settings and presets to the tiling library. Tiling and plots use the shared theme. Tiling also uses UI controls. The libraries are independent of the GUI and executable.
+
+## Headless capture
+
+Run `cargo run -p audio-toolkit-measurement --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-measurement/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
+
+A caller can run `Capture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect between blocks. Once the final block is accepted, the recording survives a late Stop. The caller owns threading, command delivery and storage.
+
+The backend exchanges interleaved audio blocks. Sweep capture drives one output, saves the generated playback and retains selected input channels in the requested order. `SweepAnalysis` works on a completed recording and selects an input by its device channel index. The generated signal remains the reference, so timing and level are uncalibrated.
 
 ## Verify
 

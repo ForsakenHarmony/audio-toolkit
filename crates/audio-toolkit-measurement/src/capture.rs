@@ -1,215 +1,187 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc};
 
 use thiserror::Error;
 
-use crate::{Sweep, SweepError, SweepSettings};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Channel {
-    pub device_id: String,
-    pub description: String,
-    /// Zero-based index in this device's stream.
-    pub index: u16,
-}
-
-impl Channel {
-    pub(crate) fn same_channel(&self, other: &Self) -> bool {
-        self.device_id == other.device_id && self.index == other.index
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputRole {
-    Microphone,
-    ElectricalLoopback,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MeasurementPath {
-    pub host: String,
-    /// The sole excitation channel. All other outputs carry silence.
-    pub output: Channel,
-    pub input: Channel,
-    pub input_role: InputRole,
-}
+use crate::{
+    AudioBackend, AudioStream, CaptureControl, Channel, ConfigurationError, InputChannel, Progress,
+    RecordedInput, Recording, SignalGenerator, Stimulus, StreamConfig, SweepError, SweepSettings,
+};
 
 #[derive(Clone, Debug)]
 pub struct CaptureSettings {
-    pub project_rate_hz: u32,
-    pub path: MeasurementPath,
+    pub stream: StreamConfig,
+    pub output: Channel,
+    /// Selected input channels in recording order.
+    pub inputs: Vec<InputChannel>,
     pub sweep: SweepSettings,
-}
-
-#[derive(Debug)]
-pub struct Stream {
-    pub rate_hz: u32,
-    pub channels: u16,
-    pub format: String,
-    pub buffer_frames: Option<u32>,
-    /// Relative to the backend's clock origin, when available.
-    pub first_sample_time: Option<Duration>,
-}
-
-#[derive(Debug)]
-pub struct Streams {
-    pub input: Stream,
-    pub output: Stream,
-}
-
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum ConfigurationError {
-    #[error("{direction} rate is {actual} Hz, expected {expected} Hz")]
-    Rate {
-        direction: &'static str,
-        actual: u32,
-        expected: u32,
-    },
-    #[error("{direction} channel index {index} is unavailable ({channels} channels)")]
-    Channel {
-        direction: &'static str,
-        index: u16,
-        channels: u16,
-    },
-}
-
-impl Streams {
-    pub fn validate(&self, path: &MeasurementPath, rate_hz: u32) -> Result<(), ConfigurationError> {
-        for (direction, stream, channel) in [
-            ("input", &self.input, &path.input),
-            ("output", &self.output, &path.output),
-        ] {
-            if stream.rate_hz != rate_hz {
-                return Err(ConfigurationError::Rate {
-                    direction,
-                    actual: stream.rate_hz,
-                    expected: rate_hz,
-                });
-            }
-            if channel.index >= stream.channels {
-                return Err(ConfigurationError::Channel {
-                    direction,
-                    index: channel.index,
-                    channels: stream.channels,
-                });
-            }
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug)]
-pub struct Acquisition {
-    pub streams: Streams,
-    /// Converted samples from the selected input only.
-    pub samples: Vec<f32>,
-    /// True when the transport knows the response outlasted the tail.
-    pub truncated: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Progress {
-    Preparing,
-    Recording { frames: usize, total: usize },
-}
-
-pub trait Transport {
-    type Error: std::error::Error + Send + Sync + 'static;
-
-    /// Check both directions before opening streams. Play the entire sweep
-    /// on the excitation output and record the selected input concurrently.
-    /// Report progress from the worker, outside any real-time callback.
-    fn acquire(
-        &mut self,
-        path: &MeasurementPath,
-        sweep: &Sweep,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<Acquisition, Self::Error>;
 }
 
 #[derive(Debug, Error)]
 pub enum CaptureError<E> {
     #[error(transparent)]
     Sweep(#[from] SweepError),
-    #[error("acquisition failed: {0}")]
-    Transport(#[source] E),
+    #[error("audio I/O failed: {0}")]
+    Backend(#[source] E),
     #[error(transparent)]
     Configuration(#[from] ConfigurationError),
-    #[error("received {actual} input frames, expected {expected}")]
+    #[error("select at least one input channel, with no duplicates")]
+    InvalidInputs,
+    #[error("recording would exceed 128 MiB of sample data")]
+    RecordingTooLarge,
+    #[error("received {actual} frames in a block of {expected}")]
     FrameCount { actual: usize, expected: usize },
+    #[error("capture cancelled")]
+    Cancelled,
 }
 
-/// A channel of the immutable recording, with its identity and role.
-#[derive(Debug)]
-pub struct RecordedInput<'a> {
-    pub channel: &'a Channel,
-    pub role: InputRole,
-    pub samples: &'a [f32],
+/// A single capture command. Run inline or move it to an application worker.
+pub struct Capture {
+    settings: CaptureSettings,
+    control: CaptureControl,
 }
 
-/// A completed single-path recording. Each direction has one retained
-/// channel and one sample per frame, including lead-in and tail.
-#[derive(Debug)]
-pub struct Recording {
-    path: MeasurementPath,
-    sweep: Sweep,
-    acquired: Acquisition,
+impl Capture {
+    pub fn new(settings: CaptureSettings) -> Self {
+        Self {
+            settings,
+            control: CaptureControl::new(),
+        }
+    }
+
+    pub fn control(&self) -> CaptureControl {
+        self.control.clone()
+    }
+
+    pub fn run<B: AudioBackend>(
+        self,
+        backend: &mut B,
+    ) -> Result<Arc<Recording>, CaptureError<B::Error>> {
+        let control = self.control();
+        let result = self.acquire(backend);
+        let state = match &result {
+            Ok(_) => Progress::Recorded,
+            Err(CaptureError::Cancelled) => Progress::Cancelled,
+            Err(_) => Progress::Failed,
+        };
+        if !control.finish(state) {
+            return Err(CaptureError::Cancelled);
+        }
+        result.map(Arc::new)
+    }
+
+    fn acquire<B: AudioBackend>(
+        self,
+        backend: &mut B,
+    ) -> Result<Recording, CaptureError<B::Error>> {
+        let settings = self.settings;
+        if !self.control.advance(Progress::Preparing) {
+            return Err(CaptureError::Cancelled);
+        }
+        let mut generator = settings.sweep.generator(settings.stream.rate_hz)?;
+        let sweep = generator.sweep();
+        let mut selected = HashSet::new();
+        if settings.inputs.is_empty()
+            || settings
+                .inputs
+                .iter()
+                .any(|i| !selected.insert(i.channel.index))
+        {
+            return Err(CaptureError::InvalidInputs);
+        }
+        let total = sweep.frames();
+        // Bound the combined retained input and playback buffers per request.
+        const MAX_SAMPLES: usize = 128 * 1024 * 1024 / size_of::<f32>();
+        if total > MAX_SAMPLES / (1 + settings.inputs.len()) {
+            return Err(CaptureError::RecordingTooLarge);
+        }
+        let mut stream = backend
+            .open(&settings.stream)
+            .map_err(CaptureError::Backend)?;
+        let info = stream.streams();
+        info.validate_rate(settings.stream.rate_hz)?;
+        info.output
+            .validate_channel("output", settings.output.index)?;
+        for input in &settings.inputs {
+            info.input.validate_channel("input", input.channel.index)?;
+        }
+        let mut inputs: Vec<_> = settings
+            .inputs
+            .into_iter()
+            .map(|input| RecordedInput {
+                channel: input.channel,
+                role: input.role,
+                samples: Vec::with_capacity(total),
+                truncated: false,
+            })
+            .collect();
+        let mut playback = vec![0.; total];
+        record_blocks(
+            &self.control,
+            &mut stream,
+            &mut generator,
+            settings.output.index,
+            &mut playback,
+            &mut inputs,
+        )?;
+        Ok(Recording {
+            config: settings.stream,
+            streams: stream.streams().clone(),
+            output: settings.output,
+            stimulus: Stimulus::LogSweep(sweep),
+            playback,
+            inputs,
+        })
+    }
 }
 
-impl Recording {
-    pub fn inputs(&self) -> [RecordedInput<'_>; 1] {
-        [RecordedInput {
-            channel: &self.path.input,
-            role: self.path.input_role,
-            samples: self.samples(),
-        }]
+fn record_blocks<S: AudioStream>(
+    control: &CaptureControl,
+    stream: &mut S,
+    generator: &mut impl SignalGenerator,
+    output_index: u16,
+    playback: &mut [f32],
+    inputs: &mut [RecordedInput],
+) -> Result<(), CaptureError<S::Error>> {
+    let info = stream.streams();
+    let total = playback.len();
+    let ins = info.input.channels as usize;
+    let outs = info.output.channels as usize;
+    // Keep scratch buffers bounded even for devices with many channels.
+    let block_frames = 1024.min(65536 / ins.max(outs));
+    let mut output_block = vec![0.; block_frames * outs];
+    let mut input_block = vec![0.; block_frames * ins];
+    for (block, mono) in playback.chunks_mut(block_frames).enumerate() {
+        let frames = block * block_frames;
+        if !control.advance(Progress::Recording { frames, total }) {
+            return Err(CaptureError::Cancelled);
+        }
+        generator.render(mono);
+        let output = &mut output_block[..mono.len() * outs];
+        for (frame, sample) in output.chunks_exact_mut(outs).zip(mono.iter()) {
+            frame[output_index as usize] = *sample;
+        }
+        let input = &mut input_block[..mono.len() * ins];
+        let actual = stream
+            .exchange(output, input)
+            .map_err(CaptureError::Backend)?;
+        if actual != mono.len() {
+            return Err(CaptureError::FrameCount {
+                actual,
+                expected: mono.len(),
+            });
+        }
+        for channel in inputs.iter_mut() {
+            let index = channel.channel.index as usize;
+            channel
+                .samples
+                .extend(input.chunks_exact(ins).map(|frame| frame[index]));
+        }
     }
-
-    pub fn path(&self) -> &MeasurementPath {
-        &self.path
+    if !control.advance(Progress::Finishing) {
+        return Err(CaptureError::Cancelled);
     }
-
-    pub fn sweep(&self) -> &Sweep {
-        &self.sweep
+    for channel in inputs {
+        channel.truncated = stream.has_pending_input(channel.channel.index);
     }
-
-    pub fn streams(&self) -> &Streams {
-        &self.acquired.streams
-    }
-
-    pub fn truncated(&self) -> bool {
-        self.acquired.truncated
-    }
-
-    pub fn clipped(&self) -> bool {
-        self.samples().iter().any(|sample| sample.abs() >= 1.)
-    }
-
-    pub fn samples(&self) -> &[f32] {
-        &self.acquired.samples
-    }
-}
-
-/// Return ownership of the original samples before attempting any analysis.
-pub fn capture<T: Transport>(
-    transport: &mut T,
-    settings: &CaptureSettings,
-    mut progress: impl FnMut(Progress),
-) -> Result<Arc<Recording>, CaptureError<T::Error>> {
-    progress(Progress::Preparing);
-    let sweep = settings.sweep.generate(settings.project_rate_hz)?;
-    let acquired = transport
-        .acquire(&settings.path, &sweep, &mut progress)
-        .map_err(CaptureError::Transport)?;
-    acquired.streams.validate(&settings.path, sweep.rate_hz())?;
-    if acquired.samples.len() != sweep.samples().len() {
-        return Err(CaptureError::FrameCount {
-            actual: acquired.samples.len(),
-            expected: sweep.samples().len(),
-        });
-    }
-    Ok(Arc::new(Recording {
-        path: settings.path.clone(),
-        sweep,
-        acquired,
-    }))
+    Ok(())
 }

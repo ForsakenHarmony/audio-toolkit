@@ -1,78 +1,135 @@
-use crate::{Acquisition, MeasurementPath, Progress, Stream, Streams, Sweep, Transport};
+use std::collections::VecDeque;
 
-/// One simulated cable from an output to an input, independent of the
-/// selected measurement path. All other connections are silent.
-pub struct FakeTransport {
-    pub rate_hz: u32,
+use crate::{AudioBackend, AudioStream, ConfigurationError, Stream, StreamConfig, Streams};
+
+pub struct FakeBackend {
+    pub config: StreamConfig,
     pub output_channels: u16,
     pub input_channels: u16,
-    pub connection: MeasurementPath,
+    pub connections: Vec<FakeConnection>,
+}
+
+/// A simulated cable with a fixed delay and causal FIR filter.
+#[derive(Clone, Debug)]
+pub struct FakeConnection {
+    pub output: u16,
+    pub input: u16,
     pub delay_frames: usize,
-    /// Causal FIR taps. Use an empty response for silence or one tap for gain.
+    /// An empty filter produces silence. One tap sets the gain.
     pub impulse: Vec<f32>,
 }
 
-impl FakeTransport {
-    fn stream(&self, channels: u16) -> Stream {
-        Stream {
-            rate_hz: self.rate_hz,
+struct Cable {
+    connection: FakeConnection,
+    history: VecDeque<f32>,
+    pending: usize,
+}
+
+impl Cable {
+    fn new(mut connection: FakeConnection) -> Result<Self, ConfigurationError> {
+        while connection.impulse.last() == Some(&0.) {
+            connection.impulse.pop();
+        }
+        let length = connection
+            .delay_frames
+            .checked_add(connection.impulse.len())
+            .filter(|&n| n <= 1 << 22)
+            .ok_or(ConfigurationError::DelayTooLong)?;
+        Ok(Self {
+            connection,
+            history: vec![0.; length].into(),
+            pending: 0,
+        })
+    }
+
+    fn process(&mut self, sample: f32) -> f32 {
+        if self.connection.impulse.is_empty() {
+            return 0.;
+        }
+        self.history.pop_back();
+        self.history.push_front(sample);
+        self.pending = if sample != 0. {
+            self.history.len() - 1
+        } else {
+            self.pending.saturating_sub(1)
+        };
+        self.history
+            .range(self.connection.delay_frames..)
+            .zip(&self.connection.impulse)
+            .map(|(x, tap)| x * tap)
+            .sum()
+    }
+}
+
+pub struct FakeStream {
+    streams: Streams,
+    cables: Vec<Cable>,
+}
+
+impl AudioBackend for FakeBackend {
+    type Error = ConfigurationError;
+    type Stream = FakeStream;
+
+    fn open(&mut self, config: &StreamConfig) -> Result<FakeStream, Self::Error> {
+        let stream = |channels| Stream {
+            rate_hz: self.config.rate_hz,
             channels,
             format: "f32".into(),
             buffer_frames: None,
             first_sample_time: None,
+        };
+        let streams = Streams {
+            input: stream(self.input_channels),
+            output: stream(self.output_channels),
+        };
+        streams.validate_rate(config.rate_hz)?;
+        let mut cables = Vec::new();
+        if config == &self.config {
+            for connection in &self.connections {
+                streams.input.validate_channel("input", connection.input)?;
+                streams
+                    .output
+                    .validate_channel("output", connection.output)?;
+                cables.push(Cable::new(connection.clone())?);
+            }
         }
+        Ok(FakeStream { streams, cables })
     }
 }
 
-impl Transport for FakeTransport {
-    type Error = crate::ConfigurationError;
+impl AudioStream for FakeStream {
+    type Error = ConfigurationError;
 
-    fn acquire(
-        &mut self,
-        path: &MeasurementPath,
-        sweep: &Sweep,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<Acquisition, Self::Error> {
-        let streams = Streams {
-            input: self.stream(self.input_channels),
-            output: self.stream(self.output_channels),
-        };
-        streams.validate(path, sweep.rate_hz())?;
-        let total = sweep.samples().len();
-        let mut samples = vec![0.; total];
-        let connected = self.connection.host == path.host
-            && self.connection.output.same_channel(&path.output)
-            && self.connection.input.same_channel(&path.input);
-        const BLOCK: usize = 1024;
-        for (block, chunk) in samples.chunks_mut(BLOCK).enumerate() {
-            let start = block * BLOCK;
-            if connected {
-                for (i, sample) in chunk.iter_mut().enumerate() {
-                    if let Some(end) = (start + i).checked_sub(self.delay_frames) {
-                        *sample = sweep.samples()[..=end]
-                            .iter()
-                            .rev()
-                            .zip(&self.impulse)
-                            .map(|(x, tap)| x * tap)
-                            .sum();
-                    }
-                }
-            }
-            progress(Progress::Recording {
-                frames: start + chunk.len(),
-                total,
-            });
+    fn streams(&self) -> &Streams {
+        &self.streams
+    }
+
+    fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error> {
+        let (ins, outs) = (
+            self.streams.input.channels as usize,
+            self.streams.output.channels as usize,
+        );
+        if ins == 0
+            || outs == 0
+            || !input.len().is_multiple_of(ins)
+            || !output.len().is_multiple_of(outs)
+            || input.len() / ins != output.len() / outs
+        {
+            return Err(ConfigurationError::BlockSize);
         }
-        let truncated = connected
-            && self
-                .impulse
-                .iter()
-                .rposition(|&tap| tap != 0.)
-                .is_some_and(|last| self.delay_frames.saturating_add(last) > sweep.tail_frames());
-        Ok(Acquisition {
-            streams,
-            samples,
-            truncated,
-        })
+        input.fill(0.);
+        for (src, dst) in output.chunks_exact(outs).zip(input.chunks_exact_mut(ins)) {
+            for cable in &mut self.cables {
+                let x = src[cable.connection.output as usize];
+                dst[cable.connection.input as usize] += cable.process(x);
+            }
+        }
+        Ok(input.len() / ins)
+    }
+
+    fn has_pending_input(&self, channel: u16) -> bool {
+        self.cables
+            .iter()
+            .any(|c| c.connection.input == channel && c.pending > 0)
     }
 }

@@ -1,35 +1,41 @@
 use audio_toolkit_measurement::{
-    CaptureSettings, Channel, FakeTransport, InputRole, MeasurementPath, SweepSettings,
+    CaptureSettings, Channel, FakeBackend, FakeConnection, InputChannel, InputRole, StreamConfig,
+    SweepSettings,
 };
 
 pub fn settings() -> CaptureSettings {
     CaptureSettings {
-        project_rate_hz: 48_000,
-        path: MeasurementPath {
+        stream: StreamConfig {
             host: "Test host".into(),
-            output: Channel {
-                device_id: "out".into(),
-                description: "Speakers".into(),
-                index: 2,
-            },
-            input: Channel {
-                device_id: "in".into(),
+            input_device: "in".into(),
+            output_device: "out".into(),
+            rate_hz: 48_000,
+        },
+        output: Channel {
+            description: "Speakers".into(),
+            index: 2,
+        },
+        inputs: vec![InputChannel {
+            channel: Channel {
                 description: "Mic".into(),
                 index: 1,
             },
-            input_role: InputRole::Microphone,
-        },
+            role: InputRole::Microphone,
+        }],
         sweep: SweepSettings::default(),
     }
 }
 
-pub fn loopback() -> FakeTransport {
-    FakeTransport {
-        rate_hz: 48_000,
+pub fn loopback() -> FakeBackend {
+    FakeBackend {
+        config: settings().stream,
         output_channels: 4,
         input_channels: 2,
-        connection: settings().path,
-        delay_frames: 0,
-        impulse: vec![1.],
+        connections: vec![FakeConnection {
+            output: 2,
+            input: 1,
+            delay_frames: 0,
+            impulse: vec![1.],
+        }],
     }
 }

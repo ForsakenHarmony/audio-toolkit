@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rustfft::{num_complex::Complex32, FftPlanner};
 use thiserror::Error;
 
-use crate::{Recording, Sweep};
+use crate::{Recording, Stimulus, Sweep};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
@@ -22,11 +22,16 @@ pub struct MagnitudePoint {
 #[derive(Debug)]
 pub struct Measurement {
     source: Arc<Recording>,
+    input_index: u16,
     pub impulse: Vec<ImpulsePoint>,
     pub magnitude: Vec<MagnitudePoint>,
 }
 
 impl Measurement {
+    pub fn input_index(&self) -> u16 {
+        self.input_index
+    }
+
     pub fn source(&self) -> &Arc<Recording> {
         &self.source
     }
@@ -34,6 +39,8 @@ impl Measurement {
 
 #[derive(Debug, Error, PartialEq)]
 pub enum AnalysisError {
+    #[error("input channel {0} was not recorded")]
+    MissingInput(u16),
     #[error("response contains non-finite samples")]
     NonFinite,
     #[error("response exceeded the recording tail, capture again with a longer tail")]
@@ -42,28 +49,40 @@ pub enum AnalysisError {
     FftLimit { required: usize },
 }
 
-impl Recording {
-    /// Recover the full-band impulse of a deterministic path. Weak stimulus
-    /// bins outside the sweep band can amplify noise in hardware recordings.
-    /// The magnitude trace only covers the swept frequencies.
-    pub fn analyze(self: &Arc<Self>) -> Result<Measurement, AnalysisError> {
-        self.analyze_with_fft_limit(usize::MAX)
+/// Analyze one input against the generated sweep. The index is the device
+/// channel number, independent of the order of the retained inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct SweepAnalysis {
+    pub input_index: u16,
+    pub max_fft_points: usize,
+}
+
+impl SweepAnalysis {
+    pub fn new(input_index: u16) -> Self {
+        Self {
+            input_index,
+            max_fft_points: usize::MAX,
+        }
     }
 
-    /// Bound transform storage before allocating either spectrum.
-    pub fn analyze_with_fft_limit(
-        self: &Arc<Self>,
-        max_points: usize,
-    ) -> Result<Measurement, AnalysisError> {
-        if self.truncated() {
+    /// Weak stimulus bins outside the sweep band can amplify hardware noise.
+    /// The magnitude trace only covers the swept frequencies.
+    pub fn analyze(&self, source: &Arc<Recording>) -> Result<Measurement, AnalysisError> {
+        let Stimulus::LogSweep(sweep) = source.stimulus();
+        let input = source
+            .inputs()
+            .iter()
+            .find(|i| i.channel.index == self.input_index)
+            .ok_or(AnalysisError::MissingInput(self.input_index))?;
+        if input.truncated {
             return Err(AnalysisError::Truncated);
         }
         // Only delays through the end of the tail have a complete return.
         // Leave a full recording of padding beyond that interval so negative
         // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
-        let tail = self.sweep().tail_frames();
-        let n = (self.samples().len() + tail).next_power_of_two();
-        if n > max_points {
+        let tail = sweep.tail_frames();
+        let n = (input.samples.len() + tail).next_power_of_two();
+        if n > self.max_fft_points {
             return Err(AnalysisError::FftLimit { required: n });
         }
         let mut planner = FftPlanner::new();
@@ -79,8 +98,8 @@ impl Recording {
 
         // Include identical lead-in and tail in both transforms so division
         // cancels the stimulus phase, leaving only the measurement path delay.
-        let reference = spectrum(self.sweep().samples());
-        let mut response = spectrum(self.samples());
+        let reference = spectrum(source.playback());
+        let mut response = spectrum(&input.samples);
         let peak = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
         for (bin, stimulus) in response.iter_mut().zip(reference) {
             // Suppress spectral nulls below -120 dB relative to the strongest bin.
@@ -95,13 +114,13 @@ impl Recording {
             }
         }
 
-        let rate = self.streams().input.rate_hz as f32;
+        let rate = source.streams().input.rate_hz as f32;
         let magnitude = response[..=n / 2]
             .iter()
             .enumerate()
             .filter_map(|(i, bin)| {
                 let hz = i as f32 * rate / n as f32;
-                (Sweep::START_HZ..=self.sweep().end_hz())
+                (Sweep::START_HZ..=sweep.end_hz())
                     .contains(&f64::from(hz))
                     .then(|| MagnitudePoint {
                         hz,
@@ -121,7 +140,8 @@ impl Recording {
             })
             .collect();
         Ok(Measurement {
-            source: Arc::clone(self),
+            source: Arc::clone(source),
+            input_index: self.input_index,
             impulse,
             magnitude,
         })
