@@ -58,7 +58,8 @@ impl MeasurementWorkspace {
                 })
                 .child(plot),
             )
-            .child(caption(
+            .child(self.caption(
+                "previous-magnitude",
                 "dB relative to the digital stimulus · Level uncalibrated",
             ))
     }
@@ -95,17 +96,28 @@ impl MeasurementWorkspace {
                     .when(samples > 0, |s| s.debug_selector(|| "impulse".into()))
                     .child(plot),
             )
-            .child(caption(
+            .child(self.caption(
+                "previous-impulse",
                 "Relative amplitude · Timing uncalibrated · Device latency can affect timing",
             ))
     }
-}
 
-fn caption(text: &'static str) -> Div {
-    caption_row()
-        .mx(px(8.))
-        .mb(px(3.))
-        .child(div().min_w_0().truncate().child(text))
+    fn caption(&self, selector: &'static str, text: &'static str) -> Div {
+        caption_row()
+            .mx(px(8.))
+            .mb(px(3.))
+            .justify_start()
+            .when(self.project.showing_previous(), |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .debug_selector(move || selector.into())
+                        .text_color(gpui::rgb(THEME.colors.text))
+                        .child("Last successful sweep ·"),
+                )
+            })
+            .child(div().min_w_0().truncate().child(text))
+    }
 }
 
 pub(super) fn magnitude_at(result: &Measurement, hz: f32) -> Option<Sample> {

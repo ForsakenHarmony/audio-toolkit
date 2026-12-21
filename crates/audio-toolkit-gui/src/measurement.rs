@@ -98,7 +98,15 @@ impl MeasurementWorkspace {
         self.drag = None;
         cx.notify();
 
+        // Let interaction tests stop a queued sweep before the fake consumes
+        // all its blocks in a single turn of GPUI's deterministic executor.
+        #[cfg(test)]
+        let start = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(1));
         let capture = cx.background_spawn(async move {
+            #[cfg(test)]
+            start.await;
             job.run(|delay| {
                 if !cfg!(test) {
                     std::thread::sleep(delay);

@@ -46,8 +46,8 @@ impl WorkspaceHost for AudioToolkitApp {
         AudioToolkitApp::clear_tile_interactions(self);
     }
 
-    fn device_label(&self) -> Option<&'static str> {
-        Some("Scarlett 4i4 · 48 kHz ▾")
+    fn device_label(&self) -> Option<gpui::SharedString> {
+        Some("Scarlett 4i4 · 48 kHz ▾".into())
     }
 
     fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {

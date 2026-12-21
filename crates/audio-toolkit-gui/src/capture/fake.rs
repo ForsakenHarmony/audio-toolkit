@@ -19,6 +19,7 @@ pub struct Setup {
 }
 
 impl Setup {
+    pub const DELAY_MS: u32 = 10;
     pub const INPUTS: &[&str] = &["Input 1", "Input 2"];
     pub const OUTPUTS: &[&str] = &["Output 1", "Output 2"];
     pub const DEVICES: [(&str, &[f32]); 2] =
@@ -65,7 +66,7 @@ impl Setup {
         let connection = FakeConnection {
             output: settings.output.index,
             input: settings.inputs[0].index,
-            delay_frames: settings.stream.rate_hz as usize / 100,
+            delay_frames: (settings.stream.rate_hz * Self::DELAY_MS / 1000) as usize,
             impulse: Self::DEVICES[self.device].1.to_vec(),
         };
         let backend = FakeBackend {

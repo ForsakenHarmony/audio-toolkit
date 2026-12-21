@@ -322,12 +322,72 @@ fn hiding_capture_during_a_sweep_preserves_progress_and_stop() {
     );
 }
 
+fn finish_capture(cx: &TestAppContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+}
+
+#[test]
+fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    assert!(ui.debug_bounds("Preparing").is_some());
+
+    click(&mut ui, "actions-capture");
+    click(&mut ui, "Close tile");
+    assert!(ui.debug_bounds("capture-sweep").is_none());
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("Cancelled").is_some());
+    assert!(ui.debug_bounds("stop").is_none());
+    assert!(ui.debug_bounds("magnitude").is_none());
+    assert!(ui.debug_bounds("impulse").is_none());
+    assert!(!cx.read(|cx| window.read(cx).unwrap().project.busy()));
+}
+
+#[test]
+fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
+    let (cx, window, mut ui) = setup();
+    let latest = || cx.read(|cx| window.read(cx).unwrap().project.latest.clone().unwrap());
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    let first = latest();
+
+    click(&mut ui, "capture-sweep");
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("Cancelled").is_some());
+    assert!(ui.debug_bounds("previous-magnitude").is_some());
+    assert!(ui.debug_bounds("previous-impulse").is_some());
+    assert!(std::sync::Arc::ptr_eq(&first, &latest()));
+
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(cx.read(|cx| window.read(cx).unwrap().project.failed()));
+    assert!(ui.debug_bounds("previous-magnitude").is_some());
+    assert!(ui.debug_bounds("previous-impulse").is_some());
+    assert!(std::sync::Arc::ptr_eq(&first, &latest()));
+
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("end enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("Complete").is_some());
+    assert!(ui.debug_bounds("previous-magnitude").is_none());
+    assert!(ui.debug_bounds("previous-impulse").is_none());
+    assert!(!std::sync::Arc::ptr_eq(&first, &latest()));
+}
+
 #[test]
 fn one_click_displays_both_traces_even_at_minimum_size() {
     let (cx, window, mut ui) = setup();
 
     click(&mut ui, "capture-sweep");
-    cx.run_until_parked();
+    finish_capture(&cx);
 
     assert_eq!(
         cx.read(|cx| window.read(cx).unwrap().project.status()),
@@ -401,7 +461,7 @@ fn editing_capture_in_a_layout_copy_updates_the_shared_setup() {
 
     click(&mut ui, "layout-0");
     click(&mut ui, "capture-sweep");
-    cx.run_until_parked();
+    finish_capture(&cx);
 
     let rate = cx.read(|cx| {
         window

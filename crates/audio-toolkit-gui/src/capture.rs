@@ -14,6 +14,7 @@ pub use fake::Setup;
 pub struct Project {
     pub setup: Setup,
     state: State,
+    // Retain original recordings for the session, even when analysis fails.
     recordings: Vec<Arc<SweepRecording>>,
     pub latest: Option<Arc<Measurement>>,
 }
@@ -33,6 +34,11 @@ impl Project {
     pub fn failed(&self) -> bool {
         matches!(self.state, State::Failed(_))
     }
+
+    pub fn showing_previous(&self) -> bool {
+        self.latest.is_some() && !matches!(self.state, State::Complete)
+    }
+
     pub fn busy(&self) -> bool {
         matches!(self.state, State::Capturing(_) | State::Analyzing)
     }

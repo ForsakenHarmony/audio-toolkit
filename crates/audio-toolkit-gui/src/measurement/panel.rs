@@ -197,7 +197,7 @@ impl MeasurementWorkspace {
             .child(
                 caption_row()
                     .mt(px(form.gap))
-                    .child("Delay · 10 ms")
+                    .child(format!("Delay · {} ms", Setup::DELAY_MS))
                     .child("No hardware"),
             )
     }

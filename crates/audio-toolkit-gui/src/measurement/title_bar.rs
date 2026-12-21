@@ -26,11 +26,9 @@ impl WorkspaceHost for MeasurementWorkspace {
         &mut self.title
     }
 
-    fn device_label(&self) -> Option<&'static str> {
-        Some(match self.project.setup.rate_hz() {
-            44100 => "Fake audio · 44.1 kHz ▾",
-            _ => "Fake audio · 48 kHz ▾",
-        })
+    fn device_label(&self) -> Option<gpui::SharedString> {
+        let khz = f64::from(self.project.setup.rate_hz()) / 1000.;
+        Some(format!("Fake audio · {khz} kHz ▾").into())
     }
 
     fn device_menu(&self) -> impl IntoElement {
@@ -42,10 +40,13 @@ impl WorkspaceHost for MeasurementWorkspace {
             .child(entry(Setup::DEVICES[setup.device].0).font_weight(THEME.font.bold))
             .children(
                 [
-                    ("Input", Setup::INPUTS[setup.input]),
-                    ("Output", Setup::OUTPUTS[setup.output]),
-                    ("Project rate", Setup::RATES[setup.rate].0),
-                    ("Delay", "10 ms"),
+                    (
+                        "Input",
+                        gpui::SharedString::from(Setup::INPUTS[setup.input]),
+                    ),
+                    ("Output", Setup::OUTPUTS[setup.output].into()),
+                    ("Project rate", Setup::RATES[setup.rate].0.into()),
+                    ("Delay", format!("{} ms", Setup::DELAY_MS).into()),
                 ]
                 .map(|(name, value)| {
                     entry(name)

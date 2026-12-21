@@ -43,6 +43,7 @@ impl MeasurementWorkspace {
             .child(
                 shell::status(status.clone())
                     .debug_selector(move || status)
+                    .when(self.project.failed(), |s| s.min_w_0().truncate())
                     .when(can_stop, |s| s.w(px(155.)).flex_none()),
             )
             .when(can_stop, |row| {

@@ -34,8 +34,10 @@ pub fn sampled_impulse(
                 4
             };
             let tick_x = |i| left + span * i as f32 / ticks as f32;
-            grid(bounds, (0..=ticks).map(tick_x), window);
-            fade_edges(bounds, window);
+            let mut plot = bounds;
+            plot.size.height -= px(THEME.font.plot_line);
+            grid(plot, (0..=ticks).map(tick_x), window);
+            fade_edges(plot, window);
 
             // The response is relative to the stimulus and can have gain above unity.
             let limit = (0..samples)
@@ -43,7 +45,8 @@ pub fn sampled_impulse(
                 .map(f32::abs)
                 .fold(1., f32::max)
                 .ceil();
-            let y = |value: f32| 30. + (1. - value / limit) * (height - 40.) / 2.;
+            let plot_height = f32::from(plot.size.height);
+            let y = |value: f32| 30. + (1. - value / limit) * (plot_height - 40.) / 2.;
             for tick in 0..=ticks {
                 let seconds = duration_s * tick as f32 / ticks as f32;
                 let text = label(window, format!("{seconds:.3} s"), THEME.colors.caption);
@@ -61,7 +64,7 @@ pub fn sampled_impulse(
             }
             for fraction in [-1., -0.5, 0., 0.5, 1.] {
                 let value = fraction * limit;
-                if height < 100. && fraction.abs() == 0.5 {
+                if plot_height < 100. && fraction.abs() == 0.5 {
                     continue;
                 }
                 let text = label(window, format!("{value:.1}"), THEME.colors.caption);
