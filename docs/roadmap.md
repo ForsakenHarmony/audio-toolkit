@@ -56,7 +56,7 @@ Measure one loudspeaker, inspect its uncalibrated relative response and see warn
 
 - Play a logarithmic sweep and record the selected input for the full acquisition. Keep the stimulus, device identity, channel selection and stream configuration with the samples and timing data.
 - Show playback and input sample peaks in dBFS with the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md). When a native input sample reaches full scale, light **Clip** on that input meter and keep **Possible input clipping** with the recording. Report stream failures separately.
-- Keep progress and **Stop** visible even when the panel is hidden. Stop ends playback and recording and discards incomplete samples. Once the coordinator accepts the last block, Stop leaves the recording intact.
+- Keep progress and **Stop** visible even when the panel is hidden. Stop ends playback and recording and discards incomplete samples. Once the coordinator enters [`Finishing`](adr/0003-retain-recordings-independently-of-analysis.md), Stop leaves the recording intact.
 
 #### Inspect the measurement
 
@@ -90,7 +90,7 @@ Allow projects to add calibration metadata and traces without changing recording
 - Recover known gain, delay, and impulse responses through a deterministic fake transport.
 - Verify that changing the recording lead-in leaves the recovered delay relative to the generated sweep unchanged.
 - Before hardware acceptance, [test noisy and bandwidth-limited recordings](https://github.com/ForsakenHarmony/audio-toolkit/issues/27) at 44.1, 48, 96 and 192 kHz. Check false arrivals, peak timing and in-band magnitude against documented tolerances. Distinguish known truncation from an uncertain hardware return.
-- Test levels, possible clipping, cancellation and stream failures with fake audio before enabling hardware playback. Verify that native full-scale detection survives conversion rounding and that Stop after the last accepted block preserves the recording.
+- Test levels, possible clipping, cancellation and stream failures with fake audio before enabling hardware playback. Verify that native full-scale detection survives conversion rounding. Test that Stop can cancel capture before `Finishing` and preserves the recording during stream cleanup.
 - Hide the Capture panel during a fake sweep and verify that progress remains visible and **Stop** still cancels the sweep.
 - Force an analysis error after recording completes. Verify that retrying uses the original samples, preserves warnings and produces traces on the same tree item without opening audio streams again.
 - Produce repeatable impulse and magnitude results from fixed samples.
