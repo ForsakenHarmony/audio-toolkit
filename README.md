@@ -42,6 +42,8 @@ A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remot
 
 The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`.
 
+Each `RecordedInput` retains a `reached_full_scale` flag. The backend checks both integer endpoints or a finite floating-point magnitude of at least one before converting to `f32`. This matters because `i16::MAX` converts to slightly below one, while `i32::MAX - 1` rounds to one.
+
 `SweepAnalysis` selects the response by device channel index. Use `measurement.channel(ChannelRole::Measurement)` to identify that input and `measurement.channel(ChannelRole::Reference)` to identify the output that carried the generated sweep. Timing and level are uncalibrated.
 
 The [audio workflow table](docs/adr/0005-separate-input-collection-from-playback.md#audio-workflows) shows how inputs, playback and references fit together for sweeps and planned live measurements.

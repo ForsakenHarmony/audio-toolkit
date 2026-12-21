@@ -22,14 +22,10 @@ pub struct SweepPlayback {
 pub struct RecordedInput {
     pub channel: Channel,
     pub samples: Vec<f32>,
+    /// At least one native input sample reached full scale during this recording.
+    pub reached_full_scale: bool,
     /// The backend knows there was still signal in flight when recording ended.
     pub truncated: bool,
-}
-
-impl RecordedInput {
-    pub fn clipped(&self) -> bool {
-        self.samples.iter().any(|sample| sample.abs() >= 1.)
-    }
 }
 
 /// Completed acquisition, independent of the backend and of any analysis.

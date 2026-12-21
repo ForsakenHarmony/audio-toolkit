@@ -122,8 +122,8 @@ fn a_truncated_channel_does_not_invalidate_its_neighbor() {
 
     let recording = SweepCapture::new(request).run(&mut backend).unwrap();
 
-    assert!(recording.inputs()[1].clipped());
-    assert!(!recording.inputs()[0].clipped());
+    assert!(recording.inputs()[1].reached_full_scale);
+    assert!(!recording.inputs()[0].reached_full_scale);
 
     assert!(matches!(
         SweepAnalysis::new(0).analyze(&recording),

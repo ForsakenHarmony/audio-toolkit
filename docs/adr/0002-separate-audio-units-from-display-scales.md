@@ -6,4 +6,4 @@ Add audio quantities and conversions to the GPUI-independent `audio-toolkit-unit
 
 `audio-toolkit-audio-ui` composes those controls into meters, gain and delay controls, readouts and trace legends. It supplies audio-specific scales, formatting and reusable color calculations. Applications decide which traces receive which colors. `audio-toolkit-plots` keeps responsibility for drawing and interacting with plots.
 
-Introduce the units and audio UI crates with the first real level meter. Acquisition and analysis supply readings and clipping information. A meter may hold a peak or let the user acknowledge its indicator. The clipping warning stays with the recording after acknowledgment.
+Introduce the units and audio UI crates with the first real level meter. Acquisition supplies sample peaks and a separate full-scale flag for each input. Check the original sample before conversion to `f32` because rounding can change whether it appears to reach full scale. A meter may hold a peak or let the user acknowledge its indicator. The full-scale warning stays with the recording after acknowledgment.

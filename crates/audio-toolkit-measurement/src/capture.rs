@@ -4,8 +4,8 @@ use thiserror::Error;
 
 use crate::{
     input::InputCollector, CaptureControl, Channel, ConfigurationError, DuplexBackend,
-    DuplexConfig, DuplexStream, PrepareError, Progress, RequiredChannels, SignalGenerator,
-    SweepError, SweepPlayback, SweepRecording, SweepSettings,
+    DuplexConfig, DuplexStream, InputBlock, PrepareError, Progress, RequiredChannels,
+    SignalGenerator, SweepError, SweepPlayback, SweepRecording, SweepSettings,
 };
 
 #[derive(Clone, Debug)]
@@ -134,7 +134,7 @@ impl SweepCapture {
             return Err(CaptureError::TailTooShort { tail, minimum });
         }
 
-        let mut inputs = InputCollector::new(settings.inputs, info.input.channels, total);
+        let mut inputs = InputCollector::new(settings.inputs, total);
         let mut playback = vec![0.; total];
 
         record_blocks(
@@ -180,7 +180,8 @@ fn record_blocks<S: DuplexStream>(
     // Keep scratch buffers bounded even for devices with many channels.
     let block_frames = 1_024.min(65_536 / input_channels.max(output_channels));
     let mut output_block = vec![0.; block_frames * output_channels];
-    let mut input_block = vec![0.; block_frames * input_channels];
+    let mut input_samples = vec![0.; block_frames * input_channels];
+    let mut full_scale = vec![false; input_channels];
 
     for (block, playback_block) in playback.chunks_mut(block_frames).enumerate() {
         let frames = block * block_frames;
@@ -197,9 +198,12 @@ fn record_blocks<S: DuplexStream>(
             frame[output_index as usize] = *sample;
         }
 
-        let input = &mut input_block[..frame_count * input_channels];
+        let mut input = InputBlock::new(
+            &mut input_samples[..frame_count * input_channels],
+            &mut full_scale,
+        );
         let actual = stream
-            .exchange(output, input)
+            .exchange(output, &mut input)
             .map_err(CaptureError::Backend)?;
         if actual != frame_count {
             return Err(CaptureError::FrameCount {
@@ -208,7 +212,7 @@ fn record_blocks<S: DuplexStream>(
             });
         }
 
-        inputs.append(input);
+        inputs.append(&input);
     }
 
     if !control.advance(Progress::Finishing) {

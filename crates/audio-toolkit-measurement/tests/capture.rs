@@ -77,7 +77,7 @@ fn rejects_unavailable_channels_and_rate_changes() {
 }
 
 #[test]
-fn fake_applies_a_delayed_fir_and_keeps_a_clipping_warning() {
+fn fake_applies_a_delayed_fir_and_keeps_a_full_scale_warning() {
     let mut fake = loopback();
     fake.connections[0].delay_frames = 37;
     fake.connections[0].impulse = vec![40., 0., -5.];
@@ -90,12 +90,12 @@ fn fake_applies_a_delayed_fir_and_keeps_a_clipping_warning() {
     for i in 39..input.len() {
         assert_eq!(input[i], 40. * output[i - 37] - 5. * output[i - 39]);
     }
-    assert!(recording.inputs()[0].clipped());
+    assert!(recording.inputs()[0].reached_full_scale);
 
     fake.connections[0].delay_frames = 268_800;
     let silent = SweepCapture::new(settings()).run(&mut fake).unwrap();
     assert!(silent.inputs()[0].samples.iter().all(|&x| x == 0.));
-    assert!(!silent.inputs()[0].clipped());
+    assert!(!silent.inputs()[0].reached_full_scale);
 }
 
 #[test]

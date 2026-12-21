@@ -10,6 +10,7 @@ mod capture;
 mod control;
 mod fake;
 mod input;
+mod input_block;
 mod recording;
 mod sweep;
 
@@ -20,5 +21,6 @@ pub use backend::*;
 pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
 pub use control::{CaptureControl, Progress};
 pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
+pub use input_block::{InputBlock, InputSample};
 pub use recording::*;
 pub use sweep::{SignalGenerator, Sweep, SweepError, SweepGenerator, SweepSettings};

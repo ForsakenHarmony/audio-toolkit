@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use audio_toolkit_measurement::{
     AnalysisError, CaptureError, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, FakeError,
-    FakeStream, PrepareError, Progress, RequiredChannels, SweepAnalysis, SweepCapture,
+    FakeStream, InputBlock, PrepareError, Progress, RequiredChannels, SweepAnalysis, SweepCapture,
 };
 use common::{loopback, settings};
 
@@ -14,7 +14,7 @@ struct Input<F> {
     process: F,
 }
 
-fn input<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>>(process: F) -> Input<F> {
+fn input<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>>(process: F) -> Input<F> {
     Input {
         on_prepare: Box::new(|_| {}),
         process,
@@ -27,7 +27,9 @@ struct InputStream<F> {
     process: F,
 }
 
-impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError> + Clone> DuplexBackend for Input<F> {
+impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError> + Clone> DuplexBackend
+    for Input<F>
+{
     type Error = FakeError;
     type Stream = InputStream<F>;
 
@@ -58,14 +60,20 @@ impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError> + Clone> DuplexBack
     }
 }
 
-impl<F: FnMut(&mut [f32], usize) -> Result<usize, FakeError>> DuplexStream for InputStream<F> {
+impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>> DuplexStream
+    for InputStream<F>
+{
     type Error = FakeError;
 
     fn streams(&self) -> &DuplexInfo {
         &self.metadata
     }
 
-    fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error> {
+    fn exchange(
+        &mut self,
+        output: &[f32],
+        input: &mut InputBlock<'_>,
+    ) -> Result<usize, Self::Error> {
         let frames = self.inner.exchange(output, input)?;
         (self.process)(input, frames)
     }
@@ -76,14 +84,16 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
     let mut request = settings();
     request.sweep.tail = Duration::from_millis(250);
 
-    let mut nonlinear = input(|samples: &mut [f32], frames| {
+    let mut nonlinear = input(|block, frames| {
         // Add a second harmonic at one percent of the stimulus amplitude.
         let amplitude = 0.03162278;
-        for x in samples.iter_mut() {
+        for x in block.samples.iter_mut() {
             if *x != 0. {
                 *x += 0.01 * amplitude * (1. - 2. * (*x / amplitude).powi(2));
             }
         }
+
+        block.check_float_samples();
         Ok(frames)
     });
 
@@ -104,7 +114,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
 
 #[test]
 fn incomplete_input_never_becomes_a_recording() {
-    let mut short = input(|_: &mut [f32], frames: usize| Ok(frames - 1));
+    let mut short = input(|_, frames| Ok(frames - 1));
     let job = SweepCapture::new(settings());
     let control = job.control();
 
@@ -119,8 +129,9 @@ fn incomplete_input_never_becomes_a_recording() {
 
 #[test]
 fn non_finite_input_survives_failed_analysis() {
-    let mut invalid = input(|samples: &mut [f32], frames| {
-        samples[1] = f32::NAN;
+    let mut invalid = input(|block, frames| {
+        block.samples[1] = f32::NAN;
+        block.check_float_samples();
         Ok(frames)
     });
 
@@ -135,7 +146,7 @@ fn non_finite_input_survives_failed_analysis() {
 
 #[test]
 fn retained_input_identifies_the_channel_and_stream_timing() {
-    let mut timed = input(|_: &mut [f32], frames: usize| Ok(frames));
+    let mut timed = input(|_, frames| Ok(frames));
     timed.on_prepare =
         Box::new(|streams| streams.input.device_description = "USB interface".into());
 
@@ -171,7 +182,7 @@ fn a_controller_can_stop_a_worker_without_owning_the_stream() {
     let control = capture.control();
 
     let worker = std::thread::spawn(move || {
-        let mut backend = input(move |_: &mut [f32], frames| {
+        let mut backend = input(move |_, frames| {
             let (resume, wait) = mpsc::sync_channel(0);
             tx.send(resume).unwrap();
             wait.recv().unwrap();
@@ -218,7 +229,7 @@ fn stop_during_stream_teardown_keeps_the_completed_recording() {
 
     // The test backend clones the callback into the stream. Its copy is
     // dropped with the stream before the worker publishes the result.
-    let mut backend = input(move |_: &mut [f32], frames| {
+    let mut backend = input(move |_, frames| {
         let _ = &on_close;
         Ok(frames)
     });
@@ -295,4 +306,24 @@ fn a_backend_error_discards_partial_input_and_allows_retry() {
     let next = SweepCapture::new(settings()).run(&mut backend).unwrap();
     assert_eq!(next.inputs()[0].samples, next.playback().samples);
     assert_eq!(control.progress(), Progress::Failed);
+}
+
+#[test]
+fn positive_pcm_full_scale_survives_conversion_and_later_quiet_blocks() {
+    let mut pcm = Vec::<i16>::new();
+    let mut backend = input(move |block, frames| {
+        let first = pcm.is_empty();
+        pcm.resize(block.samples.len(), 0);
+        pcm[1] = if first { i16::MAX } else { 0 };
+        block.copy_from(&pcm);
+        Ok(frames)
+    });
+    backend.on_prepare = Box::new(|streams| streams.input.format = "i16".into());
+
+    let recording = SweepCapture::new(settings()).run(&mut backend).unwrap();
+
+    let input = &recording.inputs()[0];
+    assert_eq!(input.samples[0], 32_767.0 / 32_768.0);
+    assert!(input.samples[1..].iter().all(|&sample| sample == 0.0));
+    assert!(input.reached_full_scale);
 }

@@ -103,7 +103,7 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
     };
 
     let original = source.inputs()[0].samples.clone();
-    assert!(source.inputs()[0].clipped());
+    assert!(source.inputs()[0].reached_full_scale);
 
     assert!(matches!(
         SweepAnalysis {
@@ -118,7 +118,7 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
 
     assert!(Arc::ptr_eq(&source, measurement.source()));
     assert_eq!(measurement.source().inputs()[0].samples, original);
-    assert!(measurement.source().inputs()[0].clipped());
+    assert!(measurement.source().inputs()[0].reached_full_scale);
     check_db(measurement.magnitude[100].relative_db, 32.0412);
 }
 

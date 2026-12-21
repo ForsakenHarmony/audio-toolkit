@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use crate::{
-    DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, PrepareError, RequiredChannels,
-    StreamInfo,
+    DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, InputBlock, PrepareError,
+    RequiredChannels, StreamInfo,
 };
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -131,22 +131,27 @@ impl DuplexStream for FakeStream {
         &self.streams
     }
 
-    fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error> {
+    fn exchange(
+        &mut self,
+        output: &[f32],
+        input: &mut InputBlock<'_>,
+    ) -> Result<usize, Self::Error> {
         let input_channels = self.streams.input.channels as usize;
         let output_channels = self.streams.output.channels as usize;
 
         if input_channels == 0
             || output_channels == 0
-            || !input.len().is_multiple_of(input_channels)
+            || input.full_scale.len() != input_channels
+            || !input.samples.len().is_multiple_of(input_channels)
             || !output.len().is_multiple_of(output_channels)
-            || input.len() / input_channels != output.len() / output_channels
+            || input.samples.len() / input_channels != output.len() / output_channels
         {
             return Err(FakeError::BlockSize);
         }
 
-        input.fill(0.);
+        input.samples.fill(0.);
         let output_frames = output.chunks_exact(output_channels);
-        let input_frames = input.chunks_exact_mut(input_channels);
+        let input_frames = input.samples.chunks_exact_mut(input_channels);
 
         for (output_frame, input_frame) in output_frames.zip(input_frames) {
             for cable in &mut self.cables {
@@ -155,7 +160,8 @@ impl DuplexStream for FakeStream {
             }
         }
 
-        Ok(input.len() / input_channels)
+        input.check_float_samples();
+        Ok(input.samples.len() / input_channels)
     }
 
     fn has_pending_input(&self, channel: u16) -> bool {

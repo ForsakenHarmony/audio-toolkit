@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::InputBlock;
+
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
     /// Device name for display, captured alongside the ID in DuplexConfig.
@@ -97,10 +99,18 @@ pub trait DuplexStream {
     /// Fail on short transfers, input overruns or output underruns. Never
     /// conceal missing frames by inserting silence or repeating samples.
     ///
+    /// Overwrite every full-scale flag in device channel order for this block.
+    /// Check native samples before conversion with [InputBlock::copy_from]
+    /// and carry the flags with any queued audio.
+    ///
     /// The adapter owns callback buffering. Initial silence for output prefill
     /// adds to the measured delay and must be included in the known minimum
     /// round trip. The recording tail must cover that delay and the response.
-    fn exchange(&mut self, output: &[f32], input: &mut [f32]) -> Result<usize, Self::Error>;
+    fn exchange(
+        &mut self,
+        output: &[f32],
+        input: &mut InputBlock<'_>,
+    ) -> Result<usize, Self::Error>;
 
     /// True only when the backend knows more signal remains in flight.
     /// False cannot rule out a late acoustic return on real hardware.

@@ -1,35 +1,33 @@
-use crate::{Channel, RecordedInput};
+use crate::{Channel, InputBlock, RecordedInput};
 
 /// Retain selected channels from complete, interleaved input frames.
 /// The caller validates the selection against the device before allocation.
 pub(crate) struct InputCollector {
-    channels_per_frame: usize,
     inputs: Vec<RecordedInput>,
 }
 
 impl InputCollector {
-    pub(crate) fn new(selected: Vec<Channel>, channels_per_frame: u16, frames: usize) -> Self {
+    pub(crate) fn new(selected: Vec<Channel>, frames: usize) -> Self {
         let inputs = selected
             .into_iter()
             .map(|channel| RecordedInput {
                 channel,
                 samples: Vec::with_capacity(frames),
+                reached_full_scale: false,
                 truncated: false,
             })
             .collect();
 
-        Self {
-            channels_per_frame: usize::from(channels_per_frame),
-            inputs,
-        }
+        Self { inputs }
     }
 
-    pub(crate) fn append(&mut self, block: &[f32]) {
-        let frames = block.chunks_exact(self.channels_per_frame);
+    pub(crate) fn append(&mut self, block: &InputBlock<'_>) {
+        let frames = block.samples.chunks_exact(block.full_scale.len());
         assert!(frames.remainder().is_empty(), "incomplete input frame");
 
         for input in &mut self.inputs {
             let index = usize::from(input.channel.index);
+            input.reached_full_scale |= block.full_scale[index];
             input
                 .samples
                 .extend(frames.clone().map(|frame| frame[index]));
@@ -56,11 +54,18 @@ mod tests {
             description: "Console".into(),
         };
 
-        let mut collector = InputCollector::new(vec![microphone.clone(), mixer.clone()], 3, 3);
+        let mut collector = InputCollector::new(vec![microphone.clone(), mixer.clone()], 3);
 
         // A mixer feed, an unused input and a microphone delayed by one frame.
-        collector.append(&[0.5, 9.0, 0.0, -0.5, 9.0, 0.25]);
-        collector.append(&[0.0, 9.0, -0.25]);
+        let mut flags = [false; 3];
+        let mut samples = [0.0; 6];
+        let mut block = InputBlock::new(&mut samples, &mut flags);
+        block.copy_from(&[0.5_f32, 9.0, 0.0, -0.5, 9.0, 0.25]);
+        collector.append(&block);
+
+        let mut block = InputBlock::new(&mut samples[..3], &mut flags);
+        block.copy_from(&[0.0_f32, 9.0, -0.25]);
+        collector.append(&block);
 
         let inputs = collector.finish();
         let [mic, feed] = inputs.as_slice() else {
@@ -73,6 +78,6 @@ mod tests {
         assert_eq!(feed.channel, mixer);
         assert_eq!(feed.samples, [0.5, -0.5, 0.0]);
 
-        assert!(!mic.clipped() && !feed.clipped());
+        assert!(!mic.reached_full_scale && !feed.reached_full_scale);
     }
 }
