@@ -19,9 +19,9 @@ These are example routings. Only the finite sweep is implemented in the first mi
 
 ## What belongs to each operation
 
-- **Input collection** retains selected channels in order, preserving frame alignment and the identity of each input source. An input-only operation can run without opening an output device or generating silence.
+- **Input collection** retains selected channels in order, preserving frame alignment, device identity, channel indices and descriptions. Labels such as “mixer feed” describe the setup and have no effect on processing. An input-only operation can run without opening an output device or generating silence.
 - **Playback** owns the generator and its output routing. A virtual loopback copies the outgoing samples after level and routing changes, before they reach the device.
-- **Analysis** assigns roles to signals. For example, an electrical loopback can be the response in an interface check or the reference for a microphone measurement. Changing that choice leaves the recording intact.
+- **Analysis** assigns measurement and reference roles to channels. An electrical loopback can supply the measured response in an interface check or the reference signal in a live transfer function. Changing that choice leaves the recording intact.
 - **Sweep capture** coordinates duplex I/O. It owns playback and recording together, so Stop cancels both. A completed sweep keeps the generated samples, settings and output channel together for [analysis retries](0003-retain-recordings-independently-of-analysis.md).
 
 ## Timing and live control

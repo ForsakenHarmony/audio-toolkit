@@ -8,20 +8,6 @@ pub struct Channel {
     pub index: u16,
 }
 
-/// What feeds a physical input. Analysis chooses how to use that signal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputSource {
-    Microphone,
-    ElectricalLoopback,
-    MixerFeed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InputChannel {
-    pub channel: Channel,
-    pub source: InputSource,
-}
-
 /// The excitation channel, resolved stimulus and exact samples sent to it,
 /// including the silent lead-in and tail.
 #[derive(Debug)]
@@ -35,7 +21,6 @@ pub struct SweepPlayback {
 #[derive(Debug)]
 pub struct RecordedInput {
     pub channel: Channel,
-    pub source: InputSource,
     pub samples: Vec<f32>,
     /// The backend knows there was still signal in flight when recording ended.
     pub truncated: bool,

@@ -1,4 +1,4 @@
-use crate::{InputChannel, RecordedInput};
+use crate::{Channel, RecordedInput};
 
 /// Retain selected channels from complete, interleaved input frames.
 /// The caller validates the selection against the device before allocation.
@@ -8,12 +8,11 @@ pub(crate) struct InputCollector {
 }
 
 impl InputCollector {
-    pub(crate) fn new(selected: Vec<InputChannel>, channels_per_frame: u16, frames: usize) -> Self {
+    pub(crate) fn new(selected: Vec<Channel>, channels_per_frame: u16, frames: usize) -> Self {
         let inputs = selected
             .into_iter()
-            .map(|input| RecordedInput {
-                channel: input.channel,
-                source: input.source,
+            .map(|channel| RecordedInput {
+                channel,
                 samples: Vec::with_capacity(frames),
                 truncated: false,
             })
@@ -45,23 +44,16 @@ impl InputCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Channel, InputSource};
 
     #[test]
     fn collects_external_inputs_in_requested_order_across_blocks() {
-        let microphone = InputChannel {
-            channel: Channel {
-                index: 2,
-                description: "Stage mic".into(),
-            },
-            source: InputSource::Microphone,
+        let microphone = Channel {
+            index: 2,
+            description: "Stage mic".into(),
         };
-        let mixer = InputChannel {
-            channel: Channel {
-                index: 0,
-                description: "Console".into(),
-            },
-            source: InputSource::MixerFeed,
+        let mixer = Channel {
+            index: 0,
+            description: "Console".into(),
         };
 
         let mut collector = InputCollector::new(vec![microphone.clone(), mixer.clone()], 3, 3);
@@ -75,12 +67,10 @@ mod tests {
             panic!("expected only the two selected inputs")
         };
 
-        assert_eq!(mic.channel, microphone.channel);
-        assert_eq!(mic.source, InputSource::Microphone);
+        assert_eq!(mic.channel, microphone);
         assert_eq!(mic.samples, [0.0, 0.25, -0.25]);
 
-        assert_eq!(feed.channel, mixer.channel);
-        assert_eq!(feed.source, InputSource::MixerFeed);
+        assert_eq!(feed.channel, mixer);
         assert_eq!(feed.samples, [0.5, -0.5, 0.0]);
 
         assert!(!mic.clipped() && !feed.clipped());

@@ -1,6 +1,6 @@
 use audio_toolkit_measurement::{
-    Channel, DuplexConfig, FakeBackend, FakeConnection, InputChannel, InputSource, SweepAnalysis,
-    SweepCapture, SweepCaptureSettings, SweepSettings,
+    Channel, DuplexConfig, FakeBackend, FakeConnection, SweepAnalysis, SweepCapture,
+    SweepCaptureSettings, SweepSettings,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -29,12 +29,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             description: "Line out".into(),
             index: 0,
         },
-        inputs: vec![InputChannel {
-            channel: Channel {
-                description: "Line in".into(),
-                index: 0,
-            },
-            source: InputSource::ElectricalLoopback,
+        inputs: vec![Channel {
+            description: "Line in".into(),
+            index: 0,
         }],
         sweep: SweepSettings::default(),
     });

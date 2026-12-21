@@ -4,8 +4,8 @@ use thiserror::Error;
 
 use crate::{
     input::InputCollector, CaptureControl, Channel, ConfigurationError, DuplexBackend,
-    DuplexConfig, DuplexStream, InputChannel, PrepareError, Progress, RequiredChannels,
-    SignalGenerator, SweepError, SweepPlayback, SweepRecording, SweepSettings,
+    DuplexConfig, DuplexStream, PrepareError, Progress, RequiredChannels, SignalGenerator,
+    SweepError, SweepPlayback, SweepRecording, SweepSettings,
 };
 
 #[derive(Clone, Debug)]
@@ -13,7 +13,7 @@ pub struct SweepCaptureSettings {
     pub stream: DuplexConfig,
     pub output: Channel,
     /// Selected input channels in recording order.
-    pub inputs: Vec<InputChannel>,
+    pub inputs: Vec<Channel>,
     pub sweep: SweepSettings,
 }
 
@@ -100,7 +100,7 @@ impl SweepCapture {
 
         let mut selected_inputs = HashSet::new();
         for input in &settings.inputs {
-            if !selected_inputs.insert(input.channel.index) {
+            if !selected_inputs.insert(input.index) {
                 return Err(CaptureError::InvalidInputs);
             }
         }

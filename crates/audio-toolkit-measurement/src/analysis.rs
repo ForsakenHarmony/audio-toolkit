@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rustfft::{num_complex::Complex32, FftPlanner};
 use thiserror::Error;
 
-use crate::{Sweep, SweepRecording};
+use crate::{Channel, Sweep, SweepRecording};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
@@ -18,11 +18,18 @@ pub struct MagnitudePoint {
     pub relative_db: f32,
 }
 
+/// A channel's job in a particular analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelRole {
+    Measurement,
+    Reference,
+}
+
 /// Uncalibrated response relative to the generated sweep.
 #[derive(Debug)]
 pub struct Measurement {
     source: Arc<SweepRecording>,
-    response_input_index: u16,
+    response_position: usize,
     pub impulse: Vec<ImpulsePoint>,
     pub magnitude: Vec<MagnitudePoint>,
 }
@@ -37,8 +44,13 @@ impl Measurement {
         })
     }
 
-    pub fn response_input_index(&self) -> u16 {
-        self.response_input_index
+    /// The measurement channel supplies the recorded response. The reference
+    /// channel is the output that carried the generated sweep.
+    pub fn channel(&self, role: ChannelRole) -> &Channel {
+        match role {
+            ChannelRole::Measurement => &self.source.inputs()[self.response_position].channel,
+            ChannelRole::Reference => &self.source.playback().output,
+        }
     }
 
     pub fn source(&self) -> &Arc<SweepRecording> {
@@ -79,10 +91,11 @@ impl SweepAnalysis {
     /// The magnitude trace only covers the swept frequencies.
     pub fn analyze(&self, source: &Arc<SweepRecording>) -> Result<Measurement, AnalysisError> {
         let sweep = source.playback().sweep;
-        let input = source
+        let (response_position, input) = source
             .inputs()
             .iter()
-            .find(|input| input.channel.index == self.response_input_index)
+            .enumerate()
+            .find(|(_, input)| input.channel.index == self.response_input_index)
             .ok_or(AnalysisError::MissingInput(self.response_input_index))?;
 
         if input.truncated {
@@ -161,7 +174,7 @@ impl SweepAnalysis {
 
         Ok(Measurement {
             source: Arc::clone(source),
-            response_input_index: self.response_input_index,
+            response_position,
             impulse,
             magnitude,
         })

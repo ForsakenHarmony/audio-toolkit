@@ -40,7 +40,9 @@ Run `cargo run -p audio-toolkit-measurement --example headless` to send a sweep 
 
 A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect between blocks. Once the final block is accepted, the recording survives a late Stop. The caller owns threading, command delivery and storage.
 
-The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`. `SweepAnalysis` selects the response by device channel index. The generated sweep is the reference, so timing and level are uncalibrated.
+The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`.
+
+`SweepAnalysis` selects the response by device channel index. Use `measurement.channel(ChannelRole::Measurement)` to identify that input and `measurement.channel(ChannelRole::Reference)` to identify the output that carried the generated sweep. Timing and level are uncalibrated.
 
 The [audio workflow table](docs/adr/0005-separate-input-collection-from-playback.md#audio-workflows) shows how inputs, playback and references fit together for sweeps and planned live measurements.
 

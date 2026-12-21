@@ -16,8 +16,7 @@ fn only_the_selected_path_reaches_the_recording() {
     let [input] = recording.inputs() else {
         panic!("expected one input")
     };
-    assert_eq!(input.channel, request.inputs[0].channel);
-    assert_eq!(input.source, request.inputs[0].source);
+    assert_eq!(input.channel, request.inputs[0]);
 
     let sweep = recording.playback().sweep;
     assert_eq!(sweep.settings(), request.sweep);
@@ -34,7 +33,7 @@ fn only_the_selected_path_reaches_the_recording() {
 
     for (output, input) in [(0, 1), (2, 0)] {
         request.output.index = output;
-        request.inputs[0].channel.index = input;
+        request.inputs[0].index = input;
 
         let silent = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
         assert!(silent.inputs()[0].samples.iter().all(|&x| x == 0.));
@@ -46,7 +45,7 @@ fn rejects_unavailable_channels_and_rate_changes() {
     let reject = |out, input, rate| {
         let mut request = settings();
         request.output.index = out;
-        request.inputs[0].channel.index = input;
+        request.inputs[0].index = input;
         request.stream.rate_hz = rate;
         SweepCapture::new(request).run(&mut loopback()).unwrap_err()
     };
@@ -142,7 +141,7 @@ fn excessive_channel_counts_fail_before_allocating_the_recording() {
     request.inputs = (0..256)
         .map(|index| {
             let mut input = request.inputs[0].clone();
-            input.channel.index = index;
+            input.index = index;
             input
         })
         .collect();

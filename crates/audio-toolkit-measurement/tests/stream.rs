@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use audio_toolkit_measurement::{
     AnalysisError, CaptureError, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, FakeError,
-    FakeStream, InputSource, PrepareError, Progress, RequiredChannels, SweepAnalysis, SweepCapture,
+    FakeStream, PrepareError, Progress, RequiredChannels, SweepAnalysis, SweepCapture,
 };
 use common::{loopback, settings};
 
@@ -134,13 +134,13 @@ fn non_finite_input_survives_failed_analysis() {
 }
 
 #[test]
-fn retained_input_identifies_the_channel_source_and_stream_timing() {
+fn retained_input_identifies_the_channel_and_stream_timing() {
     let mut timed = input(|_: &mut [f32], frames: usize| Ok(frames));
     timed.on_prepare =
         Box::new(|streams| streams.input.device_description = "USB interface".into());
 
     let mut request = settings();
-    request.inputs[0].source = InputSource::ElectricalLoopback;
+    request.inputs[0].description = "Line in".into();
 
     let source = SweepCapture::new(request.clone()).run(&mut timed).unwrap();
 
@@ -150,8 +150,7 @@ fn retained_input_identifies_the_channel_source_and_stream_timing() {
 
     assert_eq!(source.config().input_device, "in");
     assert_eq!(source.streams().input.device_description, "USB interface");
-    assert_eq!(input.channel, request.inputs[0].channel);
-    assert_eq!(input.source, request.inputs[0].source);
+    assert_eq!(input.channel, request.inputs[0]);
     assert_eq!(input.samples, source.playback().samples);
     assert_eq!(
         source.streams().input.first_sample_time,

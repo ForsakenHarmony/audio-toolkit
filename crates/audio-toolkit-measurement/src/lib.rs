@@ -13,7 +13,9 @@ mod input;
 mod recording;
 mod sweep;
 
-pub use analysis::{AnalysisError, ImpulsePoint, MagnitudePoint, Measurement, SweepAnalysis};
+pub use analysis::{
+    AnalysisError, ChannelRole, ImpulsePoint, MagnitudePoint, Measurement, SweepAnalysis,
+};
 pub use backend::*;
 pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
 pub use control::{CaptureControl, Progress};

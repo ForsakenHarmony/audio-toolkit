@@ -1,6 +1,5 @@
 use audio_toolkit_measurement::{
-    Channel, DuplexConfig, FakeBackend, FakeConnection, InputChannel, InputSource,
-    SweepCaptureSettings, SweepSettings,
+    Channel, DuplexConfig, FakeBackend, FakeConnection, SweepCaptureSettings, SweepSettings,
 };
 
 pub fn settings() -> SweepCaptureSettings {
@@ -15,12 +14,9 @@ pub fn settings() -> SweepCaptureSettings {
             description: "Speakers".into(),
             index: 2,
         },
-        inputs: vec![InputChannel {
-            channel: Channel {
-                description: "Mic".into(),
-                index: 1,
-            },
-            source: InputSource::Microphone,
+        inputs: vec![Channel {
+            description: "Mic".into(),
+            index: 1,
         }],
         sweep: SweepSettings::default(),
     }

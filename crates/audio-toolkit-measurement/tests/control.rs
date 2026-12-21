@@ -1,19 +1,16 @@
 mod common;
 
 use audio_toolkit_measurement::{
-    AnalysisError, Channel, FakeBackend, FakeConnection, InputChannel, InputSource, Progress,
-    SweepAnalysis, SweepCapture, SweepCaptureSettings,
+    AnalysisError, Channel, ChannelRole, FakeBackend, FakeConnection, Progress, SweepAnalysis,
+    SweepCapture, SweepCaptureSettings,
 };
 use common::{loopback, settings};
 
 fn microphone_and_loopback() -> (SweepCaptureSettings, FakeBackend) {
     let mut request = settings();
-    request.inputs.push(InputChannel {
-        channel: Channel {
-            index: 0,
-            description: "Line in".into(),
-        },
-        source: InputSource::ElectricalLoopback,
+    request.inputs.push(Channel {
+        index: 0,
+        description: "Line in".into(),
     });
 
     let mut backend = loopback();
@@ -43,8 +40,8 @@ fn the_controller_needs_no_audio_handles_or_progress_callback() {
         panic!("expected both channels")
     };
 
-    assert_eq!(line_in.source, InputSource::ElectricalLoopback);
-    assert_eq!(microphone.source, InputSource::Microphone);
+    assert_eq!(line_in.channel.description, "Line in");
+    assert_eq!(microphone.channel.description, "Mic");
     assert_eq!(microphone.samples, recording.playback().samples);
     assert_eq!(line_in.samples.len(), microphone.samples.len());
 
@@ -65,8 +62,24 @@ fn the_same_recording_can_measure_the_microphone_or_the_loopback() {
         line_in.source(),
         microphone.source()
     ));
-    assert_eq!(line_in.response_input_index(), 0);
-    assert_eq!(microphone.response_input_index(), 1);
+
+    // The device indices are deliberately in the opposite order to the recording.
+    assert_eq!(
+        line_in.channel(ChannelRole::Measurement),
+        &recording.inputs()[1].channel
+    );
+    assert_eq!(
+        microphone.channel(ChannelRole::Measurement),
+        &recording.inputs()[0].channel
+    );
+
+    for result in [&line_in, &microphone] {
+        assert_eq!(
+            result.channel(ChannelRole::Reference),
+            &recording.playback().output
+        );
+    }
+
     assert!((line_in.impulse[3].relative_amplitude - 0.5).abs() < 0.001);
     assert!((microphone.impulse[0].relative_amplitude - 1.0).abs() < 0.001);
 
@@ -96,7 +109,7 @@ fn stop_before_start_is_terminal_and_does_not_open_the_device() {
 fn a_truncated_channel_does_not_invalidate_its_neighbor() {
     let mut request = settings();
     let mut second = request.inputs[0].clone();
-    second.channel.index = 0;
+    second.index = 0;
     request.inputs.push(second);
 
     let mut backend = loopback();
