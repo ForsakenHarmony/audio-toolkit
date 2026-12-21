@@ -15,7 +15,7 @@ mod scale;
 mod slider;
 mod switch;
 
-pub use button::{button, shortcut_button};
+pub use button::{action_button, button, shortcut_button};
 pub use dropdown::{Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
 pub use field::{caption_row, control_bounds, field, leader, row, slider_field};

@@ -17,6 +17,13 @@ pub enum Progress {
     Recorded,
 }
 
+impl Progress {
+    /// Stop is accepted up to the transition into Finishing.
+    pub fn can_stop(self) -> bool {
+        matches!(self, Self::Ready | Self::Preparing | Self::Recording { .. })
+    }
+}
+
 /// Per-run control for any caller. Reading the latest value never consumes
 /// it. Neither a slow observer nor a dropped controller queues work.
 #[derive(Clone, Debug)]
@@ -35,10 +42,7 @@ impl CaptureControl {
     pub fn stop(&self) {
         let mut state = self.0.lock().unwrap();
 
-        if matches!(
-            *state,
-            Progress::Ready | Progress::Preparing | Progress::Recording { .. }
-        ) {
+        if state.can_stop() {
             *state = Progress::Stopping;
         }
     }

@@ -1,29 +1,37 @@
 mod footer;
+mod header;
 mod pane;
+mod panel;
 mod title_bar;
+mod traces;
 
 #[cfg(all(test, debug_assertions))]
 mod tests;
 
+use crate::capture::{analyze, Project};
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
-use audio_toolkit_tiling::{surface, Host, Layout, OpenMenu, Preset, TileId, Viewport};
+use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
+use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
 use gpui::{div, prelude::*, Context, FocusHandle, KeyBinding, KeyDownEvent, Window};
-use pane::Measurements;
+use pane::View;
 
 pub(crate) struct MeasurementWorkspace {
     focus: FocusHandle,
-    workspace: Workspace<Measurements>,
+    workspace: Workspace<View>,
     title: TitleBar,
     menu: Option<OpenMenu>,
     show_shortcuts: bool,
+    project: Project,
+    dropdown: Option<(TileId, OpenDropdown)>,
+    drag: Option<SliderDrag<Linear>>,
+    cursor_hz: f32,
+    pinned: bool,
 }
 
 impl MeasurementWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         audio_toolkit_theme::load_fonts(cx);
-        let id = TileId(0);
-        let layout = Layout::new(Preset::leaf(id, Measurements), id);
-        let workspace = Workspace::new(None, [("Measurement", layout)]);
+        let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
         window.set_window_title(&workspace.title());
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -41,7 +49,8 @@ impl MeasurementWorkspace {
         ]);
         cx.observe_window_bounds(window, |this, window, cx| {
             let dragging = this.tiling_mut().cancel_drag();
-            if this.menu.take().is_some() || dragging {
+            if dragging || this.menu.is_some() || this.dropdown.is_some() || this.drag.is_some() {
+                this.dismiss_menu();
                 window.focus(&this.focus, cx);
                 cx.notify();
             }
@@ -54,13 +63,21 @@ impl MeasurementWorkspace {
             title: TitleBar::new(cx.focus_handle()),
             menu: None,
             show_shortcuts: true,
+            project: Project::default(),
+            dropdown: None,
+            drag: None,
+            cursor_hz: 1600.,
+            pinned: true,
         }
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "escape" if !event.is_held => {
-                if self.tiling_mut().cancel_drag() || self.tiling_mut().restore() {
+                if let Some(drag) = self.drag.take() {
+                    self.set_level(drag.original());
+                    cx.notify();
+                } else if self.tiling_mut().cancel_drag() || self.tiling_mut().restore() {
                     cx.notify();
                 }
             }
@@ -71,6 +88,48 @@ impl MeasurementWorkspace {
         }
         window.prevent_default();
         cx.stop_propagation();
+    }
+
+    fn capture(&mut self, cx: &mut Context<Self>) {
+        let Some(job) = self.project.start() else {
+            return;
+        };
+        self.dropdown = None;
+        self.drag = None;
+        cx.notify();
+
+        let capture = cx.background_spawn(async move {
+            job.run(|delay| {
+                if !cfg!(test) {
+                    std::thread::sleep(delay);
+                }
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let result = capture.await;
+            let Ok(Some(recording)) = this.update(cx, |this, cx| {
+                let recording = this.project.captured(result);
+                cx.notify();
+                recording
+            }) else {
+                return;
+            };
+
+            let result = cx
+                .background_spawn(async move { analyze(&recording) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.project.analyzed(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+impl Drop for MeasurementWorkspace {
+    fn drop(&mut self) {
+        self.project.stop();
     }
 }
 
@@ -84,21 +143,34 @@ impl Render for MeasurementWorkspace {
             bottom: shell::FOOTER_HEIGHT,
         };
 
-        self.bind_workspace_actions(shell::root(div()), cx)
+        if self.project.can_stop() {
+            window.request_animation_frame();
+        }
+        let root = shell::root(div());
+        let root = if let Some(drag) = self.drag {
+            drag.track(root, cx, Self::set_level, |this| this.drag = None)
+        } else {
+            root
+        };
+
+        self.bind_workspace_actions(root, cx)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &title_bar::ToggleShortcuts, _, cx| {
                 this.show_shortcuts = !this.show_shortcuts;
                 cx.notify();
             }))
-            .when(self.menu.is_none() && !self.title.is_editing(), |root| {
-                root.key_context("Measurement")
-                    .on_key_down(cx.listener(Self::key_down))
-            })
+            .when(
+                self.menu.is_none() && self.dropdown.is_none() && !self.title.is_editing(),
+                |root| {
+                    root.key_context("Measurement")
+                        .on_key_down(cx.listener(Self::key_down))
+                },
+            )
             .child(self.titlebar(true, window, cx))
             .child(
                 surface(self, viewport, |_| div(), window, cx)
                     .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())),
             )
-            .child(self.footer())
+            .child(self.footer(cx))
     }
 }

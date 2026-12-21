@@ -58,7 +58,7 @@ pub fn layout_buttons(can_undo: bool) -> impl IntoIterator<Item = impl IntoEleme
     })
 }
 
-pub fn status(label: &'static str) -> Div {
+pub fn status(label: impl IntoElement) -> Div {
     div()
         .min_w(px(46.))
         .text_color(rgb(THEME.colors.text))

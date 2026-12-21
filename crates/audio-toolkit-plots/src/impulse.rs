@@ -238,20 +238,7 @@ fn draw(
     let axis = data.axis;
     let x = |ms| width * axis.fraction(ms);
     let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
-    for &t in &data.ticks_ms {
-        window.paint_quad(fill(
-            rect(x(t).round(), 0., 1., height),
-            rgb(THEME.colors.surface),
-        ));
-    }
-    for value in [-0.5, 0., 0.5] {
-        let color = if value == 0. {
-            THEME.colors.outline
-        } else {
-            THEME.colors.border
-        };
-        window.paint_quad(fill(rect(0., y(value).round(), width, 1.), rgb(color)));
-    }
+    grid(bounds, data.ticks_ms.iter().copied().map(x), window);
     let [left, right] = edges.map(|ms| x(axis.reference + ms).clamp(0., width));
     window.paint_quad(fill(
         rect(left, 20., right - left, height - 20.),
@@ -297,21 +284,7 @@ fn draw(
         rgba(THEME.plot.arrival_rgba),
     ));
 
-    for (bounds, angle) in [
-        (rect(0., 0., 42., height), 90.),
-        (rect(width - 42., 0., 42., height), 270.),
-        (rect(0., 0., width, 28.), 180.),
-        (rect(0., height - 28., width, 28.), 0.),
-    ] {
-        window.paint_quad(fill(
-            bounds,
-            linear_gradient(
-                angle,
-                linear_color_stop(rgb(THEME.colors.panel), 0.23),
-                linear_color_stop(with_alpha(THEME.colors.panel, 0.), 1.),
-            ),
-        ));
-    }
+    fade_edges(bounds, window);
 
     let mut label = |text: &str, color: u32, x, y: f32, center| {
         let mut run = window.text_style().to_run(text.len());
@@ -371,6 +344,48 @@ fn draw(
                 true,
             );
         }
+    }
+}
+
+pub(super) fn grid(bounds: Bounds<Pixels>, ticks: impl Iterator<Item = f32>, window: &mut Window) {
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    let rect = |x, y, w, h| Bounds::new(bounds.origin + point(px(x), px(y)), size(px(w), px(h)));
+    let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
+    for tick in ticks {
+        window.paint_quad(fill(
+            rect(tick.round(), 0., 1., height),
+            rgb(THEME.colors.surface),
+        ));
+    }
+    for value in [-0.5, 0., 0.5] {
+        let color = if value == 0. {
+            THEME.colors.outline
+        } else {
+            THEME.colors.border
+        };
+        window.paint_quad(fill(rect(0., y(value).round(), width, 1.), rgb(color)));
+    }
+}
+
+pub(super) fn fade_edges(bounds: Bounds<Pixels>, window: &mut Window) {
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    let rect = |x, y, w, h| Bounds::new(bounds.origin + point(px(x), px(y)), size(px(w), px(h)));
+    for (bounds, angle) in [
+        (rect(0., 0., 42., height), 90.),
+        (rect(width - 42., 0., 42., height), 270.),
+        (rect(0., 0., width, 28.), 180.),
+        (rect(0., height - 28., width, 28.), 0.),
+    ] {
+        window.paint_quad(fill(
+            bounds,
+            linear_gradient(
+                angle,
+                linear_color_stop(rgb(THEME.colors.panel), 0.23),
+                linear_color_stop(with_alpha(THEME.colors.panel, 0.), 1.),
+            ),
+        ));
     }
 }
 

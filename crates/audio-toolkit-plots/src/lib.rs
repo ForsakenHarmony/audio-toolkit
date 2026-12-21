@@ -1,11 +1,13 @@
 //! Frequency and impulse plots for GPUI.
 //! Callers supply display data. Plotting never queries a project or a live source.
 
+mod cursor;
 mod fade;
 mod frequency;
 mod grid;
 mod impulse;
 mod response;
+mod sampled_impulse;
 
 use audio_toolkit_theme::THEME;
 use gpui::{
@@ -13,11 +15,13 @@ use gpui::{
     PathBuilder, PathStyle, Pixels, StrokeOptions, Styled, TextAlign, Window,
 };
 
+pub use cursor::cursor_surface;
 use fade::Edge;
 pub use frequency::{format_hz, frequency_at, frequency_x};
 use grid::label;
 pub use impulse::{ImpulseAxis, ImpulsePlot, ImpulseTrace};
 pub use response::{ResponseAxis, Sample, Trace};
+pub use sampled_impulse::sampled_impulse;
 
 /// Equal-width logarithmic bands and their vertical display range in dB.
 pub struct Spectrum {

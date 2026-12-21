@@ -1,3 +1,4 @@
+use audio_toolkit_tiling::DropdownHost;
 mod legend;
 use crate::{
     inspector::swatch,

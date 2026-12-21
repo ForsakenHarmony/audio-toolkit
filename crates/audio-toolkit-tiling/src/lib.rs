@@ -4,6 +4,7 @@
 //! and implement [Host] on the entity that renders the pane contents.
 mod divider;
 mod dock_overlay;
+mod dropdown;
 mod frame;
 pub mod header;
 mod layout;
@@ -11,6 +12,7 @@ mod menu;
 mod tile_menu;
 mod tiling;
 
+pub use dropdown::DropdownHost;
 pub use layout::{
     docking, Axis, Divider, Geometry, Layout, Preset, Rect, SplitId, Tile, TileId, Viewport,
 };
