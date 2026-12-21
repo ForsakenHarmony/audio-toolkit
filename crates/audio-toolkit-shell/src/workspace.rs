@@ -5,17 +5,24 @@ pub struct Workspace<P: Pane> {
     project: Option<String>,
     tabs: Vec<Tab<P>>,
     selected: usize,
+    next_id: usize,
 }
 
+// An inline edit can outlive a change to the order or number of tabs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TabId(usize);
+
 struct Tab<P: Pane> {
+    id: TabId,
     name: String,
     custom: bool,
     tiling: Tiling<P>,
 }
 
 impl<P: Pane> Tab<P> {
-    fn new(name: String, layout: Layout<P>, custom: bool) -> Self {
+    fn new(id: TabId, name: String, layout: Layout<P>, custom: bool) -> Self {
         Self {
+            id,
             name,
             custom,
             tiling: Tiling::new(layout),
@@ -23,11 +30,11 @@ impl<P: Pane> Tab<P> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub enum Rename {
     Project,
-    Layout { tab: usize },
-    Copy { tab: usize, previous: usize },
+    Layout { tab: TabId },
+    Copy { tab: TabId, previous: TabId },
 }
 
 impl<P: Pane> Workspace<P> {
@@ -37,11 +44,13 @@ impl<P: Pane> Workspace<P> {
     ) -> Self {
         let tabs: Vec<_> = layouts
             .into_iter()
-            .map(|(name, layout)| Tab::new(name.into(), layout, false))
+            .enumerate()
+            .map(|(index, (name, layout))| Tab::new(TabId(index), name.into(), layout, false))
             .collect();
         assert!(!tabs.is_empty(), "a workspace needs an initial layout");
         Self {
             project: project.map(str::to_owned),
+            next_id: tabs.len(),
             tabs,
             selected: 0,
         }
@@ -90,16 +99,21 @@ impl<P: Pane> Workspace<P> {
         }
     }
 
+    pub fn layout_rename(&self) -> Rename {
+        Rename::Layout {
+            tab: self.tabs[self.selected].id,
+        }
+    }
+
     pub fn duplicate(&mut self, height: f32) -> Rename {
-        let previous = self.selected;
+        let previous = self.tabs[self.selected].id;
+        let tab = TabId(self.next_id);
+        self.next_id += 1;
         let name = format!("{} copy", audio_toolkit_ui::utf16_prefix(self.name(), 35));
         let layout = self.layout().snapshot(height);
-        self.tabs.push(Tab::new(name, layout, true));
+        self.tabs.push(Tab::new(tab, name, layout, true));
         self.select(self.tabs.len() - 1);
-        Rename::Copy {
-            tab: self.selected,
-            previous,
-        }
+        Rename::Copy { tab, previous }
     }
 
     pub fn custom(&self) -> bool {
@@ -107,28 +121,45 @@ impl<P: Pane> Workspace<P> {
     }
 
     pub fn remove(&mut self) {
-        if self.custom() {
-            self.tabs.remove(self.selected);
-            self.selected = self.selected.saturating_sub(1);
+        self.remove_tab(self.selected, None);
+    }
+
+    fn remove_tab(&mut self, index: usize, return_to: Option<TabId>) {
+        if !self.tabs[index].custom {
+            return;
+        }
+
+        self.tabs.remove(index);
+        if self.selected == index {
+            self.selected = return_to
+                .and_then(|id| self.tabs.iter().position(|tab| tab.id == id))
+                .unwrap_or_else(|| index.saturating_sub(1));
+        } else if self.selected > index {
+            self.selected -= 1;
+        }
+    }
+
+    pub fn cancel_rename(&mut self, target: Rename) {
+        if let Rename::Copy { tab, previous } = target {
+            if let Some(index) = self.tabs.iter().position(|item| item.id == tab) {
+                self.remove_tab(index, Some(previous));
+            }
         }
     }
 
     pub fn rename(&mut self, target: Rename, name: &str) {
         let name = name.trim();
         if name.is_empty() {
-            if let Rename::Copy { tab, previous } = target {
-                self.tabs.remove(tab);
-                if self.selected == tab {
-                    self.selected = previous;
-                } else if self.selected > tab {
-                    self.selected -= 1;
-                }
-            }
+            self.cancel_rename(target);
             return;
         }
         match target {
             Rename::Project => self.project = Some(name.into()),
-            Rename::Layout { tab } | Rename::Copy { tab, .. } => self.tabs[tab].name = name.into(),
+            Rename::Layout { tab } | Rename::Copy { tab, .. } => {
+                if let Some(item) = self.tabs.iter_mut().find(|item| item.id == tab) {
+                    item.name = name.into();
+                }
+            }
         }
     }
 }

@@ -64,6 +64,7 @@ impl MeasurementWorkspace {
                     cx.notify();
                 }
             }
+            "tab" if event.is_held => {}
             "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
             "tab" => window.focus_next(cx),
             _ => return,

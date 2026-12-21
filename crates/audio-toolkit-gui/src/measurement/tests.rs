@@ -205,3 +205,22 @@ fn layout_copies_keep_independent_tiles_undo_and_reset() {
     assert!(ui.debug_bounds("layout-1").is_none());
     assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
 }
+
+#[test]
+fn holding_tab_in_either_direction_stays_on_the_layout_bar() {
+    let (cx, window, mut ui) = setup();
+    let tabs = cx.read(|cx| window.read(cx).unwrap().title.tabs_focus.clone());
+
+    for (keys, held) in [("tab tab", "tab"), ("tab shift-tab", "shift-tab")] {
+        ui.simulate_keystrokes(keys);
+        assert!(ui.update(|window, _| tabs.is_focused(window)));
+
+        ui.simulate_event(KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(held).unwrap(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+
+        assert!(ui.update(|window, _| tabs.is_focused(window)));
+    }
+}

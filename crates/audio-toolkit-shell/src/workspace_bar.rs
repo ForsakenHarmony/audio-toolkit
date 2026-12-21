@@ -74,6 +74,16 @@ pub trait WorkspaceHost: Host {
             this.begin_rename(Rename::Project, window, cx);
         }))
         .on_action(cx.listener(|this, _: &RemoveLayout, window, cx| {
+            if this.workspace().custom()
+                && this
+                    .title()
+                    .editing
+                    .as_ref()
+                    .is_some_and(|edit| edit.target != Rename::Project)
+            {
+                this.title_mut().editing = None;
+                window.focus(&this.title().tabs_focus, cx);
+            }
             this.workspace_mut().remove();
             this.layout_changed(window, cx);
         }))
@@ -238,14 +248,12 @@ trait BarInteractions: WorkspaceHost {
 
     fn finish_rename(&mut self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(edit) = self.title_mut().editing.take() {
-            self.workspace_mut().rename(
-                edit.target,
-                if cancel {
-                    ""
-                } else {
-                    edit.input.read(cx).text()
-                },
-            );
+            if cancel {
+                self.workspace_mut().cancel_rename(edit.target);
+            } else {
+                self.workspace_mut()
+                    .rename(edit.target, edit.input.read(cx).text());
+            }
             self.layout_changed(window, cx);
         }
     }
@@ -321,7 +329,7 @@ trait BarInteractions: WorkspaceHost {
                             this.layout_changed(window, cx);
                             if event.click_count == 2 {
                                 window.prevent_default();
-                                this.begin_rename(Rename::Layout { tab: index }, window, cx);
+                                this.begin_rename(this.workspace().layout_rename(), window, cx);
                             } else {
                                 window.focus(&this.title().tabs_focus, cx);
                             }

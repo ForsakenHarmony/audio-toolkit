@@ -18,8 +18,37 @@ pub(crate) fn demo_workspace() -> Workspace {
 mod tests {
     use super::*;
     use crate::layout::{viewport, TileId};
-    use audio_toolkit_shell::Rename;
     use audio_toolkit_tiling::SplitId;
+
+    #[test]
+    fn finishing_a_removed_copy_does_not_change_its_replacement() {
+        let mut workspace = demo_workspace();
+        let stale = workspace.duplicate(900.);
+        workspace.remove();
+        let replacement = workspace.duplicate(900.);
+        workspace.rename(replacement, "Replacement");
+
+        workspace.rename(stale, "Stale");
+
+        assert_eq!(workspace.name(), "Replacement");
+    }
+
+    #[test]
+    fn cancelling_a_copy_after_earlier_removal_restores_its_source() {
+        let mut workspace = demo_workspace();
+        workspace.duplicate(900.);
+        let source = workspace.duplicate(900.);
+        workspace.rename(source, "Source");
+        let copy = workspace.duplicate(900.);
+        workspace.select(4);
+        workspace.remove();
+        workspace.select(5);
+
+        workspace.cancel_rename(copy);
+
+        assert_eq!(workspace.name(), "Source");
+        assert_eq!(workspace.names().len(), 5);
+    }
 
     #[test]
     fn copying_snapshots_current_dividers_focus_panes_and_fold_state() {
@@ -88,7 +117,7 @@ mod tests {
         assert_eq!(workspace.names().last(), Some("Edited"));
         let new_copy = workspace.duplicate(900.);
         workspace.select(4);
-        workspace.rename(new_copy, "");
+        workspace.cancel_rename(new_copy);
         assert_eq!(workspace.name(), "Edited");
         assert_eq!(workspace.names().len(), 5);
     }
@@ -104,12 +133,7 @@ mod tests {
         assert_eq!(workspace.name(), "Transfer");
         assert_eq!(workspace.names().len(), 4);
         let name = "🎸".repeat(20);
-        workspace.rename(
-            Rename::Layout {
-                tab: workspace.selected(),
-            },
-            &name,
-        );
+        workspace.rename(workspace.layout_rename(), &name);
         workspace.duplicate(900.);
         assert_eq!(workspace.name(), format!("{} copy", "🎸".repeat(17)));
         workspace.remove();
