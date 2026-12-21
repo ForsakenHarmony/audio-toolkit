@@ -1,6 +1,8 @@
 mod common;
 #[path = "stream/noise.rs"]
 mod noise;
+#[path = "common/rates.rs"]
+mod rates;
 
 use std::time::Duration;
 
@@ -346,6 +348,8 @@ fn samples_at_the_end_cannot_establish_truncation_without_backend_evidence() {
     let input = &recording.inputs()[0];
     assert_ne!(*input.samples.last().unwrap(), 0.);
     assert!(!input.truncated);
+
     let result = SweepAnalysis::new(1).analyze(&recording).unwrap();
+
     assert_eq!(result.impulse.len(), 481);
 }

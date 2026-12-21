@@ -2,9 +2,9 @@ use std::f32::consts::{PI, TAU};
 
 use audio_toolkit_measurement::{Measurement, SweepAnalysis, SweepCapture};
 
-use super::{input, settings};
+use super::input;
+use super::rates::{settings_at_rate, RATES};
 
-const RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
 const DELAY: usize = 513;
 const ECHO: usize = 2048;
 
@@ -20,9 +20,7 @@ fn noisy_response(rate: u32, noise_peak: f32, connected: bool) -> Measurement {
         Ok(frames)
     });
 
-    let mut request = settings();
-    request.stream.rate_hz = rate;
-    backend.fake.config.rate_hz = rate;
+    let request = settings_at_rate(&mut backend.fake, rate);
     let cables = &mut backend.fake.connections;
     if connected {
         // Three-tap low-pass with DC gain 0.5 and a quarter-strength reflection.
@@ -64,6 +62,7 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
     for rate in RATES {
         for (noise, limit) in [(0.00001, 0.01), (0.0001, 0.1), (0.003, 2.)] {
             let result = noisy_response(rate, noise, true);
+
             let peak = result.impulse_peak().unwrap();
             let frame = peak.seconds * rate as f32;
             let reflection = result.impulse[DELAY + ECHO].relative_amplitude;
@@ -92,6 +91,7 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
 fn quiet_disconnected_input_has_no_large_arrival() {
     for rate in RATES {
         let result = noisy_response(rate, 0.0001, false);
+
         let largest = result.impulse_peak().unwrap().relative_amplitude.abs();
         eprintln!("{rate} disconnected {largest:.6}");
         assert!(largest < 0.0001);

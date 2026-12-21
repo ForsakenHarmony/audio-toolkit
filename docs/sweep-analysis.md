@@ -74,9 +74,10 @@ and 481 ms of lead-in.
 At 48 kHz with noise peak 0.0001, RMS magnitude error from 19.5 to 20 kHz
 was 1.18 dB. Adding 5 ms half-cosine fades at both ends of playback raised
 it to 1.66 dB. Keeping playback unchanged and raising the power floor to
-−30 dB raised it to 3.47 dB. Both alternatives reduced accuracy at the
-upper edge without appreciably reducing false arrivals. Keep the original
-playback samples and the −50 dB floor.
+−30 dB raised it to 3.47 dB. At the lower edge (20–40 Hz),
+the errors were 0.003594, 0.003598 and 0.003594 dB respectively. Both
+alternatives reduced accuracy at the upper edge without appreciably reducing
+false arrivals. Keep the original playback samples and the −50 dB floor.
 
 ## Tail and retry
 

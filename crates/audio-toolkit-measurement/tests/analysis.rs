@@ -1,9 +1,12 @@
 mod common;
+#[path = "common/rates.rs"]
+mod rates;
 
 use std::sync::Arc;
 
 use audio_toolkit_measurement::{AnalysisError, SweepAnalysis, SweepCapture};
 use common::{loopback, settings};
+use rates::{settings_at_rate, RATES};
 
 #[test]
 fn loopback_recovers_a_band_limited_unit_impulse() {
@@ -39,14 +42,12 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
     fake.connections[0].delay_frames = 513;
     fake.connections[0].impulse = vec![0.25];
 
-    for rate in [44_100, 48_000, 96_000, 192_000] {
-        fake.config.rate_hz = rate;
+    for rate in RATES {
         for lead_in in [0, 481] {
-            let mut request = settings();
-            request.stream.rate_hz = rate;
+            let mut request = settings_at_rate(&mut fake, rate);
             request.sweep.lead_in = std::time::Duration::from_millis(lead_in);
 
-            let source = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
+            let source = SweepCapture::new(request).run(&mut fake).unwrap();
             let response = SweepAnalysis::new(1).analyze(&source).unwrap();
 
             let peak = response.impulse_peak().unwrap();
@@ -154,8 +155,8 @@ fn the_default_tail_captures_a_14000_sample_delay_at_high_rates() {
 fn the_last_tap_must_fit_in_the_tail() {
     let mut fake = loopback();
     let mut echo = fake.connections[0].clone();
-    echo.impulse = vec![0.125];
-    echo.delay_frames = 480;
+    echo.impulse = vec![0., 0.125];
+    echo.delay_frames = 479;
     fake.connections.push(echo);
 
     let mut request = settings();
@@ -168,7 +169,7 @@ fn the_last_tap_must_fit_in_the_tail() {
 
     fake.connections[0].impulse = vec![40.];
     fake.connections[1].delay_frames += 1;
-    let truncated = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
+    let truncated = SweepCapture::new(request).run(&mut fake).unwrap();
 
     let original = truncated.inputs()[0].samples.clone();
 
