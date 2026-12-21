@@ -351,5 +351,8 @@ fn samples_at_the_end_cannot_establish_truncation_without_backend_evidence() {
 
     let result = SweepAnalysis::new(1).analyze(&recording).unwrap();
 
-    assert_eq!(result.impulse.len(), 481);
+    // The true unit peak lies one frame beyond the reported interval.
+    let peak = result.impulse_peak().unwrap();
+    assert!(peak.seconds <= 0.010);
+    assert!(peak.relative_amplitude.abs() < 0.5);
 }

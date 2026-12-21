@@ -3,7 +3,9 @@
 The generated sweep is the reference. Delay includes device and buffering latency.
 The magnitude trace covers 20 Hz through the lower of 20 kHz and 45% of the
 sample rate. Use 100 Hz to 10 kHz for the noisy-path accuracy figures below.
-Accuracy near the edges depends on the return level and background noise.
+Treat 20–100 Hz and 10 kHz to the upper limit as estimates outside those
+tolerances. In the 48 kHz example below, RMS error rose from 0.0535 dB in
+the tested interior to 1.18 dB in the final 500 Hz.
 
 ## Inverse and impulse scale
 
@@ -12,7 +14,10 @@ spectrum Y and playback spectrum X, estimate the response inside the swept band
 as `Y conj(X) / max(|X|², floor)`. The floor is 0.00001 times the maximum
 playback bin power (−50 dB). Zero both positive and negative frequencies
 outside the band. Otherwise the weak ultrasonic stimulus at high sample rates
-can turn noise into the largest peak in the impulse.
+can turn noise into the largest peak in the impulse. The weakest in-band
+bins measured −36.3 to −36.4 dB across the four rates. The band cut does
+the noise suppression here. The floor only affects weaker bins, where it
+also biases the magnitude downward.
 
 Take magnitude in dB before tapering. For the impulse, use raised cosines from
 zero to one over 20–40 Hz and from one to zero over the last 10% of the sweep
@@ -22,6 +27,11 @@ Divide the unscaled inverse FFT by the sum of
 sample-aligned delay then peaks at its signed gain at every tested rate.
 The pulse spans multiple frames. Nearby taps overlap, and a filtered path's
 peak need not equal its DC gain.
+
+Even without noise, the largest sidelobe of a unit pulse from 1 ms onward
+measured 0.00197–0.00212, about −54 dB relative to the peak. The test
+allows 0.0025. A reflection around −55 dB can blend into that ringing
+in the first few milliseconds.
 
 Keep delays from zero through the last frame of the tail, inclusive. Padding
 by at least the tail length keeps negative-time energy from wrapping into
@@ -48,8 +58,14 @@ excluding 1 ms around each arrival. The disconnected input has no exclusions.
 | 192 kHz | 0.002070 → 0.001118 | 0.020704 → 0.001115 | 0.621123 → 0.001521 | 0.020704 → 0.000021 |
 
 The tradeoff is visible at low noise levels, where the band-limited pulse's
-sidelobes can exceed the old noise floor. Require false arrivals below 0.002
-and disconnected peaks below 0.0001. At the highest noise level, the peak
+sidelobes can exceed the old noise floor. Require false arrivals below 0.7%
+of the measured direct peak and disconnected peaks below 0.0001. To isolate
+added noise, also subtract the clean response of the same path sample by
+sample. Across the entire impulse, require the largest absolute difference
+to stay below the injected noise peak for this playback level and fixture.
+At noise peak 0.003 the worst difference was 0.001325.
+
+At the highest noise level, the peak
 moved from frame 29,938 at 96 kHz and 24,959 at 192 kHz to frame 513. All
 other connected cases peaked at 513 before and after. Allow one frame of
 error and a reflection/direct amplitude ratio within 0.01 of 0.25.
@@ -76,8 +92,16 @@ was 1.18 dB. Adding 5 ms half-cosine fades at both ends of playback raised
 it to 1.66 dB. Keeping playback unchanged and raising the power floor to
 −30 dB raised it to 3.47 dB. At the lower edge (20–40 Hz),
 the errors were 0.003594, 0.003598 and 0.003594 dB respectively. Both
-alternatives reduced accuracy at the upper edge without appreciably reducing
-false arrivals. Keep the original playback samples and the −50 dB floor.
+alternatives reduced accuracy at the upper edge. The largest false arrival
+was 0.000832 in all three runs. Keep the original playback samples and
+the −50 dB floor.
+
+To repeat the comparison, change the frequency bounds in
+`rms_magnitude_error_db` to each edge interval and run the fixture above.
+For the fade run, multiply the generated samples by
+`(1 − cos(π min(t / 5 ms, 1))) / 2`, where t is the time to the nearer
+sweep boundary. For the stronger floor, use the unmodified sweep and
+multiply the maximum bin power by 0.001 instead of 0.00001.
 
 ## Tail and retry
 

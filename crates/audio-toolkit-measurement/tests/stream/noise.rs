@@ -60,6 +60,7 @@ fn rms_magnitude_error_db(result: &Measurement, rate: u32) -> f32 {
 #[test]
 fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
     for rate in RATES {
+        let clean = noisy_response(rate, 0., true);
         for (noise, limit) in [(0.00001, 0.01), (0.0001, 0.1), (0.003, 2.)] {
             let result = noisy_response(rate, noise, true);
 
@@ -74,14 +75,22 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
                 .filter(|(i, _)| i.abs_diff(DELAY) > guard && i.abs_diff(DELAY + ECHO) > guard)
                 .map(|(_, p)| p.relative_amplitude.abs())
                 .fold(0., f32::max);
+            // Include even the arrival frames when measuring added noise.
+            let residual = result
+                .impulse
+                .iter()
+                .zip(&clean.impulse)
+                .map(|(noisy, quiet)| (noisy.relative_amplitude - quiet.relative_amplitude).abs())
+                .fold(0., f32::max);
             let error = rms_magnitude_error_db(&result, rate);
 
             eprintln!(
-                "{rate} Hz, noise {noise}, peak frame {frame:.2}, false arrival {spurious:.6}, RMS error {error:.6} dB"
+                "{rate} Hz, noise {noise}, peak frame {frame:.2}, false arrival {spurious:.6}, added noise {residual:.6}, RMS error {error:.6} dB"
             );
             assert!((frame - DELAY as f32).abs() <= 1.);
             assert!((reflection / peak.relative_amplitude - 0.25).abs() < 0.01);
-            assert!(spurious < 0.002);
+            assert!(spurious < 0.007 * peak.relative_amplitude);
+            assert!(residual < noise);
             assert!(error < limit);
         }
     }

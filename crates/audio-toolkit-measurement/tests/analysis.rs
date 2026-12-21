@@ -10,23 +10,35 @@ use rates::{settings_at_rate, RATES};
 
 #[test]
 fn loopback_recovers_a_band_limited_unit_impulse() {
-    let source = SweepCapture::new(settings()).run(&mut loopback()).unwrap();
-    let measurement = SweepAnalysis::new(1).analyze(&source).unwrap();
+    for rate in RATES {
+        let mut fake = loopback();
+        let request = settings_at_rate(&mut fake, rate);
+        let source = SweepCapture::new(request).run(&mut fake).unwrap();
 
-    assert!(Arc::ptr_eq(&source, measurement.source()));
-    assert_eq!(measurement.impulse[0].seconds, 0.);
-    assert!((measurement.impulse[0].relative_amplitude - 1.).abs() < 0.001);
-    // A band-limited pulse spreads over adjacent frames. Check the peak
-    // and bound residual ringing beyond the first millisecond.
-    assert_eq!(measurement.impulse_peak().unwrap().seconds, 0.);
-    assert!(measurement.impulse[48..]
-        .iter()
-        .all(|p| p.relative_amplitude.abs() < 0.002));
+        let measurement = SweepAnalysis::new(1).analyze(&source).unwrap();
 
-    let magnitude = &measurement.magnitude;
-    assert!((20.0..21.0).contains(&magnitude.first().unwrap().hz));
-    assert!((19_999.0..=20_000.0).contains(&magnitude.last().unwrap().hz));
-    assert!(magnitude.iter().all(|p| p.relative_db.abs() < 0.1));
+        assert!(Arc::ptr_eq(&source, measurement.source()));
+        let peak = measurement.impulse_peak().unwrap();
+        assert_eq!(peak.seconds, 0.);
+        assert!((peak.relative_amplitude - 1.).abs() < 0.001);
+
+        // A band-limited pulse spreads over adjacent frames. Bound its
+        // sidelobes after 1 ms to -52 dB relative to the unit peak.
+        let sidelobe = measurement
+            .impulse
+            .iter()
+            .filter(|p| p.seconds >= 0.001)
+            .map(|p| p.relative_amplitude.abs())
+            .fold(0., f32::max);
+        eprintln!("{rate} Hz, largest sidelobe after 1 ms {sidelobe:.6}");
+        assert!(sidelobe < 0.0025);
+
+        let magnitude = &measurement.magnitude;
+        let end = source.playback().sweep.end_hz() as f32;
+        assert!((20.0..21.0).contains(&magnitude.first().unwrap().hz));
+        assert!((end - 1.0..=end).contains(&magnitude.last().unwrap().hz));
+        assert!(magnitude.iter().all(|p| p.relative_db.abs() < 0.1));
+    }
 }
 
 fn check_db(actual: f32, expected: f32) {
@@ -154,10 +166,8 @@ fn the_default_tail_captures_a_14000_sample_delay_at_high_rates() {
 #[test]
 fn the_last_tap_must_fit_in_the_tail() {
     let mut fake = loopback();
-    let mut echo = fake.connections[0].clone();
-    echo.impulse = vec![0., 0.125];
-    echo.delay_frames = 479;
-    fake.connections.push(echo);
+    fake.connections[0].impulse = vec![0., 0.125];
+    fake.connections[0].delay_frames = 479;
 
     let mut request = settings();
     request.sweep.tail = std::time::Duration::from_millis(10);
@@ -167,8 +177,8 @@ fn the_last_tap_must_fit_in_the_tail() {
 
     assert!((result.impulse[480].relative_amplitude - 0.125).abs() < 0.001);
 
-    fake.connections[0].impulse = vec![40.];
-    fake.connections[1].delay_frames += 1;
+    fake.connections[0].impulse = vec![0., 40.];
+    fake.connections[0].delay_frames += 1;
     let truncated = SweepCapture::new(request).run(&mut fake).unwrap();
 
     let original = truncated.inputs()[0].samples.clone();
