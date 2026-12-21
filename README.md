@@ -24,6 +24,7 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
+| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Runs headless sweep capture and offline analysis with a deterministic fake audio backend. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration and title bar and footer containers. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
@@ -33,7 +34,27 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 
 The demo supplies pane types, settings and presets to the tiling library. Tiling and plots use the shared theme. Tiling also uses UI controls. The libraries are independent of the GUI and executable.
 
+## Headless capture
+
+Run `cargo run -p audio-toolkit-measurement --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-measurement/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
+
+A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect between blocks. Once the final block is accepted, the recording survives a late Stop. The caller owns threading, command delivery and storage.
+
+The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`.
+
+Each `RecordedInput` retains a `reached_full_scale` flag. The backend checks both integer endpoints or a finite floating-point magnitude of at least one before converting to `f32`. This matters because `i16::MAX` converts to slightly below one, while `i32::MAX - 1` rounds to one.
+
+`SweepAnalysis` selects the response by device channel index. Use `measurement.channel(ChannelRole::Measurement)` to identify that input and `measurement.channel(ChannelRole::Reference)` to identify the output that carried the generated sweep. Timing and level are uncalibrated.
+
+The [audio workflow table](docs/adr/0005-separate-input-collection-from-playback.md#audio-workflows) shows how inputs, playback and references fit together for sweeps and planned live measurements.
+
+Capture rejects a tail shorter than the minimum round-trip delay reported by the backend. Hardware and acoustic delays can exceed that minimum. A successful capture alone cannot establish that the full response fits in the tail.
+
 ## Verify
+
+Run `cargo test -p audio-toolkit-measurement` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-measurement/tests/analysis.rs) show how to reuse the recording after an analysis failure.
+
+CI runs the workspace checks on macOS, Windows and Linux.
 
 ```sh
 cargo fmt --all -- --check

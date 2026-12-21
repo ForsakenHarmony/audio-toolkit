@@ -43,7 +43,7 @@ One input or output signal on an **Audio device**.
 _Avoid_: Measurement path
 
 **Channel role**:
-The job a **Channel** has in a **Measurement**, such as playing the stimulus, recording the microphone or providing a reference.
+The job a **Channel** has in an **Analysis**. The measurement channel supplies the measured response. The reference channel carries the **Reference signal**. The same recorded input can have different roles in different analyses.
 _Avoid_: Channel number
 
 **Measurement path**:

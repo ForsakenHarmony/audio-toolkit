@@ -19,15 +19,16 @@ For each milestone, describe what the user can do, what we plan to build or defe
 ### Audio and analysis
 
 - Run acquisition and analysis without GPUI. The UI calls the same coordinator for CPAL and deterministic fake audio.
+- Choose inputs, generated output and reference signals independently for each [audio workflow](adr/0005-separate-input-collection-from-playback.md#audio-workflows).
 - Only CPAL calls platform audio APIs. Check device formats, sample rates, channel layouts and buffer support before opening streams.
 - Keep real-time callbacks independent of GPUI and UI state. Keep backend handles and stream types out of projects, recordings and measurements.
 - Convert native samples to `f32` at the CPAL boundary. Use `f32` for all sample buffers and DSP inputs and outputs. Algorithms may use `f64` for intermediate scalar values.
 
 ### Recordings and sample rates
 
-- Both input and output must support the project sample rate. Changing it affects only new recordings. Show the rate once and mark recordings that differ.
+- Every device used by a workflow must support the project sample rate. A sweep requires both input and output. Changing the rate affects only new recordings. Show the rate once and mark recordings that differ.
 - Never resample silently. If an operation requires matching rates, reject mismatched inputs until the user can resample explicitly without overwriting the originals.
-- Store the actual sample rate, sample counts and any stream timestamps with each recording. DSP reads them from the recording. Identify each input channel, its role and the measurement path, even for one input.
+- Store the actual sample rate, sample counts and any stream timestamps with each recording. DSP reads them from the recording. Preserve each input's device, channel index and description. Keep channel roles and the measurement path with the analysis.
 - Preserve the original samples and metadata [even if analysis fails](adr/0003-retain-recordings-independently-of-analysis.md). Measurements retain links to their sources, including other measurements.
 
 ### Project organization
@@ -54,7 +55,7 @@ Measure one loudspeaker, inspect its uncalibrated relative response and see when
 #### Play and record
 
 - Play a logarithmic sweep and record the selected input for the full acquisition. Keep the stimulus, device identity, channel selection and stream configuration with the samples and timing data.
-- Show playback and input peaks with the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md). Warn on clipping and report stream failures.
+- Show playback and input sample peaks in dBFS with the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md). Warn when an input reaches full scale and report stream failures.
 - From the first hardware sweep, keep progress and **Stop** visible even when the panel is hidden. Stop ends playback and recording. Discard incomplete samples.
 
 #### Inspect the measurement
@@ -87,7 +88,7 @@ Allow projects to add calibration metadata and traces without changing recording
 - Test sweep generation with known parameters.
 - Recover known gain, delay, and impulse responses through a deterministic fake transport.
 - Verify that changing the recording lead-in leaves the recovered delay relative to the generated sweep unchanged.
-- Test clipping, levels, cancellation and stream failures with fake audio before enabling hardware playback.
+- Test full-scale warnings, levels, cancellation and stream failures with fake audio before enabling hardware playback.
 - Hide the Capture panel during a fake sweep and verify that progress remains visible and **Stop** still cancels the sweep.
 - Force an analysis error after recording completes. Verify that retrying uses the original samples, preserves warnings and produces traces on the same tree item without opening audio streams again.
 - Produce repeatable impulse and magnitude results from fixed samples.
@@ -100,7 +101,7 @@ Run these checks separately on CoreAudio, WASAPI and ALSA.
 1. Identify the input and output channels of one audio interface.
 2. Select a supported project sample rate.
 3. Start a sweep, hide the Capture panel and confirm that **Stop** ends playback and recording. Then run a complete sweep.
-4. Confirm that level and clipping feedback responds to the signal.
+4. Confirm that meters track the signal and full-scale warnings identify the affected inputs.
 5. For a direct loopback test, route the interface output back to the selected input in place of the microphone. Confirm a dominant impulse and a magnitude response within the tolerance documented for the test interface and sample rate.
 6. Disconnect or invalidate the stream and confirm that the application reports the failure.
 
@@ -108,7 +109,7 @@ A native backend counts as supported only after its automated and manual checks 
 
 ### Completion scenario
 
-Run a sweep on one verified native backend. Check that the app shows the configuration, impulse and magnitude traces, and any clipping or stream errors. The same headless workflow must pass with fake audio on macOS, Windows and Linux in CI.
+Run a sweep on one verified native backend. Check that the app shows the configuration, impulse and magnitude traces, and any full-scale warnings or stream errors. The same headless workflow must pass with fake audio on macOS, Windows and Linux in CI.
 
 Once CI passes on all three platforms and one backend passes the hardware checks, work on Milestone 2 can proceed. Track the other backends separately.
 
