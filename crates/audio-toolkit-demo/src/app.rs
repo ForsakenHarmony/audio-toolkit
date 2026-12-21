@@ -3,9 +3,10 @@ use crate::{
     comparison::Comparison,
     controls,
     layout::{viewport, Pane, Rect, Tile, TileId},
-    workspace::{Rename, Workspace},
+    workspace::{demo_workspace, Workspace},
 };
-use audio_toolkit_tiling::{Host, MenuTrigger, Pane as _, Tiling};
+use audio_toolkit_shell::WorkspaceHost;
+use audio_toolkit_tiling::{Host, MenuTrigger, OpenMenu, Pane as _, Tiling};
 use gpui::{
     div, prelude::*, Bounds, Context, Div, FocusHandle, IntoElement, Pixels, Render, Window,
 };
@@ -19,7 +20,7 @@ pub struct AudioToolkitApp {
     pub(crate) comparison: Rc<Comparison>,
     pub(crate) transport: controls::Transport,
     pub(crate) history: crate::history::History,
-    pub(crate) menu: Option<crate::menu::OpenMenu>,
+    pub(crate) menu: Option<OpenMenu>,
 
     pub(crate) focus_handle: FocusHandle,
     pub(crate) title: chrome::TitleBar,
@@ -52,7 +53,7 @@ impl AudioToolkitApp {
         audio_toolkit_theme::load_fonts(cx);
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
-        let workspace = Workspace::default();
+        let workspace = demo_workspace();
         window.set_window_title(&workspace.title());
         cx.observe_window_bounds(window, |this, window, cx| {
             if this.menu.is_some() {
@@ -82,9 +83,9 @@ impl AudioToolkitApp {
     }
 
     fn bind_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &chrome::CaptureLive, _, cx| this.capture_live(cx)))
+        self.bind_workspace_actions(root, cx)
+            .on_action(cx.listener(|this, _: &chrome::CaptureLive, _, cx| this.capture_live(cx)))
             .on_action(cx.listener(|this, _: &chrome::TogglePause, _, cx| this.toggle_pause(cx)))
-            .on_action(cx.listener(|this, _: &chrome::UndoLayout, _, cx| this.undo_layout(cx)))
             .on_action(
                 cx.listener(|this, _: &chrome::SoloSelected, _, cx| {
                     this.edit(cx, Comparison::solo)
@@ -105,18 +106,6 @@ impl AudioToolkitApp {
             .on_action(cx.listener(|this, _: &chrome::ToggleMaximize, _, cx| {
                 this.tiling_mut().toggle_maximize();
                 cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &chrome::ResetLayout, _, cx| {
-                this.tiling_mut().reset();
-                this.clear_tile_interactions();
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &chrome::RenameProject, window, cx| {
-                this.begin_rename(Rename::Project, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &chrome::RemoveLayout, window, cx| {
-                this.workspace.remove();
-                this.layout_changed(window, cx);
             }))
     }
 
@@ -151,12 +140,6 @@ impl AudioToolkitApp {
         self.tiling_mut().cancel_drag();
         self.menu = None;
         self.dropdown = None;
-    }
-
-    fn undo_layout(&mut self, cx: &mut Context<Self>) {
-        self.clear_tile_interactions();
-        self.tiling_mut().undo();
-        cx.notify();
     }
 }
 
@@ -231,7 +214,8 @@ impl Host for AudioToolkitApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_popup(Some(trigger), spec, run, window, cx);
+        self.clear_tile_interactions();
+        self.menu = Some(OpenMenu::new(Some(trigger), spec, run, window, cx));
     }
 
     fn body(

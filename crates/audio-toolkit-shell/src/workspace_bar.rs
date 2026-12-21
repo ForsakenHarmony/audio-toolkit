@@ -5,15 +5,17 @@ use gpui::{
     MouseButton, MouseDownEvent, Subscription, Window,
 };
 
-use super::menus::{Menu, Menus};
-use crate::{workspace::Rename, AudioToolkitApp};
+use crate::{
+    title_menu::{Menu, Menus},
+    Rename, Workspace,
+};
+use audio_toolkit_tiling::Host;
 use audio_toolkit_ui::{EditorStyle, InlineEditor, Navigation};
 
-const CHEVRON: &[u8] = include_bytes!("../../assets/icons/project-down.svg");
-const PLUS: &[u8] = include_bytes!("../../assets/icons/plus.svg");
-const GEAR: &[u8] = include_bytes!("../../assets/icons/settings.svg");
+const CHEVRON: &[u8] = include_bytes!("../assets/project-down.svg");
+const PLUS: &[u8] = include_bytes!("../assets/plus.svg");
 
-pub(crate) struct TitleBar {
+pub struct TitleBar {
     pub tabs_focus: gpui::FocusHandle,
     tabs_scroll: gpui::ScrollHandle,
     editing: Option<Editing>,
@@ -22,7 +24,7 @@ pub(crate) struct TitleBar {
 impl TitleBar {
     pub fn new(tabs_focus: gpui::FocusHandle) -> Self {
         Self {
-            tabs_focus,
+            tabs_focus: tabs_focus.tab_stop(true),
             tabs_scroll: gpui::ScrollHandle::new(),
             editing: None,
         }
@@ -39,18 +41,135 @@ struct Editing {
     _blur: Subscription,
 }
 
-impl AudioToolkitApp {
-    pub(crate) fn begin_rename(
-        &mut self,
-        target: Rename,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+gpui::actions!(chrome, [RenameProject, RemoveLayout]);
+
+/// Applications provide the layouts and commands for their title bar.
+pub trait WorkspaceHost: Host {
+    fn workspace(&self) -> &Workspace<Self::Pane>;
+    fn workspace_mut(&mut self) -> &mut Workspace<Self::Pane>;
+    fn title(&self) -> &TitleBar;
+    fn title_mut(&mut self) -> &mut TitleBar;
+
+    fn clear_tile_interactions(&mut self) {
+        self.tiling_mut().cancel_drag();
+        self.dismiss_menu();
+    }
+
+    fn device_label(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn project_commands(&self, list: Div, _menus: &Entity<Menus>) -> Div {
+        list.child(crate::title_menu::divider())
+    }
+
+    fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement;
+
+    fn device_menu(&self) -> impl IntoElement {
+        div()
+    }
+
+    fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &RenameProject, window, cx| {
+            this.begin_rename(Rename::Project, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &RemoveLayout, window, cx| {
+            this.workspace_mut().remove();
+            this.layout_changed(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::UndoLayout, _, cx| {
+            this.clear_tile_interactions();
+            this.tiling_mut().undo();
+            cx.notify();
+        }))
+        .on_action(cx.listener(|this, _: &crate::ResetLayout, _, cx| {
+            this.clear_tile_interactions();
+            this.tiling_mut().reset();
+            cx.notify();
+        }))
+    }
+
+    fn titlebar(&self, reserve_controls: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let menus = window.use_state(cx, Menus::new);
+        let project = match &self.title().editing {
+            Some(edit) if edit.target == Rename::Project => {
+                self.name_field(edit, cx).into_any_element()
+            }
+            _ => Menu::Project
+                .trigger(&menus, cx)
+                .flex_none()
+                .max_w(window.viewport_size().width * 0.32)
+                .gap(px(7.))
+                .pl(px(7.))
+                .pr(px(4.))
+                .pt(px(1.5))
+                .child(
+                    div().min_w_0().truncate().child(
+                        self.workspace()
+                            .project()
+                            .unwrap_or("No project")
+                            .to_owned(),
+                    ),
+                )
+                .child(
+                    svg()
+                        .data(CHEVRON)
+                        .flex_none()
+                        .w(px(13.))
+                        .h(px(14.))
+                        .text_color(rgb(THEME.colors.caption)),
+                )
+                .into_any_element(),
+        };
+        crate::title_bar(window, reserve_controls, |row, left| {
+            let row = row
+                .child(project)
+                .child(crate::title_bar::title_divider())
+                .child(self.layouts(&menus, cx))
+                .child(crate::drag_space())
+                .child({
+                    let label = self.device_label();
+                    let device = match label {
+                        Some(_) => Menu::Device.trigger(&menus, cx),
+                        None => div()
+                            .id("audio-device-status")
+                            .flex()
+                            .items_center()
+                            .rounded(px(THEME.radius.control)),
+                    };
+                    device
+                        .h(px(19.))
+                        .px(px(7.))
+                        .pt(px(1.5))
+                        .text_size(px(THEME.font.compact))
+                        .text_color(rgb(THEME.colors.text))
+                        .bg(rgb(THEME.colors.raised))
+                        .child(label.unwrap_or("No audio device"))
+                })
+                .child(
+                    Menu::Settings
+                        .trigger(&menus, cx)
+                        .w(px(23.))
+                        .child(crate::title_bar::settings_icon()),
+                );
+            menus.read(cx).attach(row, left, &menus, |menu| match menu {
+                Menu::Project => crate::title_menu::project(self, &menus).into_any_element(),
+                Menu::Settings => self.settings_menu(&menus, cx).into_any_element(),
+                Menu::Device => self.device_menu().into_any_element(),
+            })
+        })
+    }
+}
+
+impl<H: WorkspaceHost> BarInteractions for H {}
+
+trait BarInteractions: WorkspaceHost {
+    fn begin_rename(&mut self, target: Rename, window: &mut Window, cx: &mut Context<Self>) {
         let project = target == Rename::Project;
         let name = if project {
-            &self.workspace.project
+            self.workspace().project().unwrap_or_default()
         } else {
-            self.workspace.name()
+            self.workspace().name()
         };
         let (label, style) = if project {
             (
@@ -76,7 +195,7 @@ impl AudioToolkitApp {
         let blur = cx.on_blur(&focus, window, |this, window, cx| {
             this.finish_rename(false, window, cx)
         });
-        self.title.editing = Some(Editing {
+        self.title_mut().editing = Some(Editing {
             target,
             input,
             _blur: blur,
@@ -91,13 +210,13 @@ impl AudioToolkitApp {
             .flex_none()
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                 this.finish_rename(false, window, cx);
-                window.focus(&this.focus_handle, cx);
+                window.focus(this.focus_handle(), cx);
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if matches!(key, "enter" | "escape" | "tab")
                     && this
-                        .title
+                        .title()
                         .editing
                         .as_ref()
                         .is_some_and(|e| !e.input.read(cx).composing())
@@ -105,9 +224,9 @@ impl AudioToolkitApp {
                     this.finish_rename(key == "escape", window, cx);
                     window.focus(
                         if project {
-                            &this.focus_handle
+                            this.focus_handle()
                         } else {
-                            &this.title.tabs_focus
+                            &this.title().tabs_focus
                         },
                         cx,
                     );
@@ -118,8 +237,8 @@ impl AudioToolkitApp {
     }
 
     fn finish_rename(&mut self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(edit) = self.title.editing.take() {
-            self.workspace.rename(
+        if let Some(edit) = self.title_mut().editing.take() {
+            self.workspace_mut().rename(
                 edit.target,
                 if cancel {
                     ""
@@ -131,84 +250,13 @@ impl AudioToolkitApp {
         }
     }
 
-    pub(crate) fn layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_tile_interactions();
-        self.title
+        self.title()
             .tabs_scroll
-            .scroll_to_item(self.workspace.selected());
-        window.set_window_title(&self.workspace.title());
+            .scroll_to_item(self.workspace().selected());
+        window.set_window_title(&self.workspace().title());
         cx.notify();
-    }
-
-    pub(crate) fn titlebar(
-        &self,
-        reserve_controls: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let menus = window.use_state(cx, |_, cx| Menus::new(cx));
-        let project = match &self.title.editing {
-            Some(edit) if edit.target == Rename::Project => {
-                self.name_field(edit, cx).into_any_element()
-            }
-            _ => Menu::Project
-                .trigger(&menus, cx)
-                .flex_none()
-                .max_w(window.viewport_size().width * 0.32)
-                .gap(px(7.))
-                .pl(px(7.))
-                .pr(px(4.))
-                .pt(px(1.5))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(self.workspace.project.clone()),
-                )
-                .child(
-                    svg()
-                        .data(CHEVRON)
-                        .flex_none()
-                        .w(px(13.))
-                        .h(px(14.))
-                        .text_color(rgb(THEME.colors.caption)),
-                )
-                .into_any_element(),
-        };
-        audio_toolkit_shell::title_bar(window, reserve_controls, |row, left| {
-            let row = row
-                .child(project)
-                .child(
-                    div()
-                        .w(px(1.))
-                        .h(px(16.))
-                        .ml(px(3.))
-                        .mr(px(6.))
-                        .bg(rgb(THEME.colors.border)),
-                )
-                .child(self.layouts(&menus, cx))
-                .child(audio_toolkit_shell::drag_space())
-                .child(
-                    Menu::Device
-                        .trigger(&menus, cx)
-                        .h(px(19.))
-                        .px(px(7.))
-                        .pt(px(1.5))
-                        .text_size(px(THEME.font.compact))
-                        .text_color(rgb(THEME.colors.text))
-                        .bg(rgb(THEME.colors.raised))
-                        .child("Scarlett 4i4 · 48 kHz ▾"),
-                )
-                .child(
-                    Menu::Settings.trigger(&menus, cx).w(px(23.)).child(
-                        svg()
-                            .data(GEAR)
-                            .size(px(15.))
-                            .text_color(rgb(THEME.colors.value)),
-                    ),
-                );
-            menus.read(cx).attach(row, left, self, &menus, cx)
-        })
     }
 
     fn layouts(&self, menus: &Entity<Menus>, cx: &mut Context<Self>) -> impl IntoElement {
@@ -217,81 +265,65 @@ impl AudioToolkitApp {
             .id("layouts")
             .role(gpui::Role::TabList)
             .aria_label("Workspace layout")
-            .tab_stop(true)
-            .track_focus(&self.title.tabs_focus)
+            .track_focus(&self.title().tabs_focus)
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                if this.title.tabs_focus.is_focused(window) {
-                    window.focus(&this.focus_handle, cx);
+                if this.title().tabs_focus.is_focused(window) {
+                    window.focus(this.focus_handle(), cx);
                 }
             }))
             .flex()
             .items_center()
             .min_w_0()
             .overflow_x_scroll()
-            .track_scroll(&self.title.tabs_scroll)
+            .track_scroll(&self.title().tabs_scroll)
             .gap(px(2.))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.title.editing.is_some() {
+                if this.title().editing.is_some() {
                     return;
                 }
                 let Some(next) = Navigation::Tabs.next_highlight(
                     &event.keystroke.key,
-                    Some(this.workspace.selected()),
-                    this.workspace.names().len(),
+                    Some(this.workspace().selected()),
+                    this.workspace().names().len(),
                 ) else {
                     return;
                 };
-                this.workspace.select(next);
+                this.workspace_mut().select(next);
                 this.layout_changed(window, cx);
                 cx.stop_propagation();
             }))
-            .children(self.workspace.names().enumerate().map(|(index, name)| {
-                let active = index == self.workspace.selected();
-                if let Some(edit) = &self.title.editing {
+            .children(self.workspace().names().enumerate().map(|(index, name)| {
+                let active = index == self.workspace().selected();
+                if let Some(edit) = &self.title().editing {
                     if active && edit.target != Rename::Project {
                         return self.name_field(edit, cx).into_any_element();
                     }
                 }
-                div()
+                crate::title_bar::layout_label(name, active)
                     .id(("layout", index))
-                    .role(gpui::Role::Tab)
-                    .aria_label(name.to_owned())
-                    .aria_selected(active)
-                    .when(active, |tab| tab.aria_active_descendant())
-                    .debug_selector(move || format!("layout-{index}"))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(px(21.))
-                    .max_w(px(155.))
-                    // GPUI rounds each tab's text width up before adding padding.
-                    .pl(px(10.75))
-                    .pr(px(11.))
-                    .pt(px(1.))
-                    .rounded(px(THEME.radius.control))
                     .cursor_pointer()
-                    .when(active, |tab| {
-                        tab.bg(rgb(THEME.colors.selected()))
-                            .text_color(rgb(THEME.colors.selected_text()))
-                    })
                     .when(!active, |tab| {
                         tab.hover(|s| {
                             s.bg(rgb(THEME.colors.raised))
                                 .text_color(rgb(THEME.colors.emphasis))
                         })
                     })
-                    .child(div().min_w_0().truncate().child(name.to_owned()))
+                    .role(gpui::Role::Tab)
+                    .aria_label(name.to_owned())
+                    .aria_selected(active)
+                    .when(active, |tab| tab.aria_active_descendant())
+                    .debug_selector(move || format!("layout-{index}"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             this.finish_rename(false, window, cx);
-                            this.workspace.select(index);
+                            this.workspace_mut().select(index);
                             this.layout_changed(window, cx);
                             if event.click_count == 2 {
                                 window.prevent_default();
                                 this.begin_rename(Rename::Layout { tab: index }, window, cx);
                             } else {
-                                window.focus(&this.title.tabs_focus, cx);
+                                window.focus(&this.title().tabs_focus, cx);
                             }
                         }),
                     )
@@ -342,7 +374,7 @@ impl AudioToolkitApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.finish_rename(false, window, cx);
                         let target = this
-                            .workspace
+                            .workspace_mut()
                             .duplicate(window.viewport_size().height.into());
                         this.layout_changed(window, cx);
                         this.begin_rename(target, window, cx);

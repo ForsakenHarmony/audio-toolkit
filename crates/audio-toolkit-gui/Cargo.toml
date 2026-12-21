@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+audio-toolkit-tiling.workspace = true
 audio-toolkit-ui.workspace = true
 audio-toolkit-shell.workspace = true
 audio-toolkit-theme.workspace = true

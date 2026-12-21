@@ -93,7 +93,12 @@ impl AudioToolkitApp {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.tree.scroll)
-            .child(self.folder(Folder::Project, self.workspace.project.clone(), content, cx));
+            .child(self.folder(
+                Folder::Project,
+                self.workspace.project().unwrap_or("No project").to_owned(),
+                content,
+                cx,
+            ));
         let action = |label: &'static str, run: fn(&mut Comparison)| {
             row()
                 .id(label)

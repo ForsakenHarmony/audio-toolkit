@@ -206,6 +206,9 @@ impl<P: Pane> Targets<P> {
         copy: bool,
         viewport: Viewport,
     ) -> Option<Self> {
+        if !copy && !layout.has_multiple_tiles() {
+            return None;
+        }
         let mut moving = layout.tile(id)?;
         let workspace = viewport.bounds();
         let original = layout.geometry(viewport);

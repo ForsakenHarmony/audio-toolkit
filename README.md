@@ -4,7 +4,7 @@ Audio Toolkit is a Rust desktop workspace for loudspeaker development and system
 
 ## Run
 
-Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measurement.
+Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measurement with one empty tile. Choose **No project → New project…** to give the project a name. Click **+** to copy the layout and double-click a tab to rename it. Names and layouts last until you quit.
 
 Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison workspace. Changes last until you quit.
 
@@ -26,7 +26,7 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
 | [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Runs headless sweep capture and offline analysis with a deterministic fake audio backend. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Owns commands, tabs, pane content, layout presets, comparison state and demo data. |
-| [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration and title bar and footer containers. |
+| [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Provides native window integration, project and layout controls, and the footer. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
 | [audio-toolkit-tiling](crates/audio-toolkit-tiling/src/lib.rs) | Arranges panes and handles docking, resizing, tile actions and undo within each layout. |
 | [audio-toolkit-theme](crates/audio-toolkit-theme/src/lib.rs) | Supplies the static theme and bundled fonts. |

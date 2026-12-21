@@ -1,11 +1,10 @@
 mod footer;
-mod keycap;
 mod menus;
-mod titlebar;
 
+#[cfg(all(test, debug_assertions))]
+pub(crate) use audio_toolkit_shell::ResetLayout;
+pub(crate) use audio_toolkit_shell::{keycap, TitleBar, UndoLayout};
 pub(crate) use footer::footer;
-use keycap::keycap;
-pub(crate) use titlebar::TitleBar;
 
 pub(crate) const CAPTURE_LIVE: &str = "Capture live";
 
@@ -14,17 +13,52 @@ gpui::actions!(
     [
         CaptureLive,
         TogglePause,
-        UndoLayout,
         SoloSelected,
         ShowAll,
         LiveOnly,
         ReturnToLatest,
-        ToggleMaximize,
-        ResetLayout,
-        RenameProject,
-        RemoveLayout
+        ToggleMaximize
     ]
 );
 
 #[cfg(all(test, debug_assertions))]
 mod tests;
+
+use crate::{workspace::Workspace, AudioToolkitApp};
+use audio_toolkit_shell::{title_menu::Menus, WorkspaceHost};
+use gpui::{Context, Div, Entity, IntoElement};
+
+impl WorkspaceHost for AudioToolkitApp {
+    fn workspace(&self) -> &Workspace {
+        &self.workspace
+    }
+    fn workspace_mut(&mut self) -> &mut Workspace {
+        &mut self.workspace
+    }
+    fn title(&self) -> &TitleBar {
+        &self.title
+    }
+    fn title_mut(&mut self) -> &mut TitleBar {
+        &mut self.title
+    }
+
+    fn clear_tile_interactions(&mut self) {
+        AudioToolkitApp::clear_tile_interactions(self);
+    }
+
+    fn device_label(&self) -> Option<&'static str> {
+        Some("Scarlett 4i4 · 48 kHz ▾")
+    }
+
+    fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {
+        menus::project_commands(list, menus)
+    }
+
+    fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement {
+        menus::settings(menus, &self.comparison, cx)
+    }
+
+    fn device_menu(&self) -> impl IntoElement {
+        menus::device()
+    }
+}

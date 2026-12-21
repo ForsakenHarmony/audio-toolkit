@@ -30,7 +30,7 @@ The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) 
 
 | Area | Rust | HTML reference |
 | --- | --- | --- |
-| Project name, layout tabs and commands | [Workspace](../crates/audio-toolkit-demo/src/workspace.rs), [title bar](../crates/audio-toolkit-demo/src/chrome/titlebar.rs) and [key bindings](../crates/audio-toolkit-demo/src/shortcuts.rs) | [Title bar](../design/prototypes/titlebar.js) |
+| Project name, layout tabs and commands | [Workspace](../crates/audio-toolkit-shell/src/workspace.rs), [title bar](../crates/audio-toolkit-shell/src/workspace_bar.rs) and [key bindings](../crates/audio-toolkit-demo/src/shortcuts.rs) | [Title bar](../design/prototypes/titlebar.js) |
 | Pane placement, divider positions and compact layouts | [Presets](../crates/audio-toolkit-demo/src/layout/presets.rs), [layout](../crates/audio-toolkit-tiling/src/layout.rs), [dividers](../crates/audio-toolkit-tiling/src/divider.rs) and [pane frame](../crates/audio-toolkit-tiling/src/frame.rs) | [Layout](../design/prototypes/layout.js) |
 | Tile actions and drop targets | [Actions](../crates/audio-toolkit-tiling/src/tile_menu.rs), [popup menu](../crates/audio-toolkit-ui/src/popup_menu.rs), [targets](../crates/audio-toolkit-tiling/src/layout/docking.rs) and [overlay](../crates/audio-toolkit-tiling/src/dock_overlay.rs) | [Docking](../design/prototypes/docking.js) |
 | A/B selection, visible traces and cursor readings | [Comparison](../crates/audio-toolkit-demo/src/comparison.rs) and [selection](../crates/audio-toolkit-demo/src/comparison/selection.rs) | [Comparison](../design/prototypes/compare.js) |

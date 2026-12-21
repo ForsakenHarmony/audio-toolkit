@@ -8,7 +8,6 @@ mod header;
 mod history;
 mod inspector;
 mod layout;
-mod menu;
 mod metrics;
 mod pane;
 mod plots;

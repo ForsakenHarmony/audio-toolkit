@@ -36,7 +36,8 @@ impl AudioToolkitApp {
             items,
             highlighted: Some(0),
         };
-        self.show_popup(
+        self.clear_tile_interactions();
+        self.menu = Some(audio_toolkit_tiling::OpenMenu::new(
             None,
             menu,
             move |this, run, cx| {
@@ -44,6 +45,6 @@ impl AudioToolkitApp {
             },
             window,
             cx,
-        );
+        ));
     }
 }

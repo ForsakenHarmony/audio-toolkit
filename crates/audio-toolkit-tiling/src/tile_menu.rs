@@ -72,21 +72,26 @@ pub(crate) trait TileMenu: Host {
         cx: &mut Context<Self>,
     ) {
         self.tiling_mut().focus(tile.id);
-        let (label, icon) = if self.tiling().layout().maximized.is_some() {
-            ("Restore tile", RESTORE)
-        } else {
-            ("Maximize tile", EXPAND)
-        };
-        let items = vec![
-            MenuItem::new(label, Action::Zoom).icon(icon),
-            MenuItem::new("Duplicate to right", Action::Duplicate(Side::Right))
-                .icon(RIGHT)
-                .separator_before(),
-            MenuItem::new("Duplicate below", Action::Duplicate(Side::Bottom)).icon(BELOW),
+        let layout = self.tiling().layout();
+        let mut items = Vec::new();
+        let mut duplicate =
+            MenuItem::new("Duplicate to right", Action::Duplicate(Side::Right)).icon(RIGHT);
+        if layout.has_multiple_tiles() {
+            let (label, icon) = if layout.maximized().is_some() {
+                ("Restore tile", RESTORE)
+            } else {
+                ("Maximize tile", EXPAND)
+            };
+            items.push(MenuItem::new(label, Action::Zoom).icon(icon));
+            duplicate = duplicate.separator_before();
+        }
+        items.push(duplicate);
+        items.push(MenuItem::new("Duplicate below", Action::Duplicate(Side::Bottom)).icon(BELOW));
+        items.push(
             MenuItem::new("Close tile", Action::Close)
                 .icon(CLOSE)
                 .separator_before(),
-        ];
+        );
         let menu = MenuSpec {
             label: "Tile actions",
             position,

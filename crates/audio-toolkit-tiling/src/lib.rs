@@ -7,12 +7,14 @@ mod dock_overlay;
 mod frame;
 pub mod header;
 mod layout;
+mod menu;
 mod tile_menu;
 mod tiling;
 
 pub use layout::{
     docking, Axis, Divider, Geometry, Layout, Preset, Rect, SplitId, Tile, TileId, Viewport,
 };
+pub use menu::OpenMenu;
 pub use tile_menu::MenuTrigger;
 pub use tiling::Tiling;
 
