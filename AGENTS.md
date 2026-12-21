@@ -25,7 +25,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
 - `crates/audio-toolkit-gui/`: Measurement workspace.
 - `crates/audio-toolkit-measurement/`: sweep capture, recordings, offline analysis and deterministic fake audio. Keep this crate independent of GPUI.
-- `crates/audio-toolkit-demo/`: simulated comparison workspace, layout presets and visual reference.
+- `crates/audio-toolkit-demo/`: simulated comparison workspace and layout presets.
 - `crates/audio-toolkit-shell/`: native window setup, standard actions and chrome.
 - `crates/audio-toolkit-plots/`: frequency and impulse plotting.
 - `crates/audio-toolkit-tiling/`: split layouts, docking, tile controls and undo.
@@ -37,6 +37,8 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `design/`: `.pen` design files; edit them with Pencil tools, not normal text readers.
 
 ## GPUI Framework Notes
+
+For now, use `audio-toolkit-demo` as the reference for new UI features. Check the closest example for layout, styling and interactions. Reuse shared components or extract them from the demo into the appropriate library. Keep simulated data and demo-specific commands in the demo.
 
 For GPUI work, keep render code declarative and stateful view logic inside entity-backed types. Prefer `Render` for stateful views and `RenderOnce` for stateless reusable pieces. Call `cx.notify()` after state changes that should repaint, and use `cx.listener(...)` when element callbacks need to reach entity methods.
 
