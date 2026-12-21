@@ -41,7 +41,7 @@ Build only what the current milestone needs. In each ticket, identify any requir
 
 ### User outcome
 
-Measure one loudspeaker, inspect its uncalibrated relative response and see when the input clips or the stream fails.
+Measure one loudspeaker, inspect its uncalibrated relative response and see warnings about possible input clipping or stream failures.
 
 ### Included work
 
@@ -55,14 +55,15 @@ Measure one loudspeaker, inspect its uncalibrated relative response and see when
 #### Play and record
 
 - Play a logarithmic sweep and record the selected input for the full acquisition. Keep the stimulus, device identity, channel selection and stream configuration with the samples and timing data.
-- Show playback and input sample peaks in dBFS with the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md). Warn when an input reaches full scale and report stream failures.
-- From the first hardware sweep, keep progress and **Stop** visible even when the panel is hidden. Stop ends playback and recording. Discard incomplete samples.
+- Show playback and input sample peaks in dBFS with the [shared audio controls and units](adr/0002-separate-audio-units-from-display-scales.md). When a native input sample reaches full scale, light **Clip** on that input meter and keep **Possible input clipping** with the recording. Report stream failures separately.
+- Keep progress and **Stop** visible even when the panel is hidden. Stop ends playback and recording and discards incomplete samples. Once the coordinator enters [`Finishing`](adr/0003-retain-recordings-independently-of-analysis.md), Stop leaves the recording intact.
 
 #### Inspect the measurement
 
 - Keep each completed recording in memory until the project closes. Analyze it against the generated sweep to produce one measurement with impulse and magnitude traces.
 - Label timing as uncalibrated. The delay can include computer and interface latency.
 - Show one tree item per completed sweep. Its Inspector shows the recording, metadata and warnings. If analysis fails, **Retry analysis** uses the same samples and updates the same item without replaying the sweep.
+- If the response ran past the end of the recording, explain that the missing samples require a new sweep with a longer tail. Keep the original item and its warnings.
 
 ### Deferred
 
@@ -88,7 +89,8 @@ Allow projects to add calibration metadata and traces without changing recording
 - Test sweep generation with known parameters.
 - Recover known gain, delay, and impulse responses through a deterministic fake transport.
 - Verify that changing the recording lead-in leaves the recovered delay relative to the generated sweep unchanged.
-- Test full-scale warnings, levels, cancellation and stream failures with fake audio before enabling hardware playback.
+- Before hardware acceptance, [test noisy and bandwidth-limited recordings](https://github.com/ForsakenHarmony/audio-toolkit/issues/27) at 44.1, 48, 96 and 192 kHz. Check false arrivals, peak timing and in-band magnitude against documented tolerances. Distinguish known truncation from an uncertain hardware return.
+- Test levels, possible clipping, cancellation and stream failures with fake audio before enabling hardware playback. Verify that native full-scale detection survives conversion rounding. Test that Stop can cancel capture before `Finishing` and preserves the recording during stream cleanup.
 - Hide the Capture panel during a fake sweep and verify that progress remains visible and **Stop** still cancels the sweep.
 - Force an analysis error after recording completes. Verify that retrying uses the original samples, preserves warnings and produces traces on the same tree item without opening audio streams again.
 - Produce repeatable impulse and magnitude results from fixed samples.
@@ -101,7 +103,7 @@ Run these checks separately on CoreAudio, WASAPI and ALSA.
 1. Identify the input and output channels of one audio interface.
 2. Select a supported project sample rate.
 3. Start a sweep, hide the Capture panel and confirm that **Stop** ends playback and recording. Then run a complete sweep.
-4. Confirm that meters track the signal and full-scale warnings identify the affected inputs.
+4. Confirm that meters track the signal. Check that **Clip** identifies the affected input and **Possible input clipping** remains in the Inspector after you clear the indicator.
 5. For a direct loopback test, route the interface output back to the selected input in place of the microphone. Confirm a dominant impulse and a magnitude response within the tolerance documented for the test interface and sample rate.
 6. Disconnect or invalidate the stream and confirm that the application reports the failure.
 
@@ -109,7 +111,7 @@ A native backend counts as supported only after its automated and manual checks 
 
 ### Completion scenario
 
-Run a sweep on one verified native backend. Check that the app shows the configuration, impulse and magnitude traces, and any full-scale warnings or stream errors. The same headless workflow must pass with fake audio on macOS, Windows and Linux in CI.
+Run a sweep on one verified native backend. Check that the app shows the configuration, impulse and magnitude traces, and any warnings about possible input clipping or stream errors. The same headless workflow must pass with fake audio on macOS, Windows and Linux in CI.
 
 Once CI passes on all three platforms and one backend passes the hardware checks, work on Milestone 2 can proceed. Track the other backends separately.
 

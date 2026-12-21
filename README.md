@@ -38,7 +38,7 @@ The demo supplies pane types, settings and presets to the tiling library. Tiling
 
 Run `cargo run -p audio-toolkit-measurement --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-measurement/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
 
-A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect between blocks. Once the final block is accepted, the recording survives a late Stop. The caller owns threading, command delivery and storage.
+A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect at block boundaries, including the one after the final block. Once the coordinator enters `Progress::Finishing`, Stop leaves the recording intact. The caller owns threading, command delivery and storage.
 
 The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`.
 

@@ -66,6 +66,20 @@ _Avoid_: System audio capture
 A physical connection from an **Audio interface** output back to an input. You can measure the return alone or record it alongside the microphone as a **Reference signal**.
 _Avoid_: Virtual loopback
 
+## Levels and warnings
+
+**Sample peak**:
+The largest absolute sample value on a **Channel** over a given interval. Audio Toolkit displays it in dBFS.
+_Avoid_: True peak
+
+**Full scale**:
+The digital reference level of 0 dBFS. An integer input reaches full scale at either endpoint of its range, and a normalized floating-point input can reach or exceed it.
+_Avoid_: Clipping
+
+**Clipping**:
+Distortion that occurs when a signal exceeds a limit and its peaks are cut off. A sample at **Full scale** can indicate clipping, but a single sample at that level does not prove it.
+_Avoid_: Full scale
+
 ## Sources and results
 
 **Source**:
