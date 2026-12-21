@@ -44,3 +44,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 Open the [HTML prototype](design/prototypes/workspace.html) directly from disk. Its scripts and fonts are local. The [visual comparison guide](design/visual-tests/README.md) explains how to check the demo layout against the prototype and detect changes against a previous native build.
+
+## License
+
+[All rights reserved](LICENSE). Third-party materials retain their own licenses.
