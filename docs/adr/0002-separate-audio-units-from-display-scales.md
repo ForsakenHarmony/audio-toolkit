@@ -6,4 +6,6 @@ Add audio quantities and conversions to the GPUI-independent `audio-toolkit-unit
 
 `audio-toolkit-audio-ui` composes those controls into meters, gain and delay controls, readouts and trace legends. It supplies audio-specific scales, formatting and reusable color calculations. Applications decide which traces receive which colors. `audio-toolkit-plots` keeps responsibility for drawing and interacting with plots.
 
-Introduce the units and audio UI crates with the first real level meter. Acquisition supplies sample peaks and a separate full-scale flag for each input. Check the original sample before conversion to `f32` because rounding can change whether it appears to reach full scale. A meter may hold a peak or let the user acknowledge its indicator. The full-scale warning stays with the recording after acknowledgment.
+Introduce the units and audio UI crates with the first real level meter. Acquisition supplies sample peaks and a separate full-scale flag for each input. Check the original sample before conversion to `f32` because rounding can change whether it appears to reach full scale.
+
+The flag lights **Clip** on the affected input meter. The Inspector says **Possible input clipping** because reaching [full scale](../../GLOSSARY.md#levels-and-warnings) alone cannot confirm distortion. The tooltip reads “The input reached full scale. Reduce the input gain to avoid distortion.” Acknowledging the meter clears the indicator and leaves the warning on the recording.

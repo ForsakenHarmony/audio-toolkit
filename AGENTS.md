@@ -4,12 +4,13 @@
 
 Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. Measurement starts empty. The separate demo runs on simulated data.
 
-The project uses `jj` for version control. Keep product state and behavior in `audio-toolkit-gui`, simulation in `audio-toolkit-demo` and reusable rendering and controls in their respective libraries.
+The project uses `jj` for version control. Keep workspace state and interactions in `audio-toolkit-gui`, headless capture and analysis in `audio-toolkit-measurement`, and the simulated comparison workspace in `audio-toolkit-demo`. Keep reusable rendering and controls in their respective libraries.
 
 ## Build & Run
 
 - `cargo run -p audio-toolkit`: launch the desktop app locally.
 - `cargo run -p audio-toolkit-demo`: launch the simulated comparison workspace.
+- `cargo run -p audio-toolkit-measurement --example headless`: capture and analyze a sweep with fake audio.
 - `cargo check --workspace`: fast type-check for the whole workspace.
 - `cargo build --workspace` and `cargo build --release`: debug or optimized builds.
 - `cargo test --workspace`: run all Rust tests.
@@ -23,6 +24,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 - `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
 - `crates/audio-toolkit-gui/`: Measurement workspace.
+- `crates/audio-toolkit-measurement/`: sweep capture, recordings, offline analysis and deterministic fake audio. Keep this crate independent of GPUI.
 - `crates/audio-toolkit-demo/`: simulated comparison workspace, layout presets and visual reference.
 - `crates/audio-toolkit-shell/`: native window setup, standard actions and chrome.
 - `crates/audio-toolkit-plots/`: frequency and impulse plotting.
