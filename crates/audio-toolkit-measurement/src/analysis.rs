@@ -87,8 +87,8 @@ impl SweepAnalysis {
         }
     }
 
-    /// Weak stimulus bins outside the sweep band can amplify hardware noise.
-    /// The magnitude trace only covers the swept frequencies.
+    /// Both traces use only swept frequencies. The impulse is band-limited
+    /// and normalized to recover the gain of an isolated, sample-aligned path.
     pub fn analyze(&self, source: &Arc<SweepRecording>) -> Result<Measurement, AnalysisError> {
         let sweep = source.playback().sweep;
         let (response_position, input) = source
@@ -111,6 +111,10 @@ impl SweepAnalysis {
             return Err(AnalysisError::FftLimit { required: fft_len });
         }
 
+        if input.samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(AnalysisError::NonFinite);
+        }
+
         let mut planner = FftPlanner::new();
         let forward = planner.plan_fft_forward(fft_len);
 
@@ -129,37 +133,8 @@ impl SweepAnalysis {
         let reference = spectrum(&source.playback().samples);
         let mut response = spectrum(&input.samples);
 
-        // Suppress spectral nulls below -120 dB relative to the strongest bin.
-        let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
-        let power_floor = peak_power * 1e-12;
-
-        for (bin, stimulus) in response.iter_mut().zip(reference) {
-            let power = stimulus.norm_sqr();
-            *bin = if power > power_floor {
-                *bin * stimulus.conj() / power
-            } else {
-                Complex32::default()
-            };
-
-            if !bin.is_finite() {
-                return Err(AnalysisError::NonFinite);
-            }
-        }
-
         let rate_hz = source.streams().input.rate_hz as f32;
-        let magnitude = response[..=fft_len / 2]
-            .iter()
-            .enumerate()
-            .filter_map(|(i, bin)| {
-                let hz = i as f32 * rate_hz / fft_len as f32;
-                (Sweep::START_HZ..=sweep.end_hz())
-                    .contains(&f64::from(hz))
-                    .then(|| MagnitudePoint {
-                        hz,
-                        relative_db: 20. * bin.norm().log10(),
-                    })
-            })
-            .collect();
+        let (magnitude, impulse_scale) = deconvolve(sweep, reference, &mut response)?;
 
         planner.plan_fft_inverse(fft_len).process(&mut response);
         let impulse = response
@@ -168,7 +143,7 @@ impl SweepAnalysis {
             .enumerate()
             .map(|(i, bin)| ImpulsePoint {
                 seconds: i as f32 / rate_hz,
-                relative_amplitude: bin.re / fft_len as f32,
+                relative_amplitude: bin.re / impulse_scale,
             })
             .collect();
 
@@ -178,5 +153,61 @@ impl SweepAnalysis {
             impulse,
             magnitude,
         })
+    }
+}
+
+fn deconvolve(
+    sweep: Sweep,
+    reference: Vec<Complex32>,
+    response: &mut [Complex32],
+) -> Result<(Vec<MagnitudePoint>, f32), AnalysisError> {
+    let fft_len = response.len();
+    let bin_hz = sweep.rate_hz() as f32 / fft_len as f32;
+    let start = Sweep::START_HZ as f32;
+    let end = sweep.end_hz() as f32;
+    let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
+    // Limit inverse gain at weak bins without biasing stronger bins.
+    // The floor is -50 dB relative to the strongest stimulus bin.
+    let power_floor = peak_power * 1e-5;
+    let mut magnitude = Vec::new();
+    let mut weight_sum = 0_f64;
+
+    for (i, (bin, stimulus)) in response.iter_mut().zip(reference).enumerate() {
+        // Reject both halves of the spectrum outside the swept band.
+        let hz = i.min(fft_len - i) as f32 * bin_hz;
+        if !(start..=end).contains(&hz) {
+            *bin = Complex32::default();
+            continue;
+        }
+
+        let power = stimulus.norm_sqr();
+        let denominator = power.max(power_floor);
+        *bin = *bin * stimulus.conj() / denominator;
+        if !bin.is_finite() {
+            return Err(AnalysisError::NonFinite);
+        }
+
+        if i <= fft_len / 2 {
+            magnitude.push(MagnitudePoint {
+                hz,
+                relative_db: 20. * bin.norm().log10(),
+            });
+        }
+
+        // Soften the band edges for the impulse only. With a unit path
+        // the unscaled inverse FFT peaks at the sum of these weights.
+        let taper = raised_cosine((hz - start) / start) * raised_cosine((end - hz) / (0.1 * end));
+        *bin *= taper;
+        weight_sum += f64::from(taper * power / denominator);
+    }
+
+    Ok((magnitude, weight_sum as f32))
+}
+
+fn raised_cosine(x: f32) -> f32 {
+    if x >= 1. {
+        1.
+    } else {
+        0.5 - 0.5 * (std::f32::consts::PI * x).cos()
     }
 }

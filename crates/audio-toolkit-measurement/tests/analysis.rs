@@ -6,16 +6,19 @@ use audio_toolkit_measurement::{AnalysisError, SweepAnalysis, SweepCapture};
 use common::{loopback, settings};
 
 #[test]
-fn sweep_followed_by_its_inverse_recovers_a_unit_impulse() {
+fn loopback_recovers_a_band_limited_unit_impulse() {
     let source = SweepCapture::new(settings()).run(&mut loopback()).unwrap();
     let measurement = SweepAnalysis::new(1).analyze(&source).unwrap();
 
     assert!(Arc::ptr_eq(&source, measurement.source()));
     assert_eq!(measurement.impulse[0].seconds, 0.);
     assert!((measurement.impulse[0].relative_amplitude - 1.).abs() < 0.001);
-    assert!(measurement.impulse[1..]
+    // A band-limited pulse spreads over adjacent frames. Check the peak
+    // and bound residual ringing beyond the first millisecond.
+    assert_eq!(measurement.impulse_peak().unwrap().seconds, 0.);
+    assert!(measurement.impulse[48..]
         .iter()
-        .all(|p| p.relative_amplitude.abs() < 0.001));
+        .all(|p| p.relative_amplitude.abs() < 0.002));
 
     let magnitude = &measurement.magnitude;
     assert!((20.0..21.0).contains(&magnitude.first().unwrap().hz));
@@ -36,25 +39,29 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
     fake.connections[0].delay_frames = 513;
     fake.connections[0].impulse = vec![0.25];
 
-    for lead_in in [0, 100, 481] {
-        let mut request = settings();
-        request.sweep.lead_in = std::time::Duration::from_millis(lead_in);
+    for rate in [44_100, 48_000, 96_000, 192_000] {
+        fake.config.rate_hz = rate;
+        for lead_in in [0, 481] {
+            let mut request = settings();
+            request.stream.rate_hz = rate;
+            request.sweep.lead_in = std::time::Duration::from_millis(lead_in);
 
-        let source = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
-        let response = SweepAnalysis::new(1).analyze(&source).unwrap();
+            let source = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
+            let response = SweepAnalysis::new(1).analyze(&source).unwrap();
 
-        let peak = response.impulse_peak().unwrap();
-        assert!((peak.seconds * 48_000. - 513.).abs() <= 1.);
-        check_db(20. * peak.relative_amplitude.log10(), -12.0412);
+            let peak = response.impulse_peak().unwrap();
+            assert!((peak.seconds * rate as f32 - 513.).abs() <= 1.);
+            check_db(20. * peak.relative_amplitude.log10(), -12.0412);
 
-        for hz in [100., 1000., 10_000.] {
-            let point = response
-                .magnitude
-                .iter()
-                .find(|point| (point.hz - hz).abs() < 0.1)
-                .unwrap();
+            for hz in [100., 1000., 10_000.] {
+                let point = response
+                    .magnitude
+                    .iter()
+                    .find(|point| (point.hz - hz).abs() < 0.1)
+                    .unwrap();
 
-            check_db(point.relative_db, -12.0412);
+                check_db(point.relative_db, -12.0412);
+            }
         }
     }
 }
@@ -62,13 +69,18 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
 #[test]
 fn two_tap_response_is_repeatable_from_fixed_samples() {
     let mut fake = loopback();
+    let unit = SweepCapture::new(settings()).run(&mut fake).unwrap();
+    let pulse = SweepAnalysis::new(1).analyze(&unit).unwrap();
+    let adjacent = pulse.impulse[1].relative_amplitude;
+
     fake.connections[0].impulse = vec![0.5, 0.25];
 
     let source = SweepCapture::new(settings()).run(&mut fake).unwrap();
     let first = SweepAnalysis::new(1).analyze(&source).unwrap();
 
-    assert!((first.impulse[0].relative_amplitude - 0.5).abs() < 0.001);
-    assert!((first.impulse[1].relative_amplitude - 0.25).abs() < 0.001);
+    // Each tap contributes its symmetric pulse to the adjacent sample.
+    assert!((first.impulse[0].relative_amplitude - (0.5 + 0.25 * adjacent)).abs() < 0.001);
+    assert!((first.impulse[1].relative_amplitude - (0.25 + 0.5 * adjacent)).abs() < 0.001);
 
     // At 12 kHz (one quarter of the sample rate), the taps are in quadrature.
     let point = first.magnitude.iter().find(|p| p.hz == 12_000.).unwrap();
@@ -141,8 +153,10 @@ fn the_default_tail_captures_a_14000_sample_delay_at_high_rates() {
 #[test]
 fn the_last_tap_must_fit_in_the_tail() {
     let mut fake = loopback();
-    fake.connections[0].impulse = vec![1., 0.125];
-    fake.connections[0].delay_frames = 479;
+    let mut echo = fake.connections[0].clone();
+    echo.impulse = vec![0.125];
+    echo.delay_frames = 480;
+    fake.connections.push(echo);
 
     let mut request = settings();
     request.sweep.tail = std::time::Duration::from_millis(10);
@@ -152,13 +166,21 @@ fn the_last_tap_must_fit_in_the_tail() {
 
     assert!((result.impulse[480].relative_amplitude - 0.125).abs() < 0.001);
 
-    fake.connections[0].delay_frames += 1;
+    fake.connections[0].impulse = vec![40.];
+    fake.connections[1].delay_frames += 1;
     let truncated = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
 
-    assert!(matches!(
-        SweepAnalysis::new(1).analyze(&truncated),
-        Err(AnalysisError::Truncated)
-    ));
+    let original = truncated.inputs()[0].samples.clone();
+
+    for _ in 0..2 {
+        assert!(matches!(
+            SweepAnalysis::new(1).analyze(&truncated),
+            Err(AnalysisError::Truncated)
+        ));
+        assert_eq!(truncated.inputs()[0].samples, original);
+        assert!(truncated.inputs()[0].truncated);
+        assert!(truncated.inputs()[0].reached_full_scale);
+    }
     assert_eq!(
         truncated.inputs()[0].samples.len(),
         source.inputs()[0].samples.len()
