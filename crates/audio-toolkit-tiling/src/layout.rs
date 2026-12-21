@@ -190,8 +190,12 @@ impl<P: Pane> Layout<P> {
         false
     }
 
+    pub fn has_multiple_tiles(&self) -> bool {
+        matches!(self.root, Node::Split(_))
+    }
+
     pub fn toggle_maximize(&mut self, id: TileId) {
-        if self.tile(id).is_none() {
+        if !self.has_multiple_tiles() || self.tile(id).is_none() {
             return;
         }
         self.focused = Some(id);

@@ -1,13 +1,22 @@
 //! Shared desktop window and chrome. Applications supply their own content and actions.
 mod footer;
+mod keycap;
 mod title_bar;
+pub mod title_menu;
 mod window;
 mod window_controls;
+mod workspace;
+mod workspace_bar;
 
-pub use footer::{footer, FOOTER_HEIGHT};
+pub use footer::{
+    footer, layout_buttons, shortcut, status, ResetLayout, UndoLayout, FOOTER_HEIGHT,
+};
 use gpui::{prelude::*, Div};
+pub use keycap::keycap;
 pub use title_bar::{drag_space, title_bar, TITLE_BAR_HEIGHT};
 pub use window::open_main_window;
+pub use workspace::{Rename, Workspace};
+pub use workspace_bar::{TitleBar, WorkspaceHost};
 
 /// Style a full-window column while preserving any layout observers on the root.
 pub fn root(container: Div) -> Div {

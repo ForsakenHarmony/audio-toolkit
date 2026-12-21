@@ -554,6 +554,7 @@ version = "0.1.0"
 dependencies = [
  "audio-toolkit-shell",
  "audio-toolkit-theme",
+ "audio-toolkit-tiling",
  "audio-toolkit-ui",
  "gpui-fast",
  "gpui-fast-platform",
@@ -580,6 +581,8 @@ name = "audio-toolkit-shell"
 version = "0.1.0"
 dependencies = [
  "audio-toolkit-theme",
+ "audio-toolkit-tiling",
+ "audio-toolkit-ui",
  "gpui-fast",
 ]
 

@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 audio-toolkit-theme.workspace = true
+audio-toolkit-tiling.workspace = true
+audio-toolkit-ui.workspace = true
 gpui.workspace = true
 
 [dev-dependencies]

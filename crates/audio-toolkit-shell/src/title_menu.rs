@@ -1,0 +1,223 @@
+use crate::TITLE_BAR_HEIGHT;
+use audio_toolkit_theme::THEME;
+use gpui::{
+    deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Stateful, Window,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Menu {
+    Project,
+    Settings,
+    Device,
+}
+
+pub struct Menus {
+    open: Option<Menu>,
+    focus: FocusHandle,
+    previous: Option<FocusHandle>,
+}
+
+impl Menu {
+    pub(super) fn trigger(self, menus: &Entity<Menus>, cx: &App) -> Stateful<Div> {
+        let open = menus.read(cx).open == Some(self);
+        let menus = menus.clone();
+        let (name, label) = match self {
+            Self::Project => ("project-menu", "Project menu"),
+            Self::Settings => ("settings", "Settings"),
+            Self::Device => ("audio-device", "Audio device"),
+        };
+        div()
+            .debug_selector(|| name.to_owned())
+            .id(name)
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .aria_expanded(open)
+            .focusable()
+            .tab_stop(true)
+            .focus_visible(|style| style.bg(rgb(THEME.colors.hover)))
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(21.))
+            .rounded(px(THEME.radius.control))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(rgb(THEME.colors.hover))
+                    .text_color(rgb(THEME.colors.emphasis))
+            })
+            .when(open, |button| {
+                button
+                    .bg(rgb(THEME.colors.border))
+                    .text_color(rgb(THEME.colors.emphasis))
+            })
+            .on_click(move |event, window, cx| {
+                if self == Self::Project && event.click_count() == 2 {
+                    Menus::set(&menus, None, window, cx);
+                    window.dispatch_action(Box::new(crate::workspace_bar::RenameProject), cx);
+                } else {
+                    Menus::set(&menus, (!open).then_some(self), window, cx);
+                }
+            })
+    }
+}
+
+impl Menus {
+    pub(super) fn open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub(super) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        cx.observe_window_bounds(window, |this, window, cx| {
+            if this.open.take().is_some() {
+                if let Some(previous) = this.previous.take() {
+                    window.focus(&previous, cx);
+                }
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            open: None,
+            focus: cx.focus_handle(),
+            previous: None,
+        }
+    }
+
+    pub fn set(menus: &Entity<Self>, menu: Option<Menu>, window: &mut Window, cx: &mut App) {
+        menus.update(cx, |state, cx| {
+            if state.open.is_none() && menu.is_some() {
+                state.previous = window.focused(cx);
+                window.focus(&state.focus, cx);
+            } else if menu.is_none() {
+                if let Some(previous) = state.previous.take() {
+                    window.focus(&previous, cx);
+                }
+            }
+            state.open = menu;
+            cx.notify();
+        });
+    }
+
+    pub(super) fn attach(
+        &self,
+        row: Div,
+        left: f32,
+        menus: &Entity<Self>,
+        content: impl FnOnce(Menu) -> gpui::AnyElement,
+    ) -> Div {
+        let Some(menu) = self.open else { return row };
+        let backdrop = menus.clone();
+        let keys = menus.clone();
+        let popup = div()
+            .id("title-menu")
+            .key_context("TitleMenu")
+            .role(gpui::Role::Group)
+            .absolute()
+            .top(px(TITLE_BAR_HEIGHT - 1.))
+            .w(px(208.))
+            .flex()
+            .flex_col()
+            .occlude()
+            .track_focus(&self.focus)
+            .p(px(4.))
+            .rounded(px(THEME.radius.menu))
+            .border_1()
+            .border_color(rgb(THEME.colors.strong_border))
+            .bg(rgb(THEME.colors.raised))
+            .shadow_lg()
+            .on_mouse_down_out(move |event, window, cx| {
+                // Title bar triggers switch menus in their own click handlers.
+                if event.position.y >= px(TITLE_BAR_HEIGHT) {
+                    Self::set(&backdrop, None, window, cx);
+                }
+            })
+            .on_key_down(move |event, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "escape" => Self::set(&keys, None, window, cx),
+                    "tab" | "down" | "up" => {
+                        if event.keystroke.modifiers.shift || event.keystroke.key == "up" {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        if !keys.read(cx).focus.contains_focused(window, cx) {
+                            Self::set(&keys, None, window, cx);
+                        }
+                    }
+                    _ => {}
+                }
+                cx.stop_propagation();
+            });
+        let popup = match menu {
+            Menu::Project => popup.left(px(left + 73.)),
+            Menu::Settings => popup.right(px(4.)),
+            Menu::Device => popup.right(px(31.)),
+        }
+        .child(content(menu));
+        row.child(deferred(popup).with_priority(2))
+    }
+}
+
+pub fn entry(label: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(24.))
+        .px(px(8.))
+        .rounded(px(THEME.radius.control))
+        .child(label)
+}
+
+pub fn command(
+    label: &'static str,
+    callback: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    entry(label)
+        .debug_selector(|| label.to_owned())
+        .id(label)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(|style| style.bg(rgb(THEME.colors.hover)))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(THEME.colors.hover)))
+        .on_click(move |_, window, cx| callback(window, cx))
+}
+
+pub fn divider() -> Div {
+    div()
+        .mx(px(3.))
+        .my(px(4.))
+        .h(px(1.))
+        .bg(rgb(THEME.colors.border))
+}
+
+pub fn action(menus: &Entity<Menus>, label: &'static str, action: impl Action) -> Stateful<Div> {
+    let menus = menus.clone();
+    command(label, move |window, cx| {
+        Menus::set(&menus, None, window, cx);
+        window.dispatch_action(action.boxed_clone(), cx);
+    })
+}
+
+pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -> Div {
+    use crate::workspace_bar::{RemoveLayout, RenameProject};
+
+    let workspace = host.workspace();
+    let name = if workspace.project().is_some() {
+        "Rename project"
+    } else {
+        "New project…"
+    };
+    let list = div()
+        .flex()
+        .flex_col()
+        .child(action(menus, name, RenameProject));
+    host.project_commands(list, menus)
+        .child(action(menus, "Reset layout", crate::ResetLayout))
+        .when(workspace.custom(), |list| {
+            list.child(action(menus, "Remove layout", RemoveLayout))
+        })
+}

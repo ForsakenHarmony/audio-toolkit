@@ -50,3 +50,38 @@ pub fn drag_space() -> Div {
         .h_full()
         .window_control_area(WindowControlArea::Drag)
 }
+
+pub(super) fn title_divider() -> Div {
+    div()
+        .w(px(1.))
+        .h(px(16.))
+        .ml(px(3.))
+        .mr(px(6.))
+        .bg(rgb(THEME.colors.border))
+}
+
+pub(super) fn layout_label(name: &str, active: bool) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(21.))
+        .max_w(px(155.))
+        // GPUI rounds each tab's text width up before adding padding.
+        .pl(px(10.75))
+        .pr(px(11.))
+        .pt(px(1.))
+        .rounded(px(THEME.radius.control))
+        .when(active, |tab| {
+            tab.bg(rgb(THEME.colors.selected()))
+                .text_color(rgb(THEME.colors.selected_text()))
+        })
+        .child(div().min_w_0().truncate().child(name.to_owned()))
+}
+
+pub(super) fn settings_icon() -> impl IntoElement {
+    svg()
+        .data(include_bytes!("../assets/settings.svg"))
+        .size(px(15.))
+        .text_color(rgb(THEME.colors.value))
+}

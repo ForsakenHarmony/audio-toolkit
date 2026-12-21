@@ -1,7 +1,7 @@
 use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, Div};
 
-pub(super) fn keycap(key: &'static str) -> Div {
+pub fn keycap(key: &'static str) -> Div {
     div()
         .text_size(px(THEME.font.small))
         .line_height(px(THEME.font.small_line))
