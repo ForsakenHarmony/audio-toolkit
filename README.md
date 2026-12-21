@@ -1,10 +1,14 @@
 # Audio Toolkit
 
-Audio Toolkit is a Rust desktop workspace for loudspeaker development and system tuning. The Measurement workspace starts empty. Both the application and demo run without opening audio devices.
+Audio Toolkit is a Rust desktop workspace for loudspeaker development and system tuning. The Measurement workspace starts empty. Neither the application nor the demo starts an audio stream.
 
 ## Run
 
 Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response.
+
+In **Capture**, click the device name to open [Audio setup](docs/audio-devices.md). Choose a host, device and project rate there, then choose the input and output channels in **Capture**. The title bar and **Settings → Audio device…** open the same setup even when Capture is hidden. Hardware selection checks compatibility only. Choose **Fake audio** to run a sweep.
+
+On Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
 
 Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison workspace. Changes last until you quit.
 
@@ -22,7 +26,7 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
-| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Runs headless sweep capture and offline analysis with a deterministic fake audio backend. |
+| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Discovers CPAL devices and runs headless sweep capture and offline analysis with a deterministic fake audio backend. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Supplies layout presets, pane content, comparison commands and simulated data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Manages layout tabs and provides native window integration, the project menu and the footer. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |

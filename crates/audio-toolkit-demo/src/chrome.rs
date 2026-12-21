@@ -58,7 +58,7 @@ impl WorkspaceHost for AudioToolkitApp {
         menus::settings(menus, &self.comparison, cx)
     }
 
-    fn device_menu(&self) -> impl IntoElement {
+    fn device_menu(&self, _: &gpui::Window, _: &Context<Self>) -> impl IntoElement {
         menus::device()
     }
 }

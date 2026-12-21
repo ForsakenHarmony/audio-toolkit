@@ -1,0 +1,258 @@
+use audio_toolkit_measurement::{
+    devices::{channel_count, Capabilities, Device, Host, RouteError},
+    RequiredChannels,
+};
+use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
+
+fn stereo() -> SupportedStreamConfigRange {
+    SupportedStreamConfigRange::new(
+        2,
+        44_100,
+        48_000,
+        SupportedBufferSize::Range { min: 32, max: 512 },
+        SampleFormat::F32,
+    )
+}
+
+fn device(id: &str) -> Device {
+    Device {
+        id: id.into(),
+        name: "USB Audio".into(),
+        interface: InterfaceType::Usb,
+        input: Ok(vec![stereo()]),
+        output: Ok(vec![stereo()]),
+    }
+}
+
+const CHANNELS: RequiredChannels = RequiredChannels {
+    highest_input: 1,
+    highest_output: 0,
+};
+
+#[test]
+fn shared_device_preserves_the_requested_rate_and_stream_capabilities() {
+    let host = Host::new("CoreAudio", vec![device("uid")]);
+
+    let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
+
+    assert_eq!(route.config.host, "CoreAudio");
+    assert_eq!(route.config.input_device, "uid");
+    assert_eq!(route.config.output_device, "uid");
+    assert_eq!(route.config.rate_hz, 48_000);
+    assert_eq!(route.input.channels(), 2);
+    assert_eq!(route.input.sample_format(), SampleFormat::F32);
+    assert_eq!(route.output.sample_rate(), 48_000);
+    assert_eq!(
+        route.output.buffer_size(),
+        &SupportedBufferSize::Range { min: 32, max: 512 }
+    );
+}
+
+fn split(host: &str, input: &str, output: &str) -> Host {
+    let mut mic = device(input);
+    mic.output = Ok(vec![]);
+    let mut speakers = device(output);
+    speakers.input = Ok(vec![]);
+
+    Host::new(host, vec![mic, speakers])
+}
+
+#[test]
+fn only_direct_alsa_devices_on_one_card_can_form_a_split_route() {
+    let input = "hw:CARD=1,DEV=0";
+    let output = "hw:CARD=1,DEV=2";
+    let host = split("ALSA", input, output);
+
+    let route = host.route(input, output, 44_100, CHANNELS).unwrap();
+
+    assert_eq!(route.config.input_device, input);
+    assert_eq!(route.config.output_device, output);
+
+    for other in [
+        "hw:CARD=10,DEV=0",
+        "plughw:CARD=1,DEV=2",
+        "default",
+        "hw:CARD=1,DEV=",
+    ] {
+        let host = split("ALSA", input, other);
+
+        assert!(
+            host.route(input, other, 44_100, CHANNELS).is_err(),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn matching_names_and_rates_never_identify_hardware_or_turn_render_into_capture() {
+    for name in ["CoreAudio", "WASAPI"] {
+        let host = split(name, "capture", "render");
+
+        let error = host
+            .route("capture", "render", 48_000, CHANNELS)
+            .unwrap_err();
+
+        assert!(error.to_string().contains("cannot confirm"), "{error}");
+    }
+
+    // Even if loopback formats are reported for a render device.
+    let render = Host::new("WASAPI", vec![device("render")]);
+
+    assert!(render.route("render", "render", 48_000, CHANNELS).is_err());
+
+    let mut aggregate = device("aggregate");
+    aggregate.interface = InterfaceType::Aggregate;
+    let host = Host::new("CoreAudio", vec![aggregate]);
+
+    assert!(host
+        .route("aggregate", "aggregate", 48_000, CHANNELS)
+        .is_err());
+}
+
+#[test]
+fn shared_uid_does_not_prove_a_physical_device() {
+    let mut device = device("uid");
+    device.interface = InterfaceType::Unknown;
+    let host = Host::new("CoreAudio", vec![device]);
+
+    let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
+
+    assert!(route.check_physical_routing);
+}
+
+fn with_caps(direction: &str, caps: Capabilities) -> Host {
+    let mut device = device("uid");
+    match direction {
+        "Input" => device.input = caps,
+        "Output" => device.output = caps,
+        _ => unreachable!(),
+    }
+    Host::new("CoreAudio", vec![device])
+}
+
+fn layout(channels: u16, rate: u32, buffer: SupportedBufferSize) -> SupportedStreamConfigRange {
+    SupportedStreamConfigRange::new(channels, rate, rate, buffer, SampleFormat::I16)
+}
+
+#[test]
+fn each_direction_needs_one_layout_covering_both_channel_and_project_rate() {
+    for direction in ["Input", "Output"] {
+        let caps = Ok(vec![stereo(), layout(4, 96_000, *stereo().buffer_size())]);
+        assert_eq!(channel_count(&caps, 48_000), 2);
+        assert_eq!(channel_count(&caps, 96_000), 4);
+        let host = with_caps(direction, caps);
+
+        let error = host
+            .route(
+                "uid",
+                "uid",
+                48_000,
+                RequiredChannels {
+                    highest_input: if direction == "Input" { 2 } else { 0 },
+                    highest_output: if direction == "Output" { 2 } else { 0 },
+                },
+            )
+            .unwrap_err();
+
+        assert_eq!(error, RouteError::Channel(direction, 3, 48_000));
+    }
+}
+
+#[test]
+fn missing_capabilities_block_either_direction() {
+    for direction in ["Input", "Output"] {
+        for missing in [
+            Ok(vec![]),
+            Err("Device busy".into()),
+            Ok(vec![layout(2, 48_000, SupportedBufferSize::Unknown)]),
+            Ok(vec![layout(
+                2,
+                48_000,
+                SupportedBufferSize::Range { min: 128, max: 32 },
+            )]),
+        ] {
+            let host = with_caps(direction, missing);
+
+            let error = host.route("uid", "uid", 48_000, CHANNELS).unwrap_err();
+
+            assert!(matches!(error, RouteError::Capabilities(side, _) if side == direction));
+        }
+    }
+}
+
+#[test]
+fn no_rate_fallback_on_either_side() {
+    for direction in ["Input", "Output"] {
+        let host = with_caps(
+            direction,
+            Ok(vec![layout(2, 44_100, *stereo().buffer_size())]),
+        );
+
+        let error = host.route("uid", "uid", 48_000, CHANNELS).unwrap_err();
+
+        assert_eq!(error, RouteError::Rate(direction, 48_000));
+        assert!(host.route("uid", "uid", 44_100, CHANNELS).is_ok());
+    }
+}
+
+#[test]
+fn stale_or_ambiguous_device_ids_are_unusable() {
+    let host = Host::new("CoreAudio", vec![device("dup"), device("dup")]);
+
+    for id in ["dup", "gone"] {
+        assert!(host.route(id, id, 48_000, CHANNELS).is_err());
+    }
+}
+
+#[test]
+fn incomplete_layouts_explain_why_a_reported_rate_or_channel_is_blocked() {
+    for direction in ["Input", "Output"] {
+        for other in [
+            layout(2, 44_100, *stereo().buffer_size()),
+            layout(1, 48_000, *stereo().buffer_size()),
+        ] {
+            let caps = Ok(vec![other, layout(2, 48_000, SupportedBufferSize::Unknown)]);
+            assert!(channel_count(&caps, 48_000) < 2);
+            let host = with_caps(direction, caps);
+
+            let error = host
+                .route(
+                    "uid",
+                    "uid",
+                    48_000,
+                    RequiredChannels {
+                        highest_input: 1,
+                        highest_output: 1,
+                    },
+                )
+                .unwrap_err();
+
+            assert!(error.to_string().contains("buffer"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn direct_alsa_devices_can_share_a_symbolic_card_id() {
+    let input = "hw:CARD=PCH,DEV=0";
+    let output = "hw:CARD=PCH,DEV=2";
+    let host = split("ALSA", input, output);
+
+    let route = host.route(input, output, 48_000, CHANNELS).unwrap();
+
+    assert_eq!(route.config.input_device, input);
+    assert_eq!(route.config.output_device, output);
+}
+
+#[test]
+fn named_and_numeric_alsa_card_ids_may_describe_the_same_interface() {
+    let named = "hw:CARD=PCH,DEV=0";
+    let numeric = "hw:CARD=0,DEV=1";
+    for (input, output) in [(named, numeric), (numeric, named)] {
+        let host = split("ALSA", input, output);
+
+        let error = host.route(input, output, 48_000, CHANNELS).unwrap_err();
+
+        assert!(error.to_string().contains("numeric"), "{error}");
+    }
+}

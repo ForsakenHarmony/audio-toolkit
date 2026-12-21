@@ -6,17 +6,10 @@ use std::{
 use audio_toolkit_measurement::{
     CaptureError, Channel, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, FakeBackend,
     FakeConnection, FakeError, FakeStream, InputBlock, PrepareError, RequiredChannels,
-    SweepCapture, SweepCaptureSettings, SweepRecording, SweepSettings,
+    SweepCapture, SweepCaptureSettings, SweepRecording,
 };
 
-#[derive(Default, Clone, Copy)]
-pub struct Setup {
-    pub device: usize,
-    pub input: usize,
-    pub output: usize,
-    pub rate: usize,
-    pub sweep: SweepSettings,
-}
+use super::Setup;
 
 impl Setup {
     pub const DELAY_MS: u32 = 10;
@@ -24,29 +17,11 @@ impl Setup {
     pub const OUTPUTS: &[&str] = &["Output 1", "Output 2"];
     pub const DEVICES: [(&str, &[f32]); 2] =
         [("Filtered return", &[0.6, 0.25, -0.1]), ("Loopback", &[1.])];
-    pub const RATES: [(&str, u32); 2] = [("48,000 Hz", 48_000), ("44,100 Hz", 44_100)];
-
-    pub fn rate_hz(self) -> u32 {
-        Self::RATES[self.rate].1
-    }
-
-    pub fn stimulus(self) -> audio_toolkit_measurement::Sweep {
-        self.sweep
-            .generator(self.rate_hz())
-            .expect("valid panel settings")
-            .sweep()
-    }
-
-    pub fn duration_seconds(self) -> f32 {
-        let signal = self.stimulus();
-        signal.frames() as f32 / signal.rate_hz() as f32
-    }
-
-    fn settings(self) -> SweepCaptureSettings {
-        let (device, _) = Self::DEVICES[self.device];
-        let channel = |names: &[&str], index: usize| Channel {
-            description: names[index].into(),
-            index: index as u16,
+    fn settings(self, index: usize) -> SweepCaptureSettings {
+        let (device, _) = Self::DEVICES[index];
+        let channel = |names: &[&str], index: u16| Channel {
+            description: names[usize::from(index)].into(),
+            index,
         };
         SweepCaptureSettings {
             stream: DuplexConfig {
@@ -61,13 +36,13 @@ impl Setup {
         }
     }
 
-    pub(super) fn job(self) -> Job {
-        let settings = self.settings();
+    pub(super) fn job(self, index: usize) -> Job {
+        let settings = self.settings(index);
         let connection = FakeConnection {
             output: settings.output.index,
             input: settings.inputs[0].index,
             delay_frames: (settings.stream.rate_hz * Self::DELAY_MS / 1000) as usize,
-            impulse: Self::DEVICES[self.device].1.to_vec(),
+            impulse: Self::DEVICES[index].1.to_vec(),
         };
         let backend = FakeBackend {
             config: settings.stream.clone(),

@@ -16,15 +16,26 @@ const CHEVRON: &[u8] = include_bytes!("../assets/project-down.svg");
 const PLUS: &[u8] = include_bytes!("../assets/plus.svg");
 
 pub struct TitleBar {
+    pub menus: Entity<Menus>,
     pub tabs_focus: gpui::FocusHandle,
     tabs_scroll: gpui::ScrollHandle,
     editing: Option<Editing>,
 }
 
 impl TitleBar {
-    pub fn new(tabs_focus: gpui::FocusHandle) -> Self {
+    pub fn new<H: WorkspaceHost>(window: &mut Window, cx: &mut Context<H>) -> Self {
+        let menus = cx.new(|cx| Menus::new(window, cx));
+        cx.observe(&menus, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(
+            &menus,
+            |host, _, _: &crate::title_menu::DeviceMenuOpened, cx| {
+                host.device_menu_opened(cx);
+            },
+        )
+        .detach();
         Self {
-            tabs_focus: tabs_focus.tab_stop(true),
+            menus,
+            tabs_focus: cx.focus_handle().tab_stop(true),
             tabs_scroll: gpui::ScrollHandle::new(),
             editing: None,
         }
@@ -65,7 +76,9 @@ pub trait WorkspaceHost: Host {
 
     fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement;
 
-    fn device_menu(&self) -> impl IntoElement {
+    fn device_menu_opened(&mut self, _cx: &mut Context<Self>) {}
+
+    fn device_menu(&self, _window: &Window, _cx: &Context<Self>) -> impl IntoElement {
         div()
     }
 
@@ -100,7 +113,7 @@ pub trait WorkspaceHost: Host {
     }
 
     fn titlebar(&self, reserve_controls: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let menus = window.use_state(cx, Menus::new);
+        let menus = self.title().menus.clone();
         let project = match &self.title().editing {
             Some(edit) if edit.target == Rename::Project => {
                 self.name_field(edit, cx).into_any_element()
@@ -154,7 +167,14 @@ pub trait WorkspaceHost: Host {
                         .text_size(px(THEME.font.compact))
                         .text_color(rgb(THEME.colors.text))
                         .bg(rgb(THEME.colors.raised))
-                        .child(label.unwrap_or_else(|| "No audio device".into()))
+                        .flex_none()
+                        .max_w(window.viewport_size().width * 0.26)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(label.unwrap_or_else(|| "No audio device".into())),
+                        )
                 })
                 .child(
                     Menu::Settings
@@ -162,11 +182,21 @@ pub trait WorkspaceHost: Host {
                         .w(px(23.))
                         .child(crate::title_bar::settings_icon()),
                 );
-            menus.read(cx).attach(row, left, &menus, |menu| match menu {
-                Menu::Project => crate::title_menu::project(self, &menus).into_any_element(),
-                Menu::Settings => self.settings_menu(&menus, cx).into_any_element(),
-                Menu::Device => self.device_menu().into_any_element(),
-            })
+            menus
+                .read(cx)
+                .attach(
+                    row,
+                    left,
+                    window.viewport_size().height,
+                    &menus,
+                    |menu| match menu {
+                        Menu::Project => {
+                            crate::title_menu::project(self, &menus).into_any_element()
+                        }
+                        Menu::Settings => self.settings_menu(&menus, cx).into_any_element(),
+                        Menu::Device => self.device_menu(window, cx).into_any_element(),
+                    },
+                )
         })
     }
 }

@@ -1,3 +1,4 @@
+mod audio_setup;
 mod footer;
 mod header;
 mod pane;
@@ -22,6 +23,7 @@ pub(crate) struct MeasurementWorkspace {
     menu: Option<OpenMenu>,
     show_shortcuts: bool,
     project: Project,
+    audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
     drag: Option<SliderDrag<Linear>>,
     cursor_hz: f32,
@@ -55,6 +57,7 @@ impl MeasurementWorkspace {
             ),
         ]);
         cx.observe_window_bounds(window, |this, window, cx| {
+            this.audio.menu = None;
             let dragging = this.tiling_mut().cancel_drag();
             if dragging || this.menu.is_some() || this.dropdown.is_some() || this.drag.is_some() {
                 this.dismiss_menu();
@@ -67,10 +70,11 @@ impl MeasurementWorkspace {
         Self {
             focus,
             workspace,
-            title: TitleBar::new(cx.focus_handle()),
+            title: TitleBar::new(window, cx),
             menu: None,
             show_shortcuts: true,
             project: Project::default(),
+            audio: audio_setup::Discovery::default(),
             dropdown: None,
             drag: None,
             cursor_hz: 1600.,

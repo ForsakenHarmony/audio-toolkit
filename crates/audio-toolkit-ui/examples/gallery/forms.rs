@@ -19,7 +19,7 @@ impl Gallery {
             );
             let dropdown = choice.render(
                 choice.field_trigger(0.55),
-                self.dropdown,
+                self.dropdown.as_ref(),
                 cx,
                 |this, menu| this.dropdown = menu,
                 |this, index, _| this.source = index,

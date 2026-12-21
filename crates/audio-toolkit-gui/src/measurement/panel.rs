@@ -1,24 +1,15 @@
+mod routing;
+
 use std::time::Duration;
 
 use super::MeasurementWorkspace;
-use crate::capture::Setup;
+use crate::capture::{Devices, Setup};
 use audio_toolkit_measurement::Sweep;
 use audio_toolkit_tiling::{DropdownHost, TileId};
 use audio_toolkit_ui::{
     caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form, Linear, Slider,
 };
 use gpui::{prelude::*, px, Context, Div, Window};
-
-// Dropdown uses static labels. Keep them alongside the values supplied to capture.
-const fn labels<T: Copy, const N: usize>(choices: [(&'static str, T); N]) -> [&'static str; N] {
-    let mut labels = [""; N];
-    let mut i = 0;
-    while i < N {
-        labels[i] = choices[i].0;
-        i += 1;
-    }
-    labels
-}
 
 impl MeasurementWorkspace {
     pub(super) fn set_level(&mut self, value: f32) {
@@ -34,26 +25,25 @@ impl MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> Div {
         if self.project.busy() {
-            return field(label, menu.value());
+            return field(label, menu.value().to_owned());
         }
         field(
             label,
             self.dropdown(
                 tile,
                 menu,
-                menu.field_trigger(if label == "Device" { 0.64 } else { 0.50 }),
+                menu.field_trigger(0.50),
                 cx,
                 move |this, index, _| choose(&mut this.project.setup, index),
             ),
         )
     }
 
-    fn duration(
+    fn duration<const N: usize>(
         &self,
         tile: TileId,
         (id, label): (&'static str, &'static str),
-        choices: &'static [(&str, u64)],
-        labels: &'static [&'static str],
+        choices: &'static [(&str, u64); N],
         value: fn(&mut Setup) -> &mut Duration,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -66,7 +56,7 @@ impl MeasurementWorkspace {
         self.choice(
             tile,
             label,
-            Dropdown::new(id, label, labels, index),
+            Dropdown::new(id, label, &choices.map(|(name, _)| name), index),
             move |s, i| *value(s) = Duration::from_millis(choices[i].1),
             cx,
         )
@@ -90,47 +80,8 @@ impl MeasurementWorkspace {
             ("1,000 ms", 1000),
         ];
 
-        let routing = form
-            .group()
-            .gap(px(form.gap))
-            .child(self.choice(
-                tile,
-                "Device",
-                Dropdown::new(
-                    "device",
-                    "Audio device",
-                    &const { labels(Setup::DEVICES) },
-                    setup.device,
-                ),
-                |s, i| s.device = i,
-                cx,
-            ))
-            .child(self.choice(
-                tile,
-                "Input",
-                Dropdown::new("input", "Input channel", Setup::INPUTS, setup.input),
-                |s, i| s.input = i,
-                cx,
-            ))
-            .child(self.choice(
-                tile,
-                "Output",
-                Dropdown::new("output", "Output channel", Setup::OUTPUTS, setup.output),
-                |s, i| s.output = i,
-                cx,
-            ))
-            .child(self.choice(
-                tile,
-                "Project rate",
-                Dropdown::new(
-                    "rate",
-                    "Project sample rate",
-                    &const { labels(Setup::RATES) },
-                    setup.rate,
-                ),
-                |s, i| s.rate = i,
-                cx,
-            ));
+        let routing = self.capture_routing(tile, &form, cx);
+        let fake = matches!(setup.devices, Devices::Fake(_));
 
         let signal = setup.stimulus();
         let stimulus = form
@@ -149,18 +100,10 @@ impl MeasurementWorkspace {
                 tile,
                 ("lead", "Lead-in"),
                 &LEAD,
-                &const { labels(LEAD) },
                 |s| &mut s.sweep.lead_in,
                 cx,
             ))
-            .child(self.duration(
-                tile,
-                ("tail", "Tail"),
-                &TAIL,
-                &const { labels(TAIL) },
-                |s| &mut s.sweep.tail,
-                cx,
-            ))
+            .child(self.duration(tile, ("tail", "Tail"), &TAIL, |s| &mut s.sweep.tail, cx))
             .child(if self.project.busy() {
                 field("Playback peak", level)
             } else {
@@ -186,7 +129,8 @@ impl MeasurementWorkspace {
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else {
-            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(self.project.busy())
+            shortcut_button("capture-sweep", "Capture sweep", "C")
+                .disabled(!fake || self.project.busy())
         }
         .on_click(cx.listener(move |this, click: &gpui::ClickEvent, _, cx| {
             // The first click swaps the action under the pointer.
@@ -210,8 +154,11 @@ impl MeasurementWorkspace {
             .child(
                 caption_row()
                     .mt(px(form.gap))
-                    .child(format!("Delay · {} ms", Setup::DELAY_MS))
-                    .child("No hardware"),
+                    .when(fake, |row| {
+                        row.child(format!("Delay · {} ms", Setup::DELAY_MS))
+                            .child("Fake audio")
+                    })
+                    .when(!fake, |row| row.child("Hardware capture unavailable")),
             )
     }
 }

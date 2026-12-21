@@ -61,7 +61,10 @@ impl MeasurementWorkspace {
                     "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
                 ))
             })
-            .child("Fake audio")
+            .child(match self.project.setup.devices {
+                crate::capture::Devices::Fake(_) => "Fake audio",
+                crate::capture::Devices::Hardware(_) => "Hardware",
+            })
             .child(shell::footer_divider())
             .children(shell::layout_buttons(self.workspace.tiling().can_undo()))
             .when(self.project.busy(), |row| {

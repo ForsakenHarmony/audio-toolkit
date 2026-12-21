@@ -6,5 +6,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+cpal = "0.18.2"
 rustfft = "6.4"
 thiserror = "2"

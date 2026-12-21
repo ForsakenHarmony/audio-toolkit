@@ -1,0 +1,191 @@
+//! CPAL discovery and sweep routing. A snapshot contains no live devices.
+//! Resolve IDs again after rescanning, even within the same process.
+
+mod discovery;
+pub use discovery::discover;
+
+use cpal::SupportedStreamConfig;
+pub use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
+use thiserror::Error;
+
+use crate::{DuplexConfig, RequiredChannels};
+
+pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, String>;
+
+#[derive(Debug)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub interface: InterfaceType,
+    pub input: Capabilities,
+    pub output: Capabilities,
+}
+
+#[derive(Debug)]
+pub struct Host {
+    pub name: String,
+    pub devices: Vec<Device>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Route {
+    /// CoreAudio can report a shared UID without identifying software devices.
+    pub check_physical_routing: bool,
+    pub config: DuplexConfig,
+    pub channels: RequiredChannels,
+    pub input: SupportedStreamConfig,
+    pub output: SupportedStreamConfig,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum RouteError {
+    #[error("{0} device is missing or its ID is ambiguous")]
+    Device(&'static str),
+    #[error("Choose direct ALSA hardware (hw). This PCM does not identify a physical card without conversion.")]
+    Indirect,
+    #[error("ALSA card IDs differ. Choose the same numeric card ID for input and output.")]
+    DifferentCardIds,
+    #[error("CPAL cannot confirm that these {0} devices share one physical interface")]
+    Ambiguous(String),
+    #[error("Playback loopback cannot serve as a WASAPI microphone input")]
+    Loopback,
+    #[error("{0} channel {1} is unavailable at the project rate of {2} Hz")]
+    Channel(&'static str, u32, u32),
+    #[error("{0} capabilities unavailable: {1}")]
+    Capabilities(&'static str, String),
+    #[error("{0} does not support the project rate of {1} Hz")]
+    Rate(&'static str, u32),
+}
+
+impl Host {
+    pub fn new(name: &str, devices: Vec<Device>) -> Self {
+        Self {
+            name: name.into(),
+            devices,
+            warnings: Vec::new(),
+        }
+    }
+
+    fn device(&self, id: &str, direction: &'static str) -> Result<&Device, RouteError> {
+        let mut matches = self.devices.iter().filter(|d| d.id == id);
+        match (matches.next(), matches.next()) {
+            (Some(device), None) if !id.is_empty() => Ok(device),
+            _ => Err(RouteError::Device(direction)),
+        }
+    }
+
+    pub fn route(
+        &self,
+        input: &str,
+        output: &str,
+        rate_hz: u32,
+        channels: RequiredChannels,
+    ) -> Result<Route, RouteError> {
+        let input = self.device(input, "Input")?;
+        let output = self.device(output, "Output")?;
+
+        match self.name.as_str() {
+            "ALSA" => {
+                if alsa_card(&input.id)? != alsa_card(&output.id)? {
+                    return Err(RouteError::DifferentCardIds);
+                }
+            }
+            "CoreAudio"
+                if input.id == output.id
+                    && !matches!(
+                        input.interface,
+                        InterfaceType::Aggregate | InterfaceType::Virtual
+                    ) => {}
+            "WASAPI" if input.id == output.id => return Err(RouteError::Loopback),
+            _ => return Err(RouteError::Ambiguous(self.name.clone())),
+        }
+
+        Ok(Route {
+            check_physical_routing: self.name == "CoreAudio"
+                && input.interface == InterfaceType::Unknown,
+            channels,
+            config: DuplexConfig {
+                host: self.name.clone(),
+                input_device: input.id.clone(),
+                output_device: output.id.clone(),
+                rate_hz,
+            },
+            input: select(&input.input, "Input", rate_hz, channels.highest_input)?,
+            output: select(&output.output, "Output", rate_hz, channels.highest_output)?,
+        })
+    }
+}
+
+fn pcm(range: &SupportedStreamConfigRange) -> bool {
+    range.channels() > 0
+        && !range.sample_format().is_dsd()
+        && range.min_sample_rate() > 0
+        && range.min_sample_rate() <= range.max_sample_rate()
+}
+
+fn known_buffer(layout: &SupportedStreamConfig) -> bool {
+    matches!(layout.buffer_size(), SupportedBufferSize::Range { min, max } if *min > 0 && min <= max)
+}
+
+fn layouts(
+    ranges: &[SupportedStreamConfigRange],
+    rate: u32,
+) -> impl Iterator<Item = SupportedStreamConfig> + '_ {
+    ranges
+        .iter()
+        .filter(|r| pcm(r))
+        .filter_map(move |r| r.try_with_sample_rate(rate))
+}
+
+/// Number of selectable channels at this rate, before checking the other device.
+pub fn channel_count(caps: &Capabilities, rate: u32) -> u16 {
+    let Ok(ranges) = caps else { return 0 };
+    layouts(ranges, rate)
+        .filter(known_buffer)
+        .map(|layout| layout.channels())
+        .max()
+        .unwrap_or(0)
+}
+
+fn select(
+    caps: &Capabilities,
+    direction: &'static str,
+    rate: u32,
+    index: u16,
+) -> Result<SupportedStreamConfig, RouteError> {
+    let ranges = caps
+        .as_ref()
+        .map_err(|e| RouteError::Capabilities(direction, e.clone()))?;
+    if !ranges.iter().any(pcm) {
+        return Err(RouteError::Capabilities(direction, "no PCM layouts".into()));
+    }
+    let mut at_rate = layouts(ranges, rate).peekable();
+    if at_rate.peek().is_none() {
+        return Err(RouteError::Rate(direction, rate));
+    }
+    let mut matching = at_rate
+        .filter(|layout| layout.channels() > index)
+        .peekable();
+    if matching.peek().is_none() {
+        return Err(RouteError::Channel(direction, u32::from(index) + 1, rate));
+    }
+    matching.find(known_buffer).ok_or_else(|| {
+        RouteError::Capabilities(
+            direction,
+            "missing or invalid buffer limits for this channel and rate".into(),
+        )
+    })
+}
+
+// CPAL enumerates physical PCMs in this form, alongside arbitrary plugin hints.
+fn alsa_card(id: &str) -> Result<&str, RouteError> {
+    let (card, pcm) = id
+        .strip_prefix("hw:CARD=")
+        .and_then(|id| id.split_once(",DEV="))
+        .ok_or(RouteError::Indirect)?;
+    if card.is_empty() || card.contains(',') || pcm.parse::<u32>().is_err() {
+        return Err(RouteError::Indirect);
+    }
+    Ok(card)
+}

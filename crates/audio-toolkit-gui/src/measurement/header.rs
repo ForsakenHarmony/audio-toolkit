@@ -88,7 +88,12 @@ impl MeasurementWorkspace {
 
     fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
         let mut name = m.channel(ChannelRole::Measurement).description.clone();
-        if width >= 540. {
+        if matches!(
+            self.project.setup.devices,
+            crate::capture::Devices::Hardware(_)
+        ) {
+            name = format!("{} · {name}", m.source().config().host);
+        } else if width >= 540. {
             name = format!("{} · {name}", m.source().config().input_device);
         }
         let rate = m.source().config().rate_hz;

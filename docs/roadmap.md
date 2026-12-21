@@ -48,7 +48,8 @@ Measure one loudspeaker, inspect its uncalibrated relative response and see warn
 #### Set up the sweep
 
 - Open Measurement with an empty, unsaved project. Keep the [simulated workspace in the separate demo](adr/0001-share-desktop-components-with-the-demo.md).
-- Put the device, channels, project sample rate, stimulus settings, level meters and **Capture sweep** in the Capture panel.
+- Choose the host, devices and project sample rate in **Audio setup**. Open it from the title bar or the device shortcut in the Capture panel.
+- Put the sweep’s input and output channel choices, stimulus settings, level meters and **Capture sweep** in the Capture panel.
 - List hosts and devices through CPAL. Target CoreAudio, WASAPI and ALSA. Verify each backend separately.
 - Show **Audio device** for a shared device or **Input device** and **Output device** for separate entries. Require one input and one output channel on the same physical interface, both at the project sample rate.
 

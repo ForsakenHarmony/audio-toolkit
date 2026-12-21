@@ -1,4 +1,5 @@
 mod fake;
+mod setup;
 #[cfg(test)]
 mod tests;
 
@@ -8,7 +9,7 @@ use audio_toolkit_measurement::{
 };
 use std::sync::Arc;
 
-pub use fake::Setup;
+pub use setup::{Devices, Hardware, Setup};
 
 #[derive(Default)]
 pub struct Project {
@@ -68,7 +69,10 @@ impl Project {
         if self.busy() {
             return None;
         }
-        let job = self.setup.job();
+        let Devices::Fake(index) = self.setup.devices else {
+            return None;
+        };
+        let job = self.setup.job(index);
         self.state = State::Capturing(job.capture.control());
         Some(job)
     }

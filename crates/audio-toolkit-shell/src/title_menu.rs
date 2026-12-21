@@ -17,6 +17,9 @@ pub struct Menus {
     previous: Option<FocusHandle>,
 }
 
+pub(super) struct DeviceMenuOpened;
+impl gpui::EventEmitter<DeviceMenuOpened> for Menus {}
+
 impl Menu {
     pub(super) fn trigger(self, menus: &Entity<Menus>, cx: &App) -> Stateful<Div> {
         let open = menus.read(cx).open == Some(self);
@@ -86,13 +89,16 @@ impl Menus {
 
     pub fn set(menus: &Entity<Self>, menu: Option<Menu>, window: &mut Window, cx: &mut App) {
         menus.update(cx, |state, cx| {
-            if state.open.is_none() && menu.is_some() {
-                state.previous = window.focused(cx);
-                window.focus(&state.focus, cx);
-            } else if menu.is_none() {
-                if let Some(previous) = state.previous.take() {
-                    window.focus(&previous, cx);
+            if menu == Some(Menu::Device) {
+                cx.emit(DeviceMenuOpened);
+            }
+            if menu.is_some() {
+                if state.open.is_none() {
+                    state.previous = window.focused(cx);
                 }
+                window.focus(&state.focus, cx);
+            } else if let Some(previous) = state.previous.take() {
+                window.focus(&previous, cx);
             }
             state.open = menu;
             cx.notify();
@@ -103,6 +109,7 @@ impl Menus {
         &self,
         row: Div,
         left: f32,
+        height: gpui::Pixels,
         menus: &Entity<Self>,
         content: impl FnOnce(Menu) -> gpui::AnyElement,
     ) -> Div {
@@ -115,7 +122,7 @@ impl Menus {
             .role(gpui::Role::Group)
             .absolute()
             .top(px(TITLE_BAR_HEIGHT - 1.))
-            .w(px(208.))
+            .min_w(px(208.))
             .flex()
             .flex_col()
             .occlude()
@@ -126,12 +133,6 @@ impl Menus {
             .border_color(rgb(THEME.colors.strong_border))
             .bg(rgb(THEME.colors.raised))
             .shadow_lg()
-            .on_mouse_down_out(move |event, window, cx| {
-                // Title bar triggers switch menus in their own click handlers.
-                if event.position.y >= px(TITLE_BAR_HEIGHT) {
-                    Self::set(&backdrop, None, window, cx);
-                }
-            })
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => Self::set(&keys, None, window, cx),
@@ -155,7 +156,17 @@ impl Menus {
             Menu::Device => popup.right(px(31.)),
         }
         .child(content(menu));
-        row.child(deferred(popup).with_priority(2))
+        // The popup and any nested dropdowns occlude this area, including
+        // options that extend past the popup's own bounds.
+        let outside = div()
+            .absolute()
+            .left_0()
+            .top(px(TITLE_BAR_HEIGHT))
+            .w_full()
+            .h(height - px(TITLE_BAR_HEIGHT))
+            .capture_any_mouse_down(move |_, window, cx| Self::set(&backdrop, None, window, cx));
+        row.child(deferred(outside).with_priority(2))
+            .child(deferred(popup).with_priority(2))
     }
 }
 
@@ -184,6 +195,13 @@ pub fn command(
         .cursor_pointer()
         .hover(|style| style.bg(rgb(THEME.colors.hover)))
         .on_click(move |_, window, cx| callback(window, cx))
+}
+
+pub fn device_command(menus: &Entity<Menus>) -> Stateful<Div> {
+    let menus = menus.clone();
+    command("Audio device…", move |window, cx| {
+        Menus::set(&menus, Some(Menu::Device), window, cx);
+    })
 }
 
 pub fn divider() -> Div {
