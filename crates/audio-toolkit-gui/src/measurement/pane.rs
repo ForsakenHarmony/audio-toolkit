@@ -146,7 +146,9 @@ impl Host for MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> Div {
         match tile.pane {
-            View::Capture if rect.w <= 180. => head.child(div().flex_1()),
+            View::Capture if rect.w <= audio_toolkit_tiling::header::COMPACT_WIDTH => {
+                head.child(div().flex_1())
+            }
             View::Capture => head.child(
                 div()
                     .flex_1()

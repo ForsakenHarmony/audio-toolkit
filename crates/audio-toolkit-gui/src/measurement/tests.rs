@@ -331,16 +331,22 @@ fn finish_capture(cx: &TestAppContext) {
 #[test]
 fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
     let (cx, window, mut ui) = setup();
+    assert!(ui.debug_bounds("Idle").is_none());
+    assert!(ui.debug_bounds("capture-activity").is_none());
     click(&mut ui, "capture-sweep");
     assert!(ui.debug_bounds("Preparing").is_some());
+    let activity = ui.debug_bounds("capture-activity").unwrap();
+    assert_eq!(activity.center().x, px(500.));
 
     click(&mut ui, "actions-capture");
     click(&mut ui, "Close tile");
     assert!(ui.debug_bounds("capture-sweep").is_none());
+    assert_eq!(ui.debug_bounds("capture-activity").unwrap(), activity);
     click(&mut ui, "stop");
     finish_capture(&cx);
 
-    assert!(ui.debug_bounds("Cancelled").is_some());
+    assert!(ui.debug_bounds("Cancelled").is_none());
+    assert!(ui.debug_bounds("capture-activity").is_none());
     assert!(ui.debug_bounds("stop").is_none());
     assert!(ui.debug_bounds("magnitude").is_none());
     assert!(ui.debug_bounds("impulse").is_none());
@@ -356,9 +362,14 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
     let first = latest();
 
     click(&mut ui, "capture-sweep");
+    let activity = ui.debug_bounds("capture-activity").unwrap();
+    let stop = ui.debug_bounds("stop").unwrap();
+    assert_eq!(activity.center().x, px(500.));
+    assert!(stop.right() <= activity.right());
+    assert!(activity.right() < ui.debug_bounds("calibration").unwrap().left());
     click(&mut ui, "stop");
     finish_capture(&cx);
-    assert!(ui.debug_bounds("Cancelled").is_some());
+    assert!(ui.debug_bounds("capture-activity").is_none());
     assert!(ui.debug_bounds("previous-magnitude").is_some());
     assert!(ui.debug_bounds("previous-impulse").is_some());
     assert!(std::sync::Arc::ptr_eq(&first, &latest()));
@@ -368,6 +379,8 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
     assert!(cx.read(|cx| window.read(cx).unwrap().project.failed()));
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    assert!(ui.debug_bounds("capture-error").is_some());
     assert!(ui.debug_bounds("previous-magnitude").is_some());
     assert!(ui.debug_bounds("previous-impulse").is_some());
     assert!(std::sync::Arc::ptr_eq(&first, &latest()));
@@ -376,7 +389,9 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
     ui.simulate_keystrokes("end enter");
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
-    assert!(ui.debug_bounds("Complete").is_some());
+    assert!(ui.debug_bounds("Complete").is_none());
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    assert!(ui.debug_bounds("capture-error").is_none());
     assert!(ui.debug_bounds("previous-magnitude").is_none());
     assert!(ui.debug_bounds("previous-impulse").is_none());
     assert!(!std::sync::Arc::ptr_eq(&first, &latest()));
@@ -431,10 +446,9 @@ fn one_click_displays_both_traces_even_at_minimum_size() {
         "Complete"
     );
     for (trace, tile) in [("impulse", "pane-impulse"), ("magnitude", "pane-magnitude")] {
-        assert_eq!(
-            ui.debug_bounds(trace).unwrap(),
-            ui.debug_bounds(tile).unwrap()
-        );
+        let bounds = ui.debug_bounds(trace).unwrap();
+        assert!(bounds.size.height > px(150.));
+        assert_eq!(bounds, ui.debug_bounds(tile).unwrap());
     }
     let calibration = ui.debug_bounds("calibration").unwrap();
     assert!(calibration.top() >= ui.debug_bounds("pane-impulse").unwrap().bottom());

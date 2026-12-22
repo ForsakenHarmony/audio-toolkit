@@ -3,6 +3,11 @@ use gpui::{div, prelude::*, px, rgb, Context, Window};
 
 pub(super) struct CalibrationDetails;
 
+impl CalibrationDetails {
+    pub const DESCRIPTION: &str =
+        "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.";
+}
+
 impl Render for CalibrationDetails {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         root_style(div())
@@ -13,7 +18,7 @@ impl Render for CalibrationDetails {
             .rounded(px(THEME.radius.menu))
             .px(px(8.))
             .py(px(5.))
-            .child(div().child("Magnitude is relative to the digital sweep."))
-            .child(div().child("Device latency can shift the impulse peak."))
+            .w(px(230.))
+            .child(Self::DESCRIPTION)
     }
 }

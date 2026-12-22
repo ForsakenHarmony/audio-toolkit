@@ -49,18 +49,19 @@ impl MeasurementWorkspace {
             .gap(px(6.))
             .text_color(rgb(THEME.colors.muted));
         let legend = match &self.project.latest {
-            Some(m) if self.project.showing_previous() => legend
-                .debug_selector(move || format!("previous-{}", tile.pane.key()))
-                .min_w(px(48.))
-                .child(if width >= 350. {
-                    "Last successful sweep"
-                } else {
-                    "Previous"
+            Some(m) => legend
+                .when(self.project.showing_previous(), |row| {
+                    row.debug_selector(move || format!("previous-{}", tile.pane.key()))
+                        .min_w(px(48.))
+                        .child(if width >= 540. {
+                            "Last successful sweep"
+                        } else {
+                            "Previous"
+                        })
                 })
-                .when(width >= 540., |row| {
+                .when(width >= 385., |row| {
                     row.children(self.legend(m, magnitude, width))
                 }),
-            Some(m) if width >= 385. => legend.children(self.legend(m, magnitude, width)),
             None if width >= 350. => legend
                 .debug_selector(|| "empty-measurement".into())
                 .child("No measurements yet"),

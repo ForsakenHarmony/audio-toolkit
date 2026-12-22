@@ -7,6 +7,8 @@ use gpui::{div, prelude::*, px, rgb, svg, Context, Div, IntoElement};
 
 const DOWN: &[u8] = include_bytes!("../assets/icons/pane-down.svg");
 
+pub const COMPACT_WIDTH: f32 = 180.;
+
 pub fn row() -> Div {
     div().flex().items_center().h(px(18.)).whitespace_nowrap()
 }

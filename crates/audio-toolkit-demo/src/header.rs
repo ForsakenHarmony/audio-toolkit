@@ -6,13 +6,13 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_tiling::header::{row, setting};
+use audio_toolkit_tiling::header::{row, setting, COMPACT_WIDTH};
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl AudioToolkitApp {
     pub(crate) fn header(&self, head: Div, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> Div {
-        if rect.w <= 180. {
+        if rect.w <= COMPACT_WIDTH {
             return head.child(div().flex_1());
         }
         let pane = tile.pane;
