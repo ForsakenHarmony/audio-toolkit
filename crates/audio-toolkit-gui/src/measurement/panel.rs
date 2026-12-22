@@ -182,15 +182,24 @@ impl MeasurementWorkspace {
                 )
             });
 
-        let action = if self.project.can_stop() {
-            shortcut_button("stop-sweep", "Stop sweep", "Esc")
-                .aria_keyshortcuts("Escape")
-                .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx)))
+        let can_stop = self.project.can_stop();
+        let action = if can_stop {
+            shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else {
-            shortcut_button("capture-sweep", "Capture sweep", "C")
-                .disabled(self.project.busy())
-                .on_click(cx.listener(|this, _, _, cx| this.capture(cx)))
-        };
+            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(self.project.busy())
+        }
+        .on_click(cx.listener(move |this, click: &gpui::ClickEvent, _, cx| {
+            // The first click swaps the action under the pointer.
+            if click.click_count() > 1 {
+                return;
+            }
+            if can_stop {
+                this.stop_sweep(cx);
+            } else {
+                this.capture(cx);
+            }
+        }));
+
         form_body()
             .id("capture-fields")
             .overflow_y_scroll()
