@@ -1,8 +1,11 @@
+mod calibration;
+
 use super::{MeasurementWorkspace, View};
 use audio_toolkit_shell as shell;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::Pane;
 use audio_toolkit_ui::button;
+use calibration::CalibrationDetails;
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl MeasurementWorkspace {
@@ -37,6 +40,15 @@ impl MeasurementWorkspace {
                 },
             )
             .child(div().flex_1())
+            .when(self.project.latest.is_some(), |row| {
+                row.child(
+                    div()
+                        .id("calibration")
+                        .debug_selector(|| "calibration".into())
+                        .child("Level & timing uncalibrated")
+                        .tooltip(|_, cx| cx.new(|_| CalibrationDetails).into()),
+                )
+            })
             .children(shell::layout_buttons(self.workspace.tiling().can_undo()))
             .child("Fake audio")
             .child(div().w(px(1.)).h(px(13.)).bg(rgb(THEME.colors.border)))

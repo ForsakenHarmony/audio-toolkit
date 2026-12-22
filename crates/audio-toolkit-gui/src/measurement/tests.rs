@@ -383,8 +383,45 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
 }
 
 #[test]
+fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            let panes = Preset::split(
+                "Narrow plot",
+                audio_toolkit_tiling::Axis::X,
+                [152., 204.],
+                |_, _| 152.,
+                [
+                    Preset::leaf(TileId(0), View::Magnitude),
+                    Preset::leaf(TileId(1), View::Capture),
+                ],
+            );
+            view.workspace = Workspace::new(None, [("Measurement", Layout::new(panes, TileId(0)))]);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+
+    let previous = ui.debug_bounds("previous-magnitude").unwrap();
+    let name = ui.debug_bounds("name-magnitude").unwrap();
+    let actions = ui.debug_bounds("actions-magnitude").unwrap();
+    assert!(previous.size.width >= px(48.));
+    assert!(previous.left() >= name.right());
+    assert!(previous.right() <= actions.left());
+    assert_eq!(previous.center().y, name.center().y);
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+}
+
+#[test]
 fn one_click_displays_both_traces_even_at_minimum_size() {
     let (cx, window, mut ui) = setup();
+    assert!(ui.debug_bounds("calibration").is_none());
 
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
@@ -393,11 +430,19 @@ fn one_click_displays_both_traces_even_at_minimum_size() {
         cx.read(|cx| window.read(cx).unwrap().project.status()),
         "Complete"
     );
-    for id in ["impulse", "magnitude"] {
-        let bounds = ui.debug_bounds(id).unwrap();
-        assert!(bounds.size.height > px(150.));
-        assert!(bounds.bottom() <= px(610.));
+    for (trace, tile) in [("impulse", "pane-impulse"), ("magnitude", "pane-magnitude")] {
+        assert_eq!(
+            ui.debug_bounds(trace).unwrap(),
+            ui.debug_bounds(tile).unwrap()
+        );
     }
+    let calibration = ui.debug_bounds("calibration").unwrap();
+    assert!(calibration.top() >= ui.debug_bounds("pane-impulse").unwrap().bottom());
+    ui.simulate_mouse_move(calibration.center(), None, Default::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("calibration-details").is_some());
 }
 
 #[test]

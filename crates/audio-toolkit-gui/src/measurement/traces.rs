@@ -5,8 +5,7 @@ use audio_toolkit_plots::{
 };
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{Rect, Tile};
-use audio_toolkit_ui::caption_row;
-use gpui::{div, prelude::*, px, Context, Div};
+use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn magnitude(&self, tile: Tile<View>, rect: Rect, cx: &mut Context<Self>) -> Div {
@@ -36,32 +35,21 @@ impl MeasurementWorkspace {
             traces,
         );
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                cursor_surface(
-                    self.pinned,
-                    move |x| rect.x_fraction(x.into()),
-                    cx,
-                    |this, hz, pinned, cx| {
-                        this.cursor_hz = hz;
-                        this.pinned = pinned;
-                        cx.notify();
-                    },
-                )
-                .flex_1()
-                .min_h_0()
-                .when(result.is_some(), |s| {
-                    s.debug_selector(|| "magnitude".into())
-                })
-                .child(plot),
-            )
-            .child(self.caption(
-                "previous-magnitude",
-                "dB relative to the digital stimulus · Level uncalibrated",
-            ))
+        cursor_surface(
+            self.pinned,
+            move |x| rect.x_fraction(x.into()),
+            cx,
+            |this, hz, pinned, cx| {
+                this.cursor_hz = hz;
+                this.pinned = pinned;
+                cx.notify();
+            },
+        )
+        .size_full()
+        .when(result.is_some(), |s| {
+            s.debug_selector(|| "magnitude".into())
+        })
+        .child(plot)
     }
 
     pub(super) fn impulse(&self, tile: Tile<View>) -> Div {
@@ -88,38 +76,9 @@ impl MeasurementWorkspace {
         );
 
         div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .when(samples > 0, |s| s.debug_selector(|| "impulse".into()))
-                    .child(plot),
-            )
-            .child(self.caption(
-                "previous-impulse",
-                "Relative amplitude · Timing uncalibrated · Device latency can affect timing",
-            ))
-    }
-
-    fn caption(&self, selector: &'static str, text: &'static str) -> Div {
-        caption_row()
-            .mx(px(8.))
-            .mb(px(3.))
-            .justify_start()
-            .when(self.project.showing_previous(), |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .debug_selector(move || selector.into())
-                        .text_color(gpui::rgb(THEME.colors.text))
-                        .child("Last successful sweep ·"),
-                )
-            })
-            .child(div().min_w_0().truncate().child(text))
+            .size_full()
+            .when(samples > 0, |s| s.debug_selector(|| "impulse".into()))
+            .child(plot)
     }
 }
 

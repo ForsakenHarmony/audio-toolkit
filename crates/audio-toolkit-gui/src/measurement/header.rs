@@ -3,7 +3,7 @@ use audio_toolkit_measurement::{ChannelRole, Measurement};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
     header::{row, setting},
-    DropdownHost, Host, Tile,
+    DropdownHost, Host, Pane, Tile,
 };
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, Context, Div};
@@ -44,10 +44,22 @@ impl MeasurementWorkspace {
         let legend = row()
             .flex_1()
             .min_w_0()
+            .overflow_hidden()
             .justify_center()
             .gap(px(6.))
             .text_color(rgb(THEME.colors.muted));
         let legend = match &self.project.latest {
+            Some(m) if self.project.showing_previous() => legend
+                .debug_selector(move || format!("previous-{}", tile.pane.key()))
+                .min_w(px(48.))
+                .child(if width >= 350. {
+                    "Last successful sweep"
+                } else {
+                    "Previous"
+                })
+                .when(width >= 540., |row| {
+                    row.children(self.legend(m, magnitude, width))
+                }),
             Some(m) if width >= 385. => legend.children(self.legend(m, magnitude, width)),
             None if width >= 350. => legend
                 .debug_selector(|| "empty-measurement".into())

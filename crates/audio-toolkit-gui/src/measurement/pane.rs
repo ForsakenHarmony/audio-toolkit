@@ -146,6 +146,7 @@ impl Host for MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> Div {
         match tile.pane {
+            View::Capture if rect.w <= 180. => head.child(div().flex_1()),
             View::Capture => head.child(
                 div()
                     .flex_1()

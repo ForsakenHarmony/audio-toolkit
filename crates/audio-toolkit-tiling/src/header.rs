@@ -123,11 +123,7 @@ pub(crate) trait Header: Host {
                     }
                 }),
             );
-        let head = if rect.w <= 180. {
-            head.child(div().flex_1())
-        } else {
-            self.header_controls(head, tile, rect, cx)
-        };
-        head.child(self.tile_actions(tile, rect, viewport, cx))
+        self.header_controls(head, tile, rect, cx)
+            .child(self.tile_actions(tile, rect, viewport, cx))
     }
 }

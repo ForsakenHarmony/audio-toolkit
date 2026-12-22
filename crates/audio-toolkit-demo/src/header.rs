@@ -12,6 +12,9 @@ use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl AudioToolkitApp {
     pub(crate) fn header(&self, head: Div, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> Div {
+        if rect.w <= 180. {
+            return head.child(div().flex_1());
+        }
         let pane = tile.pane;
         let id = tile.id;
         let c = &self.comparison;
