@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let measurement = SweepAnalysis::new(0).analyze(&recording)?;
     let peak = measurement
         .impulse_peak()
-        .expect("a sweep produces at least one impulse sample");
+        .ok_or("no usable excitation for the impulse")?;
 
     println!(
         "Peak at {:.3} ms with relative amplitude {:.3}",

@@ -80,8 +80,8 @@ fn the_same_recording_can_measure_the_microphone_or_the_loopback() {
         );
     }
 
-    assert!((line_in.impulse[3].relative_amplitude - 0.5).abs() < 0.001);
-    assert!((microphone.impulse[0].relative_amplitude - 1.0).abs() < 0.001);
+    assert!((line_in.impulse()[3].relative_amplitude - 0.5).abs() < 0.001);
+    assert!((microphone.impulse()[0].relative_amplitude - 1.0).abs() < 0.001);
 
     assert!(matches!(
         SweepAnalysis::new(2).analyze(&recording),

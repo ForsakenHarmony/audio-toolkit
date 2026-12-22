@@ -46,6 +46,8 @@ Each `RecordedInput` retains a `reached_full_scale` flag. The backend checks bot
 
 `SweepAnalysis` selects the response by device channel index. Use `measurement.channel(ChannelRole::Measurement)` to identify that input and `measurement.channel(ChannelRole::Reference)` to identify the output that carried the generated sweep. Timing and level are uncalibrated.
 
+Read magnitude and phase from `measurement.transfer_function()`. Each point retains the complex ratio where defined and flags weak excitation. The impulse is a separate band-limited trace for inspecting arrivals. See [sweep analysis](docs/sweep-analysis.md) for the usable band, impulse scale and noise tolerances.
+
 The [audio workflow table](docs/adr/0005-separate-input-collection-from-playback.md#audio-workflows) shows how inputs, playback and references fit together for sweeps and planned live measurements.
 
 Capture rejects a tail shorter than the minimum round-trip delay reported by the backend. Hardware and acoustic delays can exceed that minimum. A successful capture alone cannot establish that the full response fits in the tail.
