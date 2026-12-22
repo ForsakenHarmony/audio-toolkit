@@ -35,6 +35,13 @@ impl MeasurementWorkspace {
         window.set_window_title(&workspace.title());
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        // A sweep can finish while a transient control such as Stop has focus.
+        cx.on_focus_lost(window, |_, window, cx| {
+            if let Some(target) = window.focus_lost_restore_target(cx) {
+                target.focus(window, cx);
+            }
+        })
+        .detach();
         cx.bind_keys([
             KeyBinding::new(
                 "cmd-z",

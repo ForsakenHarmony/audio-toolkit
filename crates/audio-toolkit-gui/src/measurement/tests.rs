@@ -414,6 +414,29 @@ fn finish_capture(cx: &TestAppContext) {
 }
 
 #[test]
+fn keyboard_focus_can_reach_stop_without_a_capture_tile() {
+    let (cx, window, mut ui) = single_tile();
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("stop").is_some());
+
+    // Reset and Stop are the last two focusable controls in this layout.
+    ui.simulate_keystrokes("shift-tab shift-tab enter");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    finish_capture(&cx);
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    ui.simulate_keystrokes("escape");
+    finish_capture(&cx);
+}
+
+#[test]
 fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
     let (cx, window, mut ui) = setup();
     assert!(ui.debug_bounds("Idle").is_none());
