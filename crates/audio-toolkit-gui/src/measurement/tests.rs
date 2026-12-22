@@ -669,7 +669,9 @@ fn hardware_routing_never_runs_the_fake_sweep() {
     let (cx, window, mut ui) = setup();
     select_hardware(&cx, &mut ui);
     assert!(ui.debug_bounds("route-compatible").is_some());
+    assert!(ui.debug_bounds("shortcut-C").is_none());
 
+    ui.simulate_keystrokes("c");
     click(&mut ui, "output");
     ui.simulate_keystrokes("end enter");
     click(&mut ui, "capture-sweep");
@@ -685,6 +687,7 @@ fn hardware_routing_never_runs_the_fake_sweep() {
     click(&mut ui, "audio-host-option-0");
     ui.simulate_keystrokes("escape");
 
+    assert!(ui.debug_bounds("shortcut-C").is_some());
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
     assert!(ui.debug_bounds("magnitude").is_some());

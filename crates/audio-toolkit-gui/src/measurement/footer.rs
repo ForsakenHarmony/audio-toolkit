@@ -1,4 +1,5 @@
 use super::{MeasurementWorkspace, View};
+use crate::capture::Devices;
 use audio_toolkit_shell as shell;
 use audio_toolkit_tiling::Pane;
 use audio_toolkit_ui::tooltip_label;
@@ -8,6 +9,7 @@ impl MeasurementWorkspace {
     pub(super) fn footer(&self, cx: &mut Context<Self>) -> Div {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
+        let fake = matches!(self.project.setup.devices, Devices::Fake(_));
         shell::footer(active.map_or("No tiles", Pane::name))
             .when(
                 self.show_shortcuts
@@ -24,7 +26,7 @@ impl MeasurementWorkspace {
                         })
                         .child(shell::shortcut("Alt-drag", "Copy tile"))
                     })
-                    .child(shell::shortcut("C", "Capture sweep"))
+                    .when(fake, |row| row.child(shell::shortcut("C", "Capture sweep")))
                     .when(active == Some(View::Magnitude), |row| {
                         row.child(shell::shortcut(
                             "Click",
@@ -61,10 +63,7 @@ impl MeasurementWorkspace {
                     "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
                 ))
             })
-            .child(match self.project.setup.devices {
-                crate::capture::Devices::Fake(_) => "Fake audio",
-                crate::capture::Devices::Hardware(_) => "Hardware",
-            })
+            .child(if fake { "Fake audio" } else { "Hardware" })
             .child(shell::footer_divider())
             .children(shell::layout_buttons(self.workspace.tiling().can_undo()))
             .when(self.project.busy(), |row| {
