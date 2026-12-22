@@ -43,13 +43,13 @@ fn noisy_response(rate: u32, noise_peak: f32, connected: bool) -> Measurement {
 fn rms_magnitude_error_db(result: &Measurement, rate: u32) -> f32 {
     let mut sum = 0.;
     let mut count = 0;
-    for point in &result.magnitude {
+    for point in result.transfer_function() {
         if (100.0..=10_000.0).contains(&point.hz) {
             let cycles = point.hz / rate as f32;
             let direct = 0.5 * (PI * cycles).cos().powi(2);
             // Magnitude of 1 + 0.25 exp(-j 2π f Δt).
             let reflected = (1.0625 + 0.5 * (TAU * cycles * ECHO as f32).cos()).sqrt();
-            let error = point.relative_db - 20. * (direct * reflected).log10();
+            let error = point.magnitude_db().unwrap() - 20. * (direct * reflected).log10();
             sum += error.powi(2);
             count += 1;
         }
@@ -104,5 +104,42 @@ fn quiet_disconnected_input_has_no_large_arrival() {
         let largest = result.impulse_peak().unwrap().relative_amplitude.abs();
         eprintln!("{rate} disconnected {largest:.6}");
         assert!(largest < 0.0001);
+    }
+}
+
+#[test]
+fn noisy_transfer_matches_the_recording_even_at_tapered_frequencies() {
+    use audio_toolkit_measurement::TransferEstimate;
+    use rustfft::num_complex::Complex64;
+
+    let result = noisy_response(48_000, 0.003, true);
+    let source = result.source();
+
+    // Direct Fourier sums on the recorded samples give an independent reference.
+    // These frequencies land on exact FFT bins at this rate and recording length.
+    for hz in [30.029296875_f64, 12_000., 19_500.] {
+        let fourier = |samples: &[f32]| -> Complex64 {
+            samples
+                .iter()
+                .enumerate()
+                .map(|(i, &sample)| {
+                    let phase = -std::f64::consts::TAU * hz * i as f64 / 48_000.;
+                    Complex64::from_polar(f64::from(sample), phase)
+                })
+                .sum()
+        };
+        let expected = fourier(&source.inputs()[0].samples) / fourier(&source.playback().samples);
+
+        let point = result
+            .transfer_function()
+            .iter()
+            .find(|p| f64::from(p.hz) == hz)
+            .unwrap();
+        let TransferEstimate::Measured(ratio) = point.estimate else {
+            panic!("missing response at {hz} Hz");
+        };
+        let actual = Complex64::new(f64::from(ratio.re), f64::from(ratio.im));
+        let error = (actual - expected).norm();
+        assert!(error < 0.0001, "{hz} Hz complex error {error}");
     }
 }

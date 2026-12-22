@@ -3,19 +3,12 @@ use std::sync::Arc;
 use rustfft::{num_complex::Complex32, FftPlanner};
 use thiserror::Error;
 
-use crate::{Channel, Sweep, SweepRecording};
+use crate::{Channel, Sweep, SweepRecording, TransferPoint};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
     pub seconds: f32,
     pub relative_amplitude: f32,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct MagnitudePoint {
-    pub hz: f32,
-    /// Relative to the digital stimulus. Silence is negative infinity.
-    pub relative_db: f32,
 }
 
 /// A channel's job in a particular analysis.
@@ -30,11 +23,18 @@ pub enum ChannelRole {
 pub struct Measurement {
     source: Arc<SweepRecording>,
     response_position: usize,
+    transfer_function: Vec<TransferPoint>,
+    /// Band-limited, peak-normalized trace for inspecting arrivals. Its finite
+    /// time span and taper make it unsuitable for recovering magnitude or phase.
     pub impulse: Vec<ImpulsePoint>,
-    pub magnitude: Vec<MagnitudePoint>,
 }
 
 impl Measurement {
+    /// Untapered complex response over the swept band, in increasing frequency order.
+    pub fn transfer_function(&self) -> &[TransferPoint] {
+        &self.transfer_function
+    }
+
     /// Sample with the greatest absolute amplitude, which may be a reflection.
     pub fn impulse_peak(&self) -> Option<&ImpulsePoint> {
         self.impulse.iter().max_by(|a, b| {
@@ -66,6 +66,8 @@ pub enum AnalysisError {
     NonFinite,
     #[error("response exceeded the recording tail, capture again with a longer tail")]
     Truncated,
+    #[error("no usable sweep excitation for the impulse")]
+    InsufficientExcitation,
     #[error("analysis needs a {required}-point FFT, exceeding the configured limit")]
     FftLimit { required: usize },
 }
@@ -134,7 +136,24 @@ impl SweepAnalysis {
         let mut response = spectrum(&input.samples);
 
         let rate_hz = source.streams().input.rate_hz as f32;
-        let (magnitude, impulse_scale) = deconvolve(sweep, reference, &mut response)?;
+        let bin_hz = rate_hz / fft_len as f32;
+        let first = (Sweep::START_HZ / f64::from(bin_hz)).ceil() as usize;
+        let last = (sweep.end_hz() / f64::from(bin_hz)).floor() as usize;
+        let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
+        let transfer_function = (first..=last)
+            .map(|i| {
+                TransferPoint::from_spectra(
+                    i as f32 * bin_hz,
+                    reference[i],
+                    response[i],
+                    peak_power,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(reference);
+
+        // Reuse the recording FFT buffer for the derived impulse only.
+        let impulse_scale = impulse_spectrum(sweep, first, &transfer_function, &mut response)?;
 
         planner.plan_fft_inverse(fft_len).process(&mut response);
         let impulse = response
@@ -151,57 +170,40 @@ impl SweepAnalysis {
             source: Arc::clone(source),
             response_position,
             impulse,
-            magnitude,
+            transfer_function,
         })
     }
 }
 
-fn deconvolve(
+fn impulse_spectrum(
     sweep: Sweep,
-    reference: Vec<Complex32>,
-    response: &mut [Complex32],
-) -> Result<(Vec<MagnitudePoint>, f32), AnalysisError> {
-    let fft_len = response.len();
-    let bin_hz = sweep.rate_hz() as f32 / fft_len as f32;
+    first: usize,
+    transfer_function: &[TransferPoint],
+    spectrum: &mut [Complex32],
+) -> Result<f32, AnalysisError> {
     let start = Sweep::START_HZ as f32;
     let end = sweep.end_hz() as f32;
-    let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
-    // Limit inverse gain at weak bins without biasing stronger bins.
-    // The floor is -50 dB relative to the strongest stimulus bin.
-    let power_floor = peak_power * 1e-5;
-    let mut magnitude = Vec::new();
     let mut weight_sum = 0_f64;
+    spectrum.fill(Complex32::default());
 
-    for (i, (bin, stimulus)) in response.iter_mut().zip(reference).enumerate() {
-        // Reject both halves of the spectrum outside the swept band.
-        let hz = i.min(fft_len - i) as f32 * bin_hz;
-        if !(start..=end).contains(&hz) {
-            *bin = Complex32::default();
+    for (i, point) in (first..).zip(transfer_function) {
+        let Some(ratio) = point.measured() else {
             continue;
-        }
+        };
 
-        let power = stimulus.norm_sqr();
-        let denominator = power.max(power_floor);
-        *bin = *bin * stimulus.conj() / denominator;
-        if !bin.is_finite() {
-            return Err(AnalysisError::NonFinite);
-        }
-
-        if i <= fft_len / 2 {
-            magnitude.push(MagnitudePoint {
-                hz,
-                relative_db: 20. * bin.norm().log10(),
-            });
-        }
-
-        // Soften the band edges for the impulse only. With a unit path
-        // the unscaled inverse FFT peaks at the sum of these weights.
-        let taper = raised_cosine((hz - start) / start) * raised_cosine((end - hz) / (0.1 * end));
-        *bin *= taper;
-        weight_sum += f64::from(taper * power / denominator);
+        let taper = raised_cosine((point.hz - start) / start)
+            * raised_cosine((end - point.hz) / (0.1 * end));
+        // The swept band excludes DC and Nyquist. Each positive frequency
+        // and its conjugate contribute equally to the peak of a unit path.
+        spectrum[i] = ratio * taper;
+        spectrum[spectrum.len() - i] = spectrum[i].conj();
+        weight_sum += 2. * f64::from(taper);
     }
 
-    Ok((magnitude, weight_sum as f32))
+    if weight_sum == 0. {
+        return Err(AnalysisError::InsufficientExcitation);
+    }
+    Ok(weight_sum as f32)
 }
 
 fn raised_cosine(x: f32) -> f32 {
@@ -209,5 +211,43 @@ fn raised_cosine(x: f32) -> f32 {
         1.
     } else {
         0.5 - 0.5 * (std::f32::consts::PI * x).cos()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{SweepSettings, TransferEstimate};
+
+    #[test]
+    fn weak_excitation_keeps_the_raw_ratio_but_does_not_contribute_to_the_impulse() {
+        // An eight-point spectrum at 48 kHz has three positive bins below Nyquist.
+        let sweep = SweepSettings::default().generator(48_000).unwrap().sweep();
+        let zero = Complex32::default();
+        let one = Complex32::new(1., 0.);
+        let points = [
+            TransferPoint::from_spectra(6_000., one, one, 1.).unwrap(),
+            TransferPoint::from_spectra(12_000., one / 1024., Complex32::i(), 1.).unwrap(),
+            TransferPoint::from_spectra(18_000., zero, one, 1.).unwrap(),
+        ];
+        let mut spectrum = [one; 8];
+
+        let scale = impulse_spectrum(sweep, 1, &points, &mut spectrum).unwrap();
+
+        assert_eq!(
+            points[1].estimate,
+            TransferEstimate::WeakExcitation(Complex32::new(0., 1024.))
+        );
+        assert_eq!(points[2].estimate, TransferEstimate::NoExcitation);
+        for point in &points[1..] {
+            assert_eq!(point.magnitude_db(), None);
+            assert_eq!(point.phase_radians(), None);
+        }
+        assert_eq!(spectrum, [zero, one, zero, zero, zero, zero, zero, one]);
+        assert_eq!(scale, 2.);
+        assert_eq!(
+            impulse_spectrum(sweep, 2, &points[1..], &mut spectrum),
+            Err(AnalysisError::InsufficientExcitation)
+        );
     }
 }

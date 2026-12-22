@@ -4,7 +4,7 @@ mod rates;
 
 use std::sync::Arc;
 
-use audio_toolkit_measurement::{AnalysisError, SweepAnalysis, SweepCapture};
+use audio_toolkit_measurement::{AnalysisError, SweepAnalysis, SweepCapture, TransferEstimate};
 use common::{loopback, settings};
 use rates::{settings_at_rate, RATES};
 
@@ -33,11 +33,15 @@ fn loopback_recovers_a_band_limited_unit_impulse() {
         eprintln!("{rate} Hz, largest sidelobe after 1 ms {sidelobe:.6}");
         assert!(sidelobe < 0.0025);
 
-        let magnitude = &measurement.magnitude;
+        let transfer = measurement.transfer_function();
         let end = source.playback().sweep.end_hz() as f32;
-        assert!((20.0..21.0).contains(&magnitude.first().unwrap().hz));
-        assert!((end - 1.0..=end).contains(&magnitude.last().unwrap().hz));
-        assert!(magnitude.iter().all(|p| p.relative_db.abs() < 0.1));
+        assert!((20.0..21.0).contains(&transfer.first().unwrap().hz));
+        assert!((end - 1.0..=end).contains(&transfer.last().unwrap().hz));
+        // Include both tapered edges. A unit path must stay flat with zero phase.
+        for point in transfer {
+            assert!(point.magnitude_db().unwrap().abs() < 0.1);
+            assert!(point.phase_radians().unwrap().abs() < 1e-5);
+        }
     }
 }
 
@@ -68,12 +72,16 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
 
             for hz in [100., 1000., 10_000.] {
                 let point = response
-                    .magnitude
+                    .transfer_function()
                     .iter()
                     .find(|point| (point.hz - hz).abs() < 0.1)
                     .unwrap();
 
-                check_db(point.relative_db, -12.0412);
+                check_db(point.magnitude_db().unwrap(), -12.0412);
+
+                let phase = -std::f64::consts::TAU * f64::from(point.hz) * 513. / f64::from(rate);
+                let error = f64::from(point.phase_radians().unwrap()) - phase;
+                assert!(error.sin().atan2(error.cos()).abs() < 0.001);
             }
         }
     }
@@ -96,12 +104,22 @@ fn two_tap_response_is_repeatable_from_fixed_samples() {
     assert!((first.impulse[1].relative_amplitude - (0.25 + 0.5 * adjacent)).abs() < 0.001);
 
     // At 12 kHz (one quarter of the sample rate), the taps are in quadrature.
-    let point = first.magnitude.iter().find(|p| p.hz == 12_000.).unwrap();
-    check_db(point.relative_db, -5.0515);
+    let point = first
+        .transfer_function()
+        .iter()
+        .find(|p| p.hz == 12_000.)
+        .unwrap();
+    let TransferEstimate::Measured(ratio) = point.estimate else {
+        panic!("12 kHz must be excited");
+    };
+    assert!((ratio.re - 0.5).abs() < 1e-5);
+    assert!((ratio.im + 0.25).abs() < 1e-5);
+    check_db(point.magnitude_db().unwrap(), -5.0515);
+    assert!((point.phase_radians().unwrap() + 0.463648).abs() < 1e-5);
 
     let second = SweepAnalysis::new(1).analyze(&source).unwrap();
     assert_eq!(first.impulse, second.impulse);
-    assert_eq!(first.magnitude, second.magnitude);
+    assert_eq!(first.transfer_function(), second.transfer_function());
 }
 
 #[test]
@@ -114,9 +132,9 @@ fn silence_has_zero_amplitude_and_negative_infinite_decibels() {
 
     assert!(response.impulse.iter().all(|p| p.relative_amplitude == 0.));
     assert!(response
-        .magnitude
+        .transfer_function()
         .iter()
-        .all(|p| p.relative_db == f32::NEG_INFINITY));
+        .all(|p| p.magnitude_db() == Some(f32::NEG_INFINITY) && p.phase_radians().is_none()));
 }
 
 #[test]
@@ -144,7 +162,10 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
     assert!(Arc::ptr_eq(&source, measurement.source()));
     assert_eq!(measurement.source().inputs()[0].samples, original);
     assert!(measurement.source().inputs()[0].reached_full_scale);
-    check_db(measurement.magnitude[100].relative_db, 32.0412);
+    check_db(
+        measurement.transfer_function()[100].magnitude_db().unwrap(),
+        32.0412,
+    );
 }
 
 #[test]

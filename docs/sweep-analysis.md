@@ -7,26 +7,45 @@ Treat 20–100 Hz and 10 kHz to the upper limit as estimates outside those
 tolerances. In the 48 kHz example below, RMS error rose from 0.0535 dB in
 the tested interior to 1.18 dB in the final 500 Hz.
 
-## Inverse and impulse scale
+## Measured transfer function
 
-Pad the recording and playback identically, preserving the lead-in. For recorded
-spectrum Y and playback spectrum X, estimate the response inside the swept band
-as `Y conj(X) / max(|X|², floor)`. The floor is 0.00001 times the maximum
-playback bin power (−50 dB). Zero both positive and negative frequencies
-outside the band. Otherwise the weak ultrasonic stimulus at high sample rates
-can turn noise into the largest peak in the impulse. The weakest in-band
-bins measured −36.3 to −36.4 dB across the four rates. The band cut does
-the noise suppression here. The floor only affects weaker bins, where it
-also biases the magnitude downward.
+`Measurement::transfer_function()` retains the complex ratio `Y / X` at each
+positive frequency in the swept band. Y is the recorded spectrum and X is
+the generated playback spectrum. Both transforms include the same lead-in
+and padding. Use this ratio for processing, magnitude and phase.
 
-Take magnitude in dB before tapering. For the impulse, use raised cosines from
-zero to one over 20–40 Hz and from one to zero over the last 10% of the sweep
-band's upper frequency. This softens ringing from the frequency cutoffs.
-Divide the unscaled inverse FFT by the sum of
-`taper × |X|² / max(|X|², floor)` over both halves of the spectrum. An isolated
-sample-aligned delay then peaks at its signed gain at every tested rate.
-The pulse spans multiple frames. Nearby taps overlap, and a filtered path's
-peak need not equal its DC gain.
+| Stimulus at this frequency | Stored estimate | Magnitude and phase |
+| --- | --- | --- |
+| At least −50 dB relative to the strongest playback bin | `Measured` with the raw ratio | `magnitude_db()` and `phase_radians()` |
+| Below −50 dB but nonzero | `WeakExcitation` with the raw ratio | Both return `None` |
+| Zero | `NoExcitation` | Both return `None` |
+
+Draw a gap for missing values. A measured zero response has magnitude −∞ dB
+and undefined phase. Phase is wrapped to ±π and retains the path delay.
+Excitation describes playback only. A disconnected input can still give a
+noisy ratio even when playback is strong.
+
+The weakest in-band playback bins measured −36.3 to −36.4 dB across the
+four tested rates. All passed the excitation threshold. No denominator
+floor, taper or peak normalization changes the stored ratio.
+
+## Derived impulse
+
+Use the impulse to inspect arrivals. Transforming this trace back to the
+frequency domain can change both magnitude and phase because the trace
+has been filtered, scaled and cropped to the recording tail.
+
+Only `Measured` bins contribute to the impulse. Set all other frequencies
+to zero to keep noise outside the swept band from becoming a false peak.
+Apply a raised cosine from zero to one over 20–40 Hz and from one to zero
+over the top 10% of the upper frequency limit. Mirror the weighted bins
+by complex conjugation. Divide the unscaled inverse FFT by the sum of
+the taper weights over both halves of the spectrum. If no weight remains,
+analysis returns `InsufficientExcitation` and the recording stays available.
+
+An isolated sample-aligned delay then peaks at its signed gain at every
+tested rate. The pulse spans multiple frames. Nearby taps overlap, and a
+filtered path's peak need not equal its DC gain.
 
 Even without noise, the largest sidelobe of a unit pulse from 1 ms onward
 measured 0.00197–0.00212, about −54 dB relative to the peak. The test
@@ -82,21 +101,24 @@ precision shown. Values in each row follow the noise levels above, quietest firs
 | Limits | 0.01, 0.1, 2.0 |
 
 For a clean gain and delay, require timing within one frame and peak gain
-and magnitude at 100 Hz, 1 kHz and 10 kHz within 0.1 dB. Repeat with zero
-and 481 ms of lead-in.
+and magnitude at 100 Hz, 1 kHz and 10 kHz within 0.1 dB. Require phase
+within 0.001 radians of the known delay at those bins. Repeat with zero
+and 481 ms of lead-in. At 48 kHz, the noisy-path test also checks the
+complex ratio against direct Fourier sums near 30 Hz, at 12 kHz and at
+19.5 kHz, including both impulse tapers.
 
 ### Edge experiment
 
+The earlier inverse in `57f913a` used a denominator floor of −50 dB.
 At 48 kHz with noise peak 0.0001, RMS magnitude error from 19.5 to 20 kHz
 was 1.18 dB. Adding 5 ms half-cosine fades at both ends of playback raised
 it to 1.66 dB. Keeping playback unchanged and raising the power floor to
-−30 dB raised it to 3.47 dB. At the lower edge (20–40 Hz),
-the errors were 0.003594, 0.003598 and 0.003594 dB respectively. Both
-alternatives reduced accuracy at the upper edge. The largest false arrival
-was 0.000832 in all three runs. Keep the original playback samples and
-the −50 dB floor.
+−30 dB raised it to 3.47 dB. At the lower edge (20–40 Hz), the errors
+were 0.003594, 0.003598 and 0.003594 dB respectively. The largest false
+arrival was 0.000832 in all three runs. We kept the original sweep and
+replaced the floor with an explicit excitation flag to avoid biasing weak bins.
 
-To repeat the comparison, change the frequency bounds in
+To repeat the experiment on that revision, change the frequency bounds in
 `rms_magnitude_error_db` to each edge interval and run the fixture above.
 For the fade run, multiply the generated samples by
 `(1 − cos(π min(t / 5 ms, 1))) / 2`, where t is the time to the nearer
