@@ -108,7 +108,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
     let result = SweepAnalysis::new(1).analyze(&source).unwrap();
 
     let late = result
-        .impulse
+        .impulse()
         .iter()
         .filter(|p| p.seconds > 0.01)
         .map(|p| p.relative_amplitude.abs())
@@ -116,7 +116,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
     assert!(late < 0.001, "unexpected late peak {late}");
 
     let sweep = source.playback().sweep;
-    assert_eq!(result.impulse.len(), sweep.tail_frames() + 1);
+    assert_eq!(result.impulse().len(), sweep.tail_frames() + 1);
 }
 
 #[test]

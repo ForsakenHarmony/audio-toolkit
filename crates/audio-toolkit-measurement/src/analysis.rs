@@ -24,15 +24,20 @@ pub struct Measurement {
     source: Arc<SweepRecording>,
     response_position: usize,
     transfer_function: Vec<TransferPoint>,
-    /// Band-limited, peak-normalized trace for inspecting arrivals. Its finite
-    /// time span and taper make it unsuitable for recovering magnitude or phase.
-    pub impulse: Vec<ImpulsePoint>,
+    impulse: Vec<ImpulsePoint>,
 }
 
 impl Measurement {
     /// Untapered complex response over the swept band, in increasing frequency order.
     pub fn transfer_function(&self) -> &[TransferPoint] {
         &self.transfer_function
+    }
+
+    /// Band-limited, peak-normalized trace for inspecting arrivals. Weak and
+    /// unexcited bins are omitted. The trace is empty if no weighted bins remain.
+    /// Use the transfer function for magnitude and phase.
+    pub fn impulse(&self) -> &[ImpulsePoint] {
+        &self.impulse
     }
 
     /// Sample with the greatest absolute amplitude, which may be a reflection.
@@ -66,8 +71,6 @@ pub enum AnalysisError {
     NonFinite,
     #[error("response exceeded the recording tail, capture again with a longer tail")]
     Truncated,
-    #[error("no usable sweep excitation for the impulse")]
-    InsufficientExcitation,
     #[error("analysis needs a {required}-point FFT, exceeding the configured limit")]
     FftLimit { required: usize },
 }
@@ -117,54 +120,8 @@ impl SweepAnalysis {
             return Err(AnalysisError::NonFinite);
         }
 
-        let mut planner = FftPlanner::new();
-        let forward = planner.plan_fft_forward(fft_len);
-
-        let spectrum = |samples: &[f32]| {
-            let mut bins = vec![Complex32::default(); fft_len];
-            for (bin, sample) in bins.iter_mut().zip(samples) {
-                bin.re = *sample;
-            }
-
-            forward.process(&mut bins);
-            bins
-        };
-
-        // Include identical lead-in and tail in both transforms so division
-        // cancels the stimulus phase, leaving only the measurement path delay.
-        let reference = spectrum(&source.playback().samples);
-        let mut response = spectrum(&input.samples);
-
-        let rate_hz = source.streams().input.rate_hz as f32;
-        let bin_hz = rate_hz / fft_len as f32;
-        let first = (Sweep::START_HZ / f64::from(bin_hz)).ceil() as usize;
-        let last = (sweep.end_hz() / f64::from(bin_hz)).floor() as usize;
-        let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
-        let transfer_function = (first..=last)
-            .map(|i| {
-                TransferPoint::from_spectra(
-                    i as f32 * bin_hz,
-                    reference[i],
-                    response[i],
-                    peak_power,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        drop(reference);
-
-        // Reuse the recording FFT buffer for the derived impulse only.
-        let impulse_scale = impulse_spectrum(sweep, first, &transfer_function, &mut response)?;
-
-        planner.plan_fft_inverse(fft_len).process(&mut response);
-        let impulse = response
-            .into_iter()
-            .take(tail_frames + 1)
-            .enumerate()
-            .map(|(i, bin)| ImpulsePoint {
-                seconds: i as f32 / rate_hz,
-                relative_amplitude: bin.re / impulse_scale,
-            })
-            .collect();
+        let (transfer_function, impulse) =
+            analyze_samples(sweep, &source.playback().samples, &input.samples, fft_len)?;
 
         Ok(Measurement {
             source: Arc::clone(source),
@@ -175,12 +132,68 @@ impl SweepAnalysis {
     }
 }
 
+fn analyze_samples(
+    sweep: Sweep,
+    playback: &[f32],
+    input: &[f32],
+    fft_len: usize,
+) -> Result<(Vec<TransferPoint>, Vec<ImpulsePoint>), AnalysisError> {
+    let mut planner = FftPlanner::new();
+    let forward = planner.plan_fft_forward(fft_len);
+
+    let spectrum = |samples: &[f32]| {
+        let mut bins = vec![Complex32::default(); fft_len];
+        for (bin, sample) in bins.iter_mut().zip(samples) {
+            bin.re = *sample;
+        }
+
+        forward.process(&mut bins);
+        bins
+    };
+
+    // Include identical lead-in and tail in both transforms so division
+    // cancels the stimulus phase, leaving only the measurement path delay.
+    let reference = spectrum(playback);
+    let mut response = spectrum(input);
+
+    let rate_hz = sweep.rate_hz() as f32;
+    let bin_hz = rate_hz / fft_len as f32;
+    let first = (Sweep::START_HZ / f64::from(bin_hz)).ceil() as usize;
+    let last = (sweep.end_hz() / f64::from(bin_hz)).floor() as usize;
+    let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
+    let transfer_function = (first..=last)
+        .map(|i| {
+            TransferPoint::from_spectra(i as f32 * bin_hz, reference[i], response[i], peak_power)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(reference);
+
+    // Reuse the recording FFT buffer for the derived impulse only.
+    let impulse_scale = impulse_spectrum(sweep, first, &transfer_function, &mut response);
+    if impulse_scale == 0. {
+        return Ok((transfer_function, Vec::new()));
+    }
+
+    planner.plan_fft_inverse(fft_len).process(&mut response);
+    let impulse = response
+        .into_iter()
+        .take(sweep.tail_frames() + 1)
+        .enumerate()
+        .map(|(i, bin)| ImpulsePoint {
+            seconds: i as f32 / rate_hz,
+            relative_amplitude: bin.re / impulse_scale,
+        })
+        .collect();
+
+    Ok((transfer_function, impulse))
+}
+
 fn impulse_spectrum(
     sweep: Sweep,
     first: usize,
     transfer_function: &[TransferPoint],
     spectrum: &mut [Complex32],
-) -> Result<f32, AnalysisError> {
+) -> f32 {
     let start = Sweep::START_HZ as f32;
     let end = sweep.end_hz() as f32;
     let mut weight_sum = 0_f64;
@@ -200,10 +213,7 @@ fn impulse_spectrum(
         weight_sum += 2. * f64::from(taper);
     }
 
-    if weight_sum == 0. {
-        return Err(AnalysisError::InsufficientExcitation);
-    }
-    Ok(weight_sum as f32)
+    weight_sum as f32
 }
 
 fn raised_cosine(x: f32) -> f32 {
@@ -232,7 +242,7 @@ mod tests {
         ];
         let mut spectrum = [one; 8];
 
-        let scale = impulse_spectrum(sweep, 1, &points, &mut spectrum).unwrap();
+        let scale = impulse_spectrum(sweep, 1, &points, &mut spectrum);
 
         assert_eq!(
             points[1].estimate,
@@ -245,9 +255,23 @@ mod tests {
         }
         assert_eq!(spectrum, [zero, one, zero, zero, zero, zero, zero, one]);
         assert_eq!(scale, 2.);
-        assert_eq!(
-            impulse_spectrum(sweep, 2, &points[1..], &mut spectrum),
-            Err(AnalysisError::InsufficientExcitation)
-        );
+    }
+
+    #[test]
+    fn unavailable_impulse_keeps_the_weak_transfer_function() {
+        let sweep = SweepSettings::default().generator(48_000).unwrap().sweep();
+        // A Nyquist tone leaves only weak leakage in the swept band. A
+        // unit loopback must still retain those ratios without attenuation.
+        let samples = [0.5, -0.5].repeat(sweep.frames() / 2);
+        let fft_len = (samples.len() + sweep.tail_frames()).next_power_of_two();
+
+        let (transfer, impulse) = analyze_samples(sweep, &samples, &samples, fft_len).unwrap();
+
+        assert!(impulse.is_empty());
+        assert!(transfer.iter().all(|p| p.magnitude_db().is_none()));
+        assert!(transfer.iter().any(|p| matches!(
+            p.estimate, TransferEstimate::WeakExcitation(ratio)
+                if (ratio - 1.).norm() < 1e-5
+        )));
     }
 }

@@ -1,6 +1,6 @@
 use std::f32::consts::{PI, TAU};
 
-use audio_toolkit_measurement::{Measurement, SweepAnalysis, SweepCapture};
+use audio_toolkit_measurement::{ChannelRole, Measurement, SweepAnalysis, SweepCapture};
 
 use super::input;
 use super::rates::{settings_at_rate, RATES};
@@ -49,7 +49,10 @@ fn rms_magnitude_error_db(result: &Measurement, rate: u32) -> f32 {
             let direct = 0.5 * (PI * cycles).cos().powi(2);
             // Magnitude of 1 + 0.25 exp(-j 2π f Δt).
             let reflected = (1.0625 + 0.5 * (TAU * cycles * ECHO as f32).cos()).sqrt();
-            let error = point.magnitude_db().unwrap() - 20. * (direct * reflected).log10();
+            let magnitude = point
+                .magnitude_db()
+                .unwrap_or_else(|| panic!("missing magnitude at {} Hz", point.hz));
+            let error = magnitude - 20. * (direct * reflected).log10();
             sum += error.powi(2);
             count += 1;
         }
@@ -66,10 +69,10 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
 
             let peak = result.impulse_peak().unwrap();
             let frame = peak.seconds * rate as f32;
-            let reflection = result.impulse[DELAY + ECHO].relative_amplitude;
+            let reflection = result.impulse()[DELAY + ECHO].relative_amplitude;
             let guard = rate as usize / 1000;
             let spurious = result
-                .impulse
+                .impulse()
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| i.abs_diff(DELAY) > guard && i.abs_diff(DELAY + ECHO) > guard)
@@ -77,9 +80,9 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
                 .fold(0., f32::max);
             // Include even the arrival frames when measuring added noise.
             let residual = result
-                .impulse
+                .impulse()
                 .iter()
-                .zip(&clean.impulse)
+                .zip(clean.impulse())
                 .map(|(noisy, quiet)| (noisy.relative_amplitude - quiet.relative_amplitude).abs())
                 .fold(0., f32::max);
             let error = rms_magnitude_error_db(&result, rate);
@@ -114,6 +117,11 @@ fn noisy_transfer_matches_the_recording_even_at_tapered_frequencies() {
 
     let result = noisy_response(48_000, 0.003, true);
     let source = result.source();
+    let input = source
+        .inputs()
+        .iter()
+        .find(|input| &input.channel == result.channel(ChannelRole::Measurement))
+        .unwrap();
 
     // Direct Fourier sums on the recorded samples give an independent reference.
     // These frequencies land on exact FFT bins at this rate and recording length.
@@ -128,7 +136,7 @@ fn noisy_transfer_matches_the_recording_even_at_tapered_frequencies() {
                 })
                 .sum()
         };
-        let expected = fourier(&source.inputs()[0].samples) / fourier(&source.playback().samples);
+        let expected = fourier(&input.samples) / fourier(&source.playback().samples);
 
         let point = result
             .transfer_function()

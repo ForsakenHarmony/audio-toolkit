@@ -4,7 +4,9 @@ mod rates;
 
 use std::sync::Arc;
 
-use audio_toolkit_measurement::{AnalysisError, SweepAnalysis, SweepCapture, TransferEstimate};
+use audio_toolkit_measurement::{
+    AnalysisError, SweepAnalysis, SweepCapture, TransferEstimate, TransferPoint,
+};
 use common::{loopback, settings};
 use rates::{settings_at_rate, RATES};
 
@@ -25,7 +27,7 @@ fn loopback_recovers_a_band_limited_unit_impulse() {
         // A band-limited pulse spreads over adjacent frames. Bound its
         // sidelobes after 1 ms to -52 dB relative to the unit peak.
         let sidelobe = measurement
-            .impulse
+            .impulse()
             .iter()
             .filter(|p| p.seconds >= 0.001)
             .map(|p| p.relative_amplitude.abs())
@@ -39,10 +41,16 @@ fn loopback_recovers_a_band_limited_unit_impulse() {
         assert!((end - 1.0..=end).contains(&transfer.last().unwrap().hz));
         // Include both tapered edges. A unit path must stay flat with zero phase.
         for point in transfer {
-            assert!(point.magnitude_db().unwrap().abs() < 0.1);
+            assert!(magnitude_db(point).abs() < 0.1);
             assert!(point.phase_radians().unwrap().abs() < 1e-5);
         }
     }
+}
+
+fn magnitude_db(point: &TransferPoint) -> f32 {
+    point
+        .magnitude_db()
+        .unwrap_or_else(|| panic!("missing magnitude at {} Hz", point.hz))
 }
 
 fn check_db(actual: f32, expected: f32) {
@@ -77,7 +85,7 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
                     .find(|point| (point.hz - hz).abs() < 0.1)
                     .unwrap();
 
-                check_db(point.magnitude_db().unwrap(), -12.0412);
+                check_db(magnitude_db(point), -12.0412);
 
                 let phase = -std::f64::consts::TAU * f64::from(point.hz) * 513. / f64::from(rate);
                 let error = f64::from(point.phase_radians().unwrap()) - phase;
@@ -92,7 +100,7 @@ fn two_tap_response_is_repeatable_from_fixed_samples() {
     let mut fake = loopback();
     let unit = SweepCapture::new(settings()).run(&mut fake).unwrap();
     let pulse = SweepAnalysis::new(1).analyze(&unit).unwrap();
-    let adjacent = pulse.impulse[1].relative_amplitude;
+    let adjacent = pulse.impulse()[1].relative_amplitude;
 
     fake.connections[0].impulse = vec![0.5, 0.25];
 
@@ -100,8 +108,8 @@ fn two_tap_response_is_repeatable_from_fixed_samples() {
     let first = SweepAnalysis::new(1).analyze(&source).unwrap();
 
     // Each tap contributes its symmetric pulse to the adjacent sample.
-    assert!((first.impulse[0].relative_amplitude - (0.5 + 0.25 * adjacent)).abs() < 0.001);
-    assert!((first.impulse[1].relative_amplitude - (0.25 + 0.5 * adjacent)).abs() < 0.001);
+    assert!((first.impulse()[0].relative_amplitude - (0.5 + 0.25 * adjacent)).abs() < 0.001);
+    assert!((first.impulse()[1].relative_amplitude - (0.25 + 0.5 * adjacent)).abs() < 0.001);
 
     // At 12 kHz (one quarter of the sample rate), the taps are in quadrature.
     let point = first
@@ -114,11 +122,11 @@ fn two_tap_response_is_repeatable_from_fixed_samples() {
     };
     assert!((ratio.re - 0.5).abs() < 1e-5);
     assert!((ratio.im + 0.25).abs() < 1e-5);
-    check_db(point.magnitude_db().unwrap(), -5.0515);
+    check_db(magnitude_db(point), -5.0515);
     assert!((point.phase_radians().unwrap() + 0.463648).abs() < 1e-5);
 
     let second = SweepAnalysis::new(1).analyze(&source).unwrap();
-    assert_eq!(first.impulse, second.impulse);
+    assert_eq!(first.impulse(), second.impulse());
     assert_eq!(first.transfer_function(), second.transfer_function());
 }
 
@@ -130,7 +138,11 @@ fn silence_has_zero_amplitude_and_negative_infinite_decibels() {
     let source = SweepCapture::new(settings()).run(&mut fake).unwrap();
     let response = SweepAnalysis::new(1).analyze(&source).unwrap();
 
-    assert!(response.impulse.iter().all(|p| p.relative_amplitude == 0.));
+    assert!(!response.impulse().is_empty());
+    assert!(response
+        .impulse()
+        .iter()
+        .all(|p| p.relative_amplitude == 0.));
     assert!(response
         .transfer_function()
         .iter()
@@ -162,10 +174,7 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
     assert!(Arc::ptr_eq(&source, measurement.source()));
     assert_eq!(measurement.source().inputs()[0].samples, original);
     assert!(measurement.source().inputs()[0].reached_full_scale);
-    check_db(
-        measurement.transfer_function()[100].magnitude_db().unwrap(),
-        32.0412,
-    );
+    check_db(magnitude_db(&measurement.transfer_function()[100]), 32.0412);
 }
 
 #[test]
@@ -180,8 +189,11 @@ fn the_default_tail_captures_a_14000_sample_delay_at_high_rates() {
     let source = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
     let result = SweepAnalysis::new(1).analyze(&source).unwrap();
 
-    check_db(20. * result.impulse[14_000].relative_amplitude.log10(), 0.);
-    assert_eq!(result.impulse[14_000].seconds, 14_000. / 192_000.);
+    check_db(
+        20. * result.impulse()[14_000].relative_amplitude.log10(),
+        0.,
+    );
+    assert_eq!(result.impulse()[14_000].seconds, 14_000. / 192_000.);
 }
 
 #[test]
@@ -196,7 +208,7 @@ fn the_last_tap_must_fit_in_the_tail() {
     let source = SweepCapture::new(request.clone()).run(&mut fake).unwrap();
     let result = SweepAnalysis::new(1).analyze(&source).unwrap();
 
-    assert!((result.impulse[480].relative_amplitude - 0.125).abs() < 0.001);
+    assert!((result.impulse()[480].relative_amplitude - 0.125).abs() < 0.001);
 
     fake.connections[0].impulse = vec![0., 40.];
     fake.connections[0].delay_frames += 1;

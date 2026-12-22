@@ -41,7 +41,9 @@ Apply a raised cosine from zero to one over 20–40 Hz and from one to zero
 over the top 10% of the upper frequency limit. Mirror the weighted bins
 by complex conjugation. Divide the unscaled inverse FFT by the sum of
 the taper weights over both halves of the spectrum. If no weight remains,
-analysis returns `InsufficientExcitation` and the recording stays available.
+`impulse()` is empty and `impulse_peak()` returns `None`. The transfer
+function and recording remain available. A silent input with adequate
+excitation still produces a full trace of zeros.
 
 An isolated sample-aligned delay then peaks at its signed gain at every
 tested rate. The pulse spans multiple frames. Nearby taps overlap, and a
