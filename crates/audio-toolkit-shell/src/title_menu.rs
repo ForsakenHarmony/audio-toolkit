@@ -4,6 +4,9 @@ use gpui::{
     deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Stateful, Window,
 };
 
+/// Title menus sit above workspace popups. Nested lists must paint above this layer.
+pub const POPUP_PRIORITY: usize = 2;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {
     Project,
@@ -165,8 +168,8 @@ impl Menus {
             .w_full()
             .h(height - px(TITLE_BAR_HEIGHT))
             .capture_any_mouse_down(move |_, window, cx| Self::set(&backdrop, None, window, cx));
-        row.child(deferred(outside).with_priority(2))
-            .child(deferred(popup).with_priority(2))
+        row.child(deferred(outside).with_priority(POPUP_PRIORITY))
+            .child(deferred(popup).with_priority(POPUP_PRIORITY))
     }
 }
 

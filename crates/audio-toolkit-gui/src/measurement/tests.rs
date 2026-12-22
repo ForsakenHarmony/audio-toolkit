@@ -709,6 +709,30 @@ fn the_device_chip_and_settings_open_the_same_audio_setup() {
 }
 
 #[test]
+fn host_options_paint_above_the_audio_setup_fields() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+
+    click(&mut ui, "audio-host");
+    let option = ui.debug_bounds("audio-host-option-0").unwrap().center();
+    assert!(ui.debug_bounds("project-rate").unwrap().contains(&option));
+
+    // Hit testing alone can succeed even when a deferred parent paints over its child.
+    let background = ui.update(|window, _| {
+        let point = option.scale(window.scale_factor());
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.bounds.contains(&point) && q.content_mask.bounds.contains(&point))
+            .max_by_key(|q| q.order)
+            .and_then(|q| q.background.as_solid())
+    });
+    let selected = audio_toolkit_theme::THEME.colors.selected();
+    assert_eq!(background, Some(gpui::rgb(selected).into()));
+}
+
+#[test]
 fn unavailable_pair_keeps_both_channel_selectors() {
     let (cx, window, mut ui) = setup();
 

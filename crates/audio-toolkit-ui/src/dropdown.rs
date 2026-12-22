@@ -22,6 +22,7 @@ pub struct Dropdown<'a> {
     label: &'static str,
     options: &'a [&'a str],
     selected: usize,
+    popup_priority: usize,
 }
 
 impl<'a> Dropdown<'a> {
@@ -38,7 +39,14 @@ impl<'a> Dropdown<'a> {
             label,
             options,
             selected,
+            popup_priority: 0,
         }
+    }
+
+    /// GPUI sorts deferred draws globally, even for lists inside another popup.
+    pub fn with_popup_priority(mut self, priority: usize) -> Self {
+        self.popup_priority = priority;
+        self
     }
 
     pub fn value(self) -> &'a str {
@@ -190,6 +198,7 @@ impl<'a> Dropdown<'a> {
             label,
             options: labels,
             selected,
+            popup_priority,
         } = self;
         let bounds = menu.bounds;
         let list = div()
@@ -268,5 +277,6 @@ impl<'a> Dropdown<'a> {
                 .snap_to_window_with_margin(px(3.))
                 .child(list),
         )
+        .with_priority(popup_priority)
     }
 }
