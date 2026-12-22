@@ -245,10 +245,8 @@ fn holding_tab_in_either_direction_stays_on_the_layout_bar() {
 }
 
 #[test]
-fn empty_project_ignores_c_and_accepts_channel_and_level_changes() {
+fn empty_project_accepts_channel_and_level_changes() {
     let (cx, window, mut ui) = setup();
-
-    ui.simulate_keystrokes("c");
 
     assert_eq!(
         cx.read(|cx| window.read(cx).unwrap().project.status()),
@@ -276,6 +274,60 @@ fn empty_project_ignores_c_and_accepts_channel_and_level_changes() {
 }
 
 #[test]
+fn c_starts_one_fake_sweep_and_escape_stops_it_before_restoring_a_tile() {
+    let (cx, window, mut ui) = setup();
+    let capture = ui.debug_bounds("capture-sweep").unwrap();
+
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    assert_eq!(ui.debug_bounds("stop-sweep").unwrap(), capture);
+    assert!(ui.debug_bounds("capture-sweep").is_none());
+    click(&mut ui, "stop-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("capture-activity").is_none());
+
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Maximize tile");
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    ui.simulate_keystrokes("escape");
+    finish_capture(&cx);
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+    assert!(ui.debug_bounds("pane-capture").is_none());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("capture-sweep").is_some());
+}
+
+#[test]
+fn capture_ignores_repeats_modifiers_menus_and_typing() {
+    let (cx, window, mut ui) = setup();
+    ui.simulate_event(KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("c").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    ui.simulate_keystrokes("ctrl-c cmd-c shift-c");
+    click(&mut ui, "settings");
+    ui.simulate_keystrokes("c escape");
+    click(&mut ui, "input");
+    ui.simulate_keystrokes("c escape");
+    click(&mut ui, "add-layout");
+    ui.simulate_keystrokes("c enter");
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Idle"
+    );
+    ui.simulate_keystrokes("c");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("magnitude").is_some());
+    assert!(ui.debug_bounds("impulse").is_some());
+}
+
+#[test]
 fn hiding_capture_during_a_sweep_preserves_progress_and_stop() {
     let (mut cx, window, mut ui) = setup();
     let job = window
@@ -291,10 +343,10 @@ fn hiding_capture_during_a_sweep_preserves_progress_and_stop() {
 
     let result = job.run(|_| {
         let mut ui = ui.borrow_mut();
-        if ui.debug_bounds("capture-sweep").is_some() {
+        if ui.debug_bounds("pane-capture").is_some() {
             click(&mut ui, "actions-capture");
             click(&mut ui, "Close tile");
-            assert!(ui.debug_bounds("capture-sweep").is_none());
+            assert!(ui.debug_bounds("pane-capture").is_none());
             assert!(ui.debug_bounds("Playing and recording · 0%").is_some());
             return;
         }
@@ -340,7 +392,7 @@ fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
 
     click(&mut ui, "actions-capture");
     click(&mut ui, "Close tile");
-    assert!(ui.debug_bounds("capture-sweep").is_none());
+    assert!(ui.debug_bounds("pane-capture").is_none());
     assert_eq!(ui.debug_bounds("capture-activity").unwrap(), activity);
     click(&mut ui, "stop");
     finish_capture(&cx);
@@ -350,7 +402,10 @@ fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
     assert!(ui.debug_bounds("stop").is_none());
     assert!(ui.debug_bounds("magnitude").is_none());
     assert!(ui.debug_bounds("impulse").is_none());
-    assert!(!cx.read(|cx| window.read(cx).unwrap().project.busy()));
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
 }
 
 #[test]
@@ -365,7 +420,7 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
     let activity = ui.debug_bounds("capture-activity").unwrap();
     let stop = ui.debug_bounds("stop").unwrap();
     assert_eq!(activity.center().x, px(500.));
-    assert!(stop.right() <= activity.right());
+    assert!(stop.right() < activity.left());
     assert!(activity.right() < ui.debug_bounds("calibration").unwrap().left());
     click(&mut ui, "stop");
     finish_capture(&cx);

@@ -5,7 +5,7 @@ use crate::capture::Setup;
 use audio_toolkit_measurement::Sweep;
 use audio_toolkit_tiling::{DropdownHost, TileId};
 use audio_toolkit_ui::{
-    action_button, caption_row, field, form_body, slider_field, Dropdown, Form, Linear, Slider,
+    caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form, Linear, Slider,
 };
 use gpui::{prelude::*, px, Context, Div, Window};
 
@@ -182,18 +182,22 @@ impl MeasurementWorkspace {
                 )
             });
 
+        let action = if self.project.can_stop() {
+            shortcut_button("stop-sweep", "Stop sweep", "Esc")
+                .aria_keyshortcuts("Escape")
+                .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx)))
+        } else {
+            shortcut_button("capture-sweep", "Capture sweep", "C")
+                .disabled(self.project.busy())
+                .on_click(cx.listener(|this, _, _, cx| this.capture(cx)))
+        };
         form_body()
             .id("capture-fields")
             .overflow_y_scroll()
             .child(routing)
             .child(form.heading("Stimulus"))
             .child(stimulus)
-            .child(
-                action_button("capture-sweep", "Capture sweep")
-                    .mt(px(form.gap * 2.))
-                    .disabled(self.project.busy())
-                    .on_click(cx.listener(|this, _, _, cx| this.capture(cx))),
-            )
+            .child(action.mt(px(form.gap * 2.)))
             .child(
                 caption_row()
                     .mt(px(form.gap))

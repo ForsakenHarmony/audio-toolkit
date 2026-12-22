@@ -73,11 +73,22 @@ impl MeasurementWorkspace {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
+            "c" if !event.is_held
+                && !event.keystroke.modifiers.modified()
+                && self.drag.is_none()
+                && !self.tiling().dragging() =>
+            {
+                self.capture(cx);
+            }
             "escape" if !event.is_held => {
                 if let Some(drag) = self.drag.take() {
                     self.set_level(drag.original());
                     cx.notify();
-                } else if self.tiling_mut().cancel_drag() || self.tiling_mut().restore() {
+                } else if self.tiling_mut().cancel_drag() {
+                    cx.notify();
+                } else if self.project.can_stop() {
+                    self.stop_sweep(cx);
+                } else if self.tiling_mut().restore() {
                     cx.notify();
                 }
             }
@@ -88,6 +99,11 @@ impl MeasurementWorkspace {
         }
         window.prevent_default();
         cx.stop_propagation();
+    }
+
+    fn stop_sweep(&self, cx: &mut Context<Self>) {
+        self.project.stop();
+        cx.notify();
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
