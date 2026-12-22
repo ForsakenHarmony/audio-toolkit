@@ -13,10 +13,9 @@ mod input;
 mod input_block;
 mod recording;
 mod sweep;
+mod transfer;
 
-pub use analysis::{
-    AnalysisError, ChannelRole, ImpulsePoint, MagnitudePoint, Measurement, SweepAnalysis,
-};
+pub use analysis::{AnalysisError, ChannelRole, ImpulsePoint, Measurement, SweepAnalysis};
 pub use backend::*;
 pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
 pub use control::{CaptureControl, Progress};
@@ -24,3 +23,4 @@ pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
 pub use input_block::{InputBlock, InputSample};
 pub use recording::*;
 pub use sweep::{SignalGenerator, Sweep, SweepError, SweepGenerator, SweepSettings};
+pub use transfer::{TransferEstimate, TransferPoint};

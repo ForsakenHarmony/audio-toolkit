@@ -1,21 +1,28 @@
 mod common;
+#[path = "stream/noise.rs"]
+mod noise;
+#[path = "common/rates.rs"]
+mod rates;
 
 use std::time::Duration;
 
 use audio_toolkit_measurement::{
-    AnalysisError, CaptureError, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, FakeError,
-    FakeStream, InputBlock, PrepareError, Progress, RequiredChannels, SweepAnalysis, SweepCapture,
+    AnalysisError, CaptureError, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream,
+    FakeBackend, FakeError, FakeStream, InputBlock, PrepareError, Progress, RequiredChannels,
+    SweepAnalysis, SweepCapture,
 };
 use common::{loopback, settings};
 
 /// Wrap the loopback stream to supply timing, distortion and input errors.
 struct Input<F> {
+    fake: FakeBackend,
     on_prepare: Box<dyn Fn(&mut DuplexInfo)>,
     process: F,
 }
 
 fn input<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>>(process: F) -> Input<F> {
     Input {
+        fake: loopback(),
         on_prepare: Box::new(|_| {}),
         process,
     }
@@ -46,7 +53,7 @@ impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError> + Clone> D
             }
         );
 
-        let inner = loopback().prepare(config, required)?;
+        let inner = self.fake.prepare(config, required)?;
         let mut metadata = inner.streams().clone();
         metadata.input.first_sample_time = Some(Duration::from_secs(3));
         metadata.output.first_sample_time = Some(Duration::from_secs(4));
@@ -101,7 +108,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
     let result = SweepAnalysis::new(1).analyze(&source).unwrap();
 
     let late = result
-        .impulse
+        .impulse()
         .iter()
         .filter(|p| p.seconds > 0.01)
         .map(|p| p.relative_amplitude.abs())
@@ -109,7 +116,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
     assert!(late < 0.001, "unexpected late peak {late}");
 
     let sweep = source.playback().sweep;
-    assert_eq!(result.impulse.len(), sweep.tail_frames() + 1);
+    assert_eq!(result.impulse().len(), sweep.tail_frames() + 1);
 }
 
 #[test]
@@ -326,4 +333,26 @@ fn positive_pcm_full_scale_survives_conversion_and_later_quiet_blocks() {
     assert_eq!(input.samples[0], 32_767.0 / 32_768.0);
     assert!(input.samples[1..].iter().all(|&sample| sample == 0.0));
     assert!(input.reached_full_scale);
+}
+
+#[test]
+fn samples_at_the_end_cannot_establish_truncation_without_backend_evidence() {
+    // This wrapper, like hardware, has no way to report pending acoustic arrivals.
+    let mut backend = input(|_, frames| Ok(frames));
+    backend.fake.connections[0].delay_frames = 481;
+    let mut request = settings();
+    request.sweep.tail = Duration::from_millis(10);
+
+    let recording = SweepCapture::new(request).run(&mut backend).unwrap();
+
+    let input = &recording.inputs()[0];
+    assert_ne!(*input.samples.last().unwrap(), 0.);
+    assert!(!input.truncated);
+
+    let result = SweepAnalysis::new(1).analyze(&recording).unwrap();
+
+    // The true unit peak lies one frame beyond the reported interval.
+    let peak = result.impulse_peak().unwrap();
+    assert!(peak.seconds <= 0.010);
+    assert!(peak.relative_amplitude.abs() < 0.5);
 }

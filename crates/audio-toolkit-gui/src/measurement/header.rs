@@ -86,7 +86,8 @@ impl MeasurementWorkspace {
             ));
         }
         let value = if magnitude {
-            magnitude_at(m, self.cursor_hz).map(|p| format!("{:+.2} dB", p.value))
+            magnitude_at(m.transfer_function(), self.cursor_hz)
+                .map(|p| format!("{:+.2} dB", p.value))
         } else {
             m.impulse_peak()
                 .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))

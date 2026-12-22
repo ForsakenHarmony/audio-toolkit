@@ -29,3 +29,10 @@ audio-toolkit-tiling = { path = "crates/audio-toolkit-tiling" }
 audio-toolkit-ui = { path = "crates/audio-toolkit-ui" }
 gpui = { package = "gpui-fast", version = "0.1.23" }
 gpui_platform = { package = "gpui-fast-platform", version = "0.1.23", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
+
+# Speed up UI rendering and sweep analysis while keeping workspace crates quick to rebuild.
+[profile.dev.package.gpui-fast]
+opt-level = 2
+
+[profile.dev.package.rustfft]
+opt-level = 2

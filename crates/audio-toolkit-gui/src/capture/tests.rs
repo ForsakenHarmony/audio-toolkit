@@ -32,7 +32,10 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
     assert_eq!(result.source().playback().output.index, 1);
     assert_eq!(result.source().playback().sweep.settings().peak_dbfs, -6.);
     assert!((result.impulse_peak().unwrap().seconds - 0.01).abs() < 0.00003);
-    assert!(!result.magnitude.is_empty());
+    assert!(result
+        .transfer_function()
+        .iter()
+        .any(|point| point.magnitude_db().is_some_and(f32::is_finite)));
 }
 
 #[test]
