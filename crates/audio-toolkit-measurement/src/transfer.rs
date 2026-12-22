@@ -28,7 +28,7 @@ impl TransferPoint {
         self.measured().map(|ratio| 20. * ratio.norm().log10())
     }
 
-    /// Wrapped phase in radians, including the uncalibrated path delay.
+    /// Phase angle in radians (−π to π), including uncalibrated path delay.
     /// Undefined for silence or insufficient excitation.
     pub fn phase_radians(&self) -> Option<f32> {
         self.measured()

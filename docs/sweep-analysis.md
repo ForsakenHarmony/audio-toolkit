@@ -21,7 +21,8 @@ and padding. Use this ratio for processing, magnitude and phase.
 | Zero | `NoExcitation` | Both return `None` |
 
 Draw a gap for missing values. A measured zero response has magnitude −∞ dB
-and undefined phase. Phase is wrapped to ±π and retains the path delay.
+and undefined phase. The phase angle ranges from −π to π radians and
+includes the uncalibrated path delay.
 Excitation describes playback only. A disconnected input can still give a
 noisy ratio even when playback is strong.
 
