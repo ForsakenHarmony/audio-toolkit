@@ -330,6 +330,10 @@ impl DuplexStream for CpalStream {
         self.transfer(output, input).map_err(|e| self.error(e))
     }
 
+    fn drain_output(&mut self) -> Result<(), CpalError> {
+        self.worker.drain_output().map_err(|e| self.error(e))
+    }
+
     fn configure_sweep(&mut self, sweep: Sweep, control: &CaptureControl) {
         self.worker
             .configure(sweep.frames(), sweep.tail_frames(), control);

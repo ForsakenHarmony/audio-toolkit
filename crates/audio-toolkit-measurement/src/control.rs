@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex};
 pub enum Progress {
     Ready,
     Preparing,
-    /// Frames accepted before the current block. Finishing means all frames are in.
+    /// Complete input frames accepted. At `total`, queued playback may still be draining.
     Recording {
         frames: usize,
         total: usize,
     },
-    /// Every frame has been accepted. Closing the stream cannot cancel the recording.
+    /// Input and playback are complete. Closing the stream cannot cancel the recording.
     Finishing,
     Stopping,
     Cancelled,

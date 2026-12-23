@@ -201,15 +201,18 @@ fn record_blocks<S: DuplexStream>(
 
         inputs.append(&input);
         frames += frame_count;
-        let next = if frames == total {
-            Progress::Finishing
-        } else {
-            Progress::Recording { frames, total }
-        };
-        if !control.publish_block(next, SamplePeak::measure(playback_block), &inputs.levels) {
+        if !control.publish_block(
+            Progress::Recording { frames, total },
+            SamplePeak::measure(playback_block),
+            &inputs.levels,
+        ) {
             return Err(CaptureError::Cancelled);
         }
     }
 
+    stream.drain_output().map_err(CaptureError::Backend)?;
+    if !control.advance(Progress::Finishing) {
+        return Err(CaptureError::Cancelled);
+    }
     Ok(())
 }

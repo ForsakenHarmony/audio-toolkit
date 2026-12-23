@@ -81,6 +81,7 @@ const OUTPUT_SAMPLES: usize = OUTPUT_FRAMES.div_ceil(256) * 256 * 2;
 enum Scenario {
     #[default]
     Loopback,
+    StopDuringDrain,
     Stop,
     LatePlayback,
     StartFailure,
@@ -172,9 +173,11 @@ where
                                 .take()
                                 .expect("output must start before capture");
                             match scenario {
-                                Scenario::Loopback => {
+                                Scenario::Loopback | Scenario::StopDuringDrain => {
+                                    let stop = matches!(scenario, Scenario::StopDuringDrain)
+                                        .then_some(control);
                                     *playback.borrow_mut() = Some(std::thread::spawn(move || {
-                                        loopback(input, output, last_sample)
+                                        loopback(input, output, last_sample, stop)
                                     }));
                                 }
                                 Scenario::Stop => control.stop(),
@@ -228,6 +231,7 @@ fn loopback<T: InputSample + cpal::Sample + cpal::FromSample<f32>>(
     mut input: buffers::Input,
     mut output: buffers::Output,
     last_sample: Option<T>,
+    stop_during_drain: Option<CaptureControl>,
 ) -> Vec<f32> {
     // At 1 kHz each frame is one millisecond. The DAC holds another ten frames.
     let mut data = vec![99.; OUTPUT_SAMPLES];
@@ -263,6 +267,16 @@ fn loopback<T: InputSample + cpal::Sample + cpal::FromSample<f32>>(
         for part in native.chunks(374) {
             input.capture(part, input_at(8000 + captured as u64));
             captured += part.len() / 2;
+        }
+        if let Some(control) = stop_during_drain.as_ref().filter(|_| captured >= FRAMES) {
+            // Stall the DAC with silence still queued until the last input is visible.
+            while matches!(control.progress(), Progress::Recording { frames, total } if frames < total)
+            {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            control.stop();
+            break;
         }
     }
     data
@@ -387,6 +401,28 @@ fn progress_keeps_native_flags_on_the_last_frame_of_the_selected_input() {
             check(sample, sample, hit);
         }
     }
+}
+
+#[test]
+fn stop_during_output_drain_keeps_the_final_input_hit_but_discards_the_recording() {
+    let job = sweep();
+    let control = job.control();
+    let mut driver = Driver {
+        control: Some(control.clone()),
+        scenario: Scenario::StopDuringDrain,
+        last_sample: Some(i16::MAX),
+        ..Driver::default()
+    };
+
+    let result = job.run(&mut driver);
+    driver.playback.borrow_mut().take().unwrap().join().unwrap();
+    let update = control.snapshot();
+
+    assert!(matches!(result, Err(CaptureError::Cancelled)));
+    assert_eq!(*driver.closed.borrow(), [Progress::Stopping; 2]);
+    assert_eq!(update.progress, Progress::Cancelled);
+    assert_eq!(update.inputs[0].full_scale_blocks, 1);
+    assert_eq!(update.inputs[0].peak.amplitude(), 32767. / 32768.);
 }
 
 #[test]
