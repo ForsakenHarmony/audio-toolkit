@@ -120,3 +120,29 @@ fn progress_reports_the_previous_block_in_selection_order_and_keeps_brief_hits()
     assert!(recording.inputs()[0].reached_full_scale);
     assert!(!recording.inputs()[1].reached_full_scale);
 }
+
+#[test]
+fn stop_during_the_last_exchange_discards_the_recording_but_keeps_the_hit() {
+    let job = SweepCapture::new(settings());
+    let control = job.control();
+    let stop = control.clone();
+    let mut backend = input(move |block, count| {
+        let Progress::Recording { frames, total } = stop.progress() else {
+            unreachable!()
+        };
+        if frames + count == total {
+            *block.samples.last_mut().unwrap() = -1.;
+            block.check_float_samples();
+            stop.stop();
+        }
+        Ok(count)
+    });
+
+    let result = job.run(&mut backend);
+    let update = control.snapshot();
+
+    assert!(matches!(result, Err(super::CaptureError::Cancelled)));
+    assert_eq!(update.progress, Progress::Cancelled);
+    assert_eq!(update.inputs[0].full_scale_blocks, 1);
+    assert_eq!(update.inputs[0].peak.amplitude(), 1.);
+}

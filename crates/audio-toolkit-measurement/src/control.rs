@@ -44,6 +44,16 @@ pub struct CaptureProgress {
     pub inputs: Vec<InputLevel>,
 }
 
+impl CaptureProgress {
+    fn advance(&mut self, next: Progress) -> bool {
+        if self.progress == Progress::Stopping {
+            return false;
+        }
+        self.progress = next;
+        true
+    }
+}
+
 /// Per-run control for any caller. Reading the latest value never consumes
 /// it. Neither a slow observer nor a dropped controller queues work.
 #[derive(Clone, Debug)]
@@ -77,7 +87,7 @@ impl CaptureControl {
 
     // Only the coordinator writes progress. Never hold the lock during I/O.
     pub(crate) fn advance(&self, next: Progress) -> bool {
-        self.publish(next, |_| {})
+        self.0.lock().unwrap().advance(next)
     }
 
     pub(crate) fn publish_block(
@@ -86,21 +96,11 @@ impl CaptureControl {
         playback: SamplePeak,
         inputs: &[InputLevel],
     ) -> bool {
-        self.publish(next, |state| {
-            state.playback = playback;
-            state.inputs.copy_from_slice(inputs);
-        })
-    }
-
-    fn publish(&self, next: Progress, update: impl FnOnce(&mut CaptureProgress)) -> bool {
         let mut state = self.0.lock().unwrap();
-        if state.progress == Progress::Stopping {
-            return false;
-        }
-
-        update(&mut state);
-        state.progress = next;
-        true
+        // Stop discards the recording, but the device already delivered this block.
+        state.playback = playback;
+        state.inputs.copy_from_slice(inputs);
+        state.advance(next)
     }
 
     // Publish a terminal state only after the backend stream has dropped.
