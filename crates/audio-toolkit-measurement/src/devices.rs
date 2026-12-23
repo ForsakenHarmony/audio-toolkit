@@ -187,5 +187,10 @@ fn alsa_card(id: &str) -> Result<&str, RouteError> {
     if card.is_empty() || card.contains(',') || pcm.parse::<u32>().is_err() {
         return Err(RouteError::Indirect);
     }
-    Ok(card)
+    // snd_card_get_index reads one or two digits with %i. Only 00..07
+    // are unambiguous zero-padded indices. Longer tokens can be card IDs.
+    match card.as_bytes() {
+        [b'0', b'0'..=b'7'] => Ok(&card[1..]),
+        _ => Ok(card),
+    }
 }

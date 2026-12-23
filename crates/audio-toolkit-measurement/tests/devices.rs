@@ -233,6 +233,31 @@ fn incomplete_layouts_explain_why_a_reported_rate_or_channel_is_blocked() {
 }
 
 #[test]
+fn alsa_pairs_zero_padded_indices_without_rewriting_device_ids() {
+    let input = "hw:CARD=01,DEV=0";
+    let output = "hw:CARD=1,DEV=2";
+    let host = split("ALSA", input, output);
+
+    let route = host.route(input, output, 48_000, CHANNELS).unwrap();
+
+    assert_eq!(route.config.input_device, input);
+    assert_eq!(route.config.output_device, output);
+}
+
+#[test]
+fn alsa_does_not_guess_at_ambiguous_indices_or_symbolic_ids() {
+    for (a, b) in [("08", "8"), ("001", "1"), ("01USB", "1USB")] {
+        let input = format!("hw:CARD={a},DEV=0");
+        let output = format!("hw:CARD={b},DEV=2");
+        let host = split("ALSA", &input, &output);
+
+        let result = host.route(&input, &output, 48_000, CHANNELS);
+
+        assert!(matches!(result, Err(RouteError::DifferentCardIds)));
+    }
+}
+
+#[test]
 fn direct_alsa_devices_can_share_a_symbolic_card_id() {
     let input = "hw:CARD=PCH,DEV=0";
     let output = "hw:CARD=PCH,DEV=2";
