@@ -3,9 +3,8 @@ use crate::{
     Host, Pane, Rect, Tile, Viewport, TILE_HEADER_HEIGHT,
 };
 use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, svg, Context, Div, IntoElement};
-
-const DOWN: &[u8] = include_bytes!("../assets/icons/pane-down.svg");
+use audio_toolkit_ui::menu_chevron;
+use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 pub const COMPACT_WIDTH: f32 = 180.;
 
@@ -29,23 +28,7 @@ pub fn setting(value: &'static str) -> Div {
 }
 
 pub fn compact_setting(value: &'static str) -> Div {
-    row()
-        .gap(px(4.))
-        .rounded(px(THEME.radius.control))
-        .child(value)
-        .child(down(false))
-}
-
-fn down(active: bool) -> impl IntoElement {
-    svg()
-        .data(DOWN)
-        .size(px(9.))
-        .flex_none()
-        .text_color(rgb(if active {
-            THEME.colors.accent
-        } else {
-            THEME.colors.muted
-        }))
+    audio_toolkit_ui::dropdown_label(value)
 }
 
 fn grip() -> Div {
@@ -105,7 +88,7 @@ pub(crate) trait Header: Host {
             .min_w(px(pane.title_min_width(rect.w)))
             .rounded(px(THEME.radius.control))
             .child(div().min_w_0().truncate().child(pane.name()))
-            .child(down(active));
+            .child(menu_chevron(active));
         let name = audio_toolkit_ui::menu_trigger(
             name,
             format!("{} tile type", pane.name()),

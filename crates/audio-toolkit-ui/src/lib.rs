@@ -18,13 +18,15 @@ mod switch;
 mod tooltip;
 
 pub use button::{action_button, button, shortcut_button};
-pub use dropdown::{Dropdown, OpenDropdown};
+pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
 pub use field::{caption_row, control_bounds, field, leader, row, slider_field};
 pub use form::{form_body, Form};
 pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
 pub use navigation::Navigation;
-pub use popup_menu::{menu_trigger, MenuItem, MenuSpec, PopupMenu};
+pub use popup_menu::{
+    menu_chevron, menu_row, menu_surface, menu_trigger, MenuItem, MenuSpec, PopupMenu,
+};
 pub use scale::{Linear, Logarithmic, Scale};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;

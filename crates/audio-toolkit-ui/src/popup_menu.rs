@@ -6,6 +6,46 @@ use gpui::{
     KeyDownEvent, MouseButton, Pixels, Point, Role, Stateful, Window,
 };
 
+pub fn menu_surface() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(1.))
+        .occlude()
+        .p(px(2.))
+        .rounded(px(THEME.radius.menu))
+        .border_1()
+        .border_color(rgb(THEME.colors.strong_border))
+        .bg(rgb(THEME.colors.raised))
+        .text_size(px(THEME.font.body))
+        .line_height(px(THEME.font.body_line))
+        .text_color(rgb(THEME.colors.text))
+        .whitespace_nowrap()
+        .shadow_lg()
+}
+
+pub fn menu_row() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(18.))
+        .px(px(6.))
+        .gap(px(5.))
+        .rounded(px(THEME.radius.small))
+}
+
+pub fn menu_chevron(active: bool) -> impl IntoElement {
+    svg()
+        .data(include_bytes!("../assets/field-down.svg"))
+        .size(px(9.))
+        .flex_none()
+        .text_color(rgb(if active {
+            THEME.colors.accent
+        } else {
+            THEME.colors.muted
+        }))
+}
+
 /// A header button opens its menu on press. The outside-press handler dismisses
 /// an already open menu before the trigger's mouse-up event.
 pub fn menu_trigger<T: 'static>(
@@ -153,20 +193,11 @@ impl<A: 'static> gpui::Focusable for PopupMenu<A> {
 
 impl<A: Copy + 'static> Render for PopupMenu<A> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = div()
+        let list = menu_surface()
             .id(self.spec.label)
             .role(Role::Menu)
             .aria_label(self.spec.label)
-            .flex()
-            .flex_col()
-            .p(px(4.))
             .w(px(self.spec.width))
-            .rounded(px(THEME.radius.menu))
-            .shadow_lg()
-            .bg(rgb(THEME.colors.raised))
-            .border_1()
-            .border_color(rgb(THEME.colors.strong_border))
-            .occlude()
             .track_focus(&self.focus)
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -179,17 +210,11 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
             .children(self.spec.items.iter().enumerate().map(|(index, item)| {
                 let selector = item.selector.clone();
                 let action = item.action;
-                let row = div()
+                let row = menu_row()
                     .id(item.label)
                     .debug_selector(move || selector)
                     .role(Role::MenuItem)
                     .aria_label(item.label)
-                    .flex()
-                    .items_center()
-                    .h(px(22.))
-                    .px(px(8.))
-                    .gap(px(8.))
-                    .rounded(px(THEME.radius.control))
                     .when(self.spec.highlighted == Some(index), |s| {
                         s.aria_active_descendant().bg(rgb(THEME.colors.selected()))
                     })
