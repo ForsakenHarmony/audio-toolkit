@@ -23,7 +23,6 @@ impl AudioToolkitApp {
         let offset = live.arrival - delay;
         form_body()
             .id("transfer-fields")
-            .overflow_y_scroll()
             .child(
                 spacing
                     .group()
@@ -110,6 +109,7 @@ impl AudioToolkitApp {
                     })
                     .mt(px(spacing.gap * 2.)),
             )
+            .map(audio_toolkit_ui::scrollable)
     }
 
     fn field(

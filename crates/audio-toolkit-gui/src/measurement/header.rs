@@ -112,6 +112,7 @@ impl MeasurementWorkspace {
     }
 
     fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
+        let color = self.trace_color();
         let value = if magnitude {
             magnitude_at(m.transfer_function(), self.cursor_hz)
                 .map(|p| format!("{:+.2} dB", p.value))
@@ -120,16 +121,13 @@ impl MeasurementWorkspace {
                 .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))
         };
         [
-            swatch(THEME.colors.signal, false),
+            swatch(color, false),
             div()
                 .min_w_0()
                 .truncate()
                 .text_color(rgb(THEME.colors.text))
                 .child(self.legend_name(m, width)),
-            div()
-                .flex_none()
-                .text_color(rgb(THEME.colors.signal))
-                .children(value),
+            div().flex_none().text_color(rgb(color)).children(value),
         ]
     }
 }

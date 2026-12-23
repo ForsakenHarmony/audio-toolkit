@@ -1,0 +1,77 @@
+//! Vertical tile scrolling. The thumb overlays the edge without changing layout.
+use audio_toolkit_theme::THEME;
+use gpui::{div, prelude::*, px, rgb, App, Div, Element, ScrollHandle, Stateful, Window};
+use gpui_base::{Scrollbar, ScrollbarMode};
+
+pub fn scrollable(content: Stateful<Div>) -> Stateful<Div> {
+    scroll_container(content, None)
+}
+
+pub fn tracked_scrollable(content: Stateful<Div>, handle: &ScrollHandle) -> Stateful<Div> {
+    scroll_container(content, Some(handle.clone()))
+}
+
+fn scroll_container(content: Stateful<Div>, handle: Option<ScrollHandle>) -> Stateful<Div> {
+    // Scope the handle to this copy of the tile and the content it displays.
+    div()
+        .id(Element::id(&content).expect("scrollable content has an id"))
+        .size_full()
+        .flex_1()
+        .min_h_0()
+        .child(ScrollBody { content, handle })
+}
+
+#[derive(IntoElement)]
+struct ScrollBody {
+    content: Stateful<Div>,
+    handle: Option<ScrollHandle>,
+}
+
+impl RenderOnce for ScrollBody {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let handle = self.handle.unwrap_or_else(|| {
+            window
+                .use_state(cx, |_, _| ScrollHandle::new())
+                .read(cx)
+                .clone()
+        });
+        let hover = window.use_state(cx, |_, _| false);
+        let hovered = *hover.read(cx);
+        let bar = Scrollbar::vertical(&handle)
+            .mode(ScrollbarMode::Always)
+            .styles(|s| {
+                s.track(|t| t.width(px(8.)))
+                    .thumb(|t| {
+                        t.radius(px(3.))
+                            // A split Project tile can have less than 48 px of track.
+                            .min_length(px(18.))
+                            .inset(px(2.))
+                            .width(px(if hovered { 5. } else { 2. }))
+                            .bg(rgb(if hovered {
+                                THEME.colors.faint
+                            } else {
+                                THEME.colors.strong_border
+                            }))
+                    })
+                    .thumb_hover(|t| t.width(px(5.)).bg(rgb(THEME.colors.label)))
+                    .thumb_active(|t| t.width(px(5.)).bg(rgb(THEME.colors.text)))
+            });
+        div()
+            .id("scroll-viewport")
+            .relative()
+            .size_full()
+            .on_hover(move |inside, _, cx| {
+                hover.update(cx, |state, cx| {
+                    *state = *inside;
+                    cx.notify();
+                })
+            })
+            .child(
+                self.content
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&handle),
+            )
+            .child(bar)
+    }
+}

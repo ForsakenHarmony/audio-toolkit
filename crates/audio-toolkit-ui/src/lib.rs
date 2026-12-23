@@ -13,6 +13,7 @@ mod inline_editor;
 mod navigation;
 mod popup_menu;
 mod scale;
+mod scroll;
 mod slider;
 mod swatch;
 mod switch;
@@ -31,8 +32,11 @@ pub use popup_menu::{
     menu_chevron, menu_row, menu_surface, menu_trigger, MenuItem, MenuSpec, PopupMenu,
 };
 pub use scale::{Linear, Logarithmic, Scale};
+pub use scroll::{scrollable, tracked_scrollable};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
 pub use tooltip::tooltip_label;
-pub use tree::{selection_tree, tree_header, tree_item, tree_row, tree_value};
+pub use tree::{
+    selection_tree, tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value,
+};

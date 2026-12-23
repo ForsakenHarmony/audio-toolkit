@@ -1,5 +1,62 @@
 use super::*;
 
+fn drag_thumb(
+    ui: &mut VisualTestContext,
+    start: gpui::Point<gpui::Pixels>,
+    end: gpui::Point<gpui::Pixels>,
+) {
+    ui.simulate_mouse_move(start, None, Default::default());
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+}
+
+#[test]
+fn dragging_the_inspector_scrollbar_leaves_space_below_the_last_field() {
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+
+        let pane = ui.debug_bounds("pane-inspector").unwrap();
+        let start = gpui::point(pane.right() - px(4.), pane.top() + px(36.));
+        let end = gpui::point(start.x, pane.bottom() - px(2.));
+        drag_thumb(&mut ui, start, end);
+        cx.run_until_parked();
+
+        let last = ui.debug_bounds("Min. round trip").unwrap();
+        assert!(last.bottom() <= pane.bottom() - px(16.));
+        assert!(last.bottom() > pane.bottom() - px(30.));
+    }
+}
+
+#[test]
+fn collapsing_measurements_keeps_the_selection_and_capture_reopens_the_group() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    click(&mut ui, "Measurements");
+
+    assert!(ui.debug_bounds("sweep-1").is_none());
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("Actual rate").is_some());
+
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("sweep-1").is_some());
+    assert!(ui.debug_bounds("sweep-2").is_some());
+    assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("left");
+    assert!(ui.debug_bounds("sweep-2").is_none());
+    ui.simulate_keystrokes("right up");
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+}
+
 #[test]
 fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
     for (width, height) in [(1000., 610.), (1440., 900.)] {
@@ -211,6 +268,16 @@ fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
     let upper_row = gpui::point(last.center().x, upper_bottom - last.size.height * 0.5);
     ui.simulate_click(upper_row, Default::default());
 
+    assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
+
+    let start = gpui::point(tree.right() - px(4.), tree.bottom() - px(8.));
+    let end = gpui::point(start.x, tree.top() + px(42.));
+    drag_thumb(&mut ui, start, end);
+    cx.run_until_parked();
+
+    let folder = ui.debug_bounds("Measurements").unwrap();
+    assert!(folder.top() > tree.top() + px(30.));
+    assert!(folder.bottom() <= tree.bottom());
     assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
 }
 

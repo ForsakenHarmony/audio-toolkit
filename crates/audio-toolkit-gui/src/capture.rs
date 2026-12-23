@@ -22,6 +22,7 @@ pub struct Project {
 pub struct SweepItem {
     pub recording: Arc<SweepRecording>,
     pub analysis: Analysis,
+    pub color: u32,
 }
 
 pub enum Analysis {
@@ -155,9 +156,14 @@ impl Project {
         match result {
             Ok(recording) => {
                 let index = self.sweeps.len();
+                // Every sweep has a visible swatch, including failed analyses.
+                let color = audio_toolkit_theme::palette::distinct_color(
+                    self.sweeps.iter().map(|item| (item.color, true)),
+                );
                 self.sweeps.push(SweepItem {
                     recording: recording.clone(),
                     analysis: Analysis::Pending,
+                    color,
                 });
                 self.selection = Some(index);
                 self.state = State::Analyzing(index);

@@ -20,6 +20,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+color = "0.3.3"
 audio-toolkit-measurement = { path = "crates/audio-toolkit-measurement" }
 audio-toolkit-gui = { path = "crates/audio-toolkit-gui" }
 audio-toolkit-plots = { path = "crates/audio-toolkit-plots" }

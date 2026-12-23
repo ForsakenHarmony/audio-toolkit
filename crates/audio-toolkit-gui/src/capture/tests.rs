@@ -130,6 +130,7 @@ fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
 fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     let mut project = Project::default();
     let original = project.capture_with_analysis_failure();
+    let original_color = project.selected().unwrap().color;
     let samples = original.inputs()[0].samples.clone();
 
     assert!(project.selected().unwrap().error().is_some());
@@ -139,6 +140,7 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     let quiet = project.captured(second).unwrap();
     project.analyzed(analyze(&quiet));
 
+    assert_ne!(project.selected().unwrap().color, original_color);
     assert!(project.retry().is_none());
 
     project.select(0);
@@ -161,6 +163,7 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     project.select(0);
 
     let restored = project.measurement().unwrap().source();
+    assert_eq!(project.selected().unwrap().color, original_color);
     assert!(Arc::ptr_eq(&original, restored));
     assert_eq!(restored.inputs()[0].samples, samples);
     assert!(restored.inputs()[0].reached_full_scale);

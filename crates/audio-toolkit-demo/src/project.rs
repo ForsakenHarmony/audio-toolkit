@@ -5,7 +5,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::{tree_header, tree_item, tree_row, tree_value};
+use audio_toolkit_ui::{tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value};
 use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
 
 #[derive(Default)]
@@ -83,8 +83,7 @@ impl AudioToolkitApp {
             .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.tree.scroll)
+            .pr(px(7.))
             .child(self.folder(
                 Folder::Project,
                 self.workspace.project().unwrap_or("No project").to_owned(),
@@ -117,7 +116,10 @@ impl AudioToolkitApp {
             .flex_col()
             .size_full()
             .child(header)
-            .child(tree)
+            .child(audio_toolkit_ui::tracked_scrollable(
+                tree,
+                &self.tree.scroll,
+            ))
             .child(buttons)
     }
 
@@ -129,43 +131,17 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let collapsed = self.tree.collapsed.contains(&id);
-        let name = name.into();
+        let folder = tree_folder(("folder", id as usize), name, !collapsed).on_click(cx.listener(
+            move |this, _, _, cx| {
+                if !this.tree.collapsed.remove(&id) {
+                    this.tree.collapsed.insert(id);
+                }
+                cx.notify();
+            },
+        ));
         div()
-            .child(
-                row()
-                    .id(("folder", id as usize))
-                    .role(gpui::Role::TreeItem)
-                    .aria_label(name.clone())
-                    .aria_expanded(!collapsed)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.tree.collapsed.remove(&id) {
-                            this.tree.collapsed.insert(id);
-                        }
-                        cx.notify();
-                    }))
-                    .px(px(4.))
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .w(px(9.))
-                            .text_center()
-                            .text_color(rgb(THEME.colors.label))
-                            .text_size(px(THEME.font.small))
-                            .child(if collapsed { "▸" } else { "▾" }),
-                    )
-                    .child(div().min_w_0().truncate().child(name)),
-            )
-            .when(!collapsed, |el| {
-                el.child(
-                    content
-                        .ml(px(7.))
-                        .border_l_1()
-                        .border_color(rgb(THEME.colors.border))
-                        .pl(px(1.)),
-                )
-            })
+            .child(folder)
+            .when(!collapsed, |el| el.child(tree_branch(content)))
     }
 
     fn leaf(

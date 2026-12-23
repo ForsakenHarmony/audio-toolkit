@@ -9,7 +9,6 @@ publish.workspace = true
 gpui_platform.workspace = true
 audio-toolkit-shell.workspace = true
 audio-toolkit-theme.workspace = true
-color = "0.3.3"
 gpui.workspace = true
 audio-toolkit-plots.workspace = true
 audio-toolkit-tiling.workspace = true
@@ -17,5 +16,6 @@ audio-toolkit-ui.workspace = true
 image = { version = "0.25", default-features = false }
 
 [dev-dependencies]
+color.workspace = true
 gpui_platform = { workspace = true, features = ["test-support"] }
 serde_json = "1"

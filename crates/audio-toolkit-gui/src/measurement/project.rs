@@ -28,18 +28,23 @@ impl MeasurementWorkspace {
                 .child("No sweeps yet")
                 .into_any_element()
         } else {
-            let rows = sweeps
-                .iter()
-                .enumerate()
-                .map(|(index, item)| self.sweep_row(index, item, compact, cx))
-                .collect::<Vec<_>>();
+            let rows = (!self.measurements_collapsed).then(|| {
+                sweeps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| self.sweep_row(index, item, compact, cx))
+                    .collect::<Vec<_>>()
+            });
             selection_tree(
-                "sweeps",
-                "Project sweeps",
+                "Measurements",
                 rect.h,
                 self.project.selection(),
                 rows,
                 Self::select_sweep,
+                |this, cx| {
+                    this.measurements_collapsed = !this.measurements_collapsed;
+                    cx.notify();
+                },
                 cx,
             )
             .into_any_element()
@@ -86,13 +91,7 @@ impl MeasurementWorkspace {
         .debug_selector(move || format!("sweep-{number}"))
         .when(compact, |row| row.gap(px(3.)))
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
-        .child(
-            div()
-                .w(px(4.))
-                .h(px(12.))
-                .flex_none()
-                .bg(rgb(THEME.colors.signal)),
-        )
+        .child(div().w(px(4.)).h(px(12.)).flex_none().bg(rgb(item.color)))
         .child(if compact {
             let id = format!("#{number}");
             div()

@@ -25,6 +25,7 @@ pub(crate) struct MeasurementWorkspace {
     menu: Option<OpenMenu>,
     show_shortcuts: bool,
     project: Project,
+    measurements_collapsed: bool,
     audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
     drag: Option<SliderDrag<Linear>>,
@@ -76,6 +77,7 @@ impl MeasurementWorkspace {
             menu: None,
             show_shortcuts: true,
             project: Project::default(),
+            measurements_collapsed: false,
             audio: audio_setup::Discovery::default(),
             dropdown: None,
             drag: None,
@@ -146,6 +148,7 @@ impl MeasurementWorkspace {
             let result = capture.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(recording) = this.project.captured(result) {
+                    this.measurements_collapsed = false;
                     Self::run_analysis(recording, cx);
                 }
                 cx.notify();

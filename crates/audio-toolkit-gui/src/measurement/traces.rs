@@ -23,7 +23,7 @@ impl MeasurementWorkspace {
             .cloned()
             .into_iter()
             .map(|m| Trace {
-                color: THEME.colors.signal,
+                color: self.trace_color(),
                 sample: Box::new(move |hz| magnitude_at(m.transfer_function(), hz)),
             })
             .collect();
@@ -73,13 +73,19 @@ impl MeasurementWorkspace {
             samples,
             duration,
             move |i| result.as_ref().unwrap().impulse()[i].relative_amplitude,
-            THEME.colors.signal,
+            self.trace_color(),
         );
 
         div()
             .size_full()
             .when(samples > 0, |s| s.debug_selector(|| "impulse".into()))
             .child(plot)
+    }
+
+    pub(super) fn trace_color(&self) -> u32 {
+        self.project
+            .selected()
+            .map_or(THEME.colors.signal, |item| item.color)
     }
 }
 

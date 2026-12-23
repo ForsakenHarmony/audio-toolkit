@@ -58,45 +58,90 @@ pub fn tree_item(
         .gap(px(5.))
 }
 
-/// A single tab stop for a flat tree. Arrow keys move the active selection.
+pub fn tree_folder(
+    id: impl Into<ElementId>,
+    name: impl Into<gpui::SharedString>,
+    expanded: bool,
+) -> Stateful<Div> {
+    let name = name.into();
+    crate::row()
+        .id(id)
+        .role(gpui::Role::TreeItem)
+        .aria_label(name.clone())
+        .aria_expanded(expanded)
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(THEME.colors.hover)))
+        .px(px(4.))
+        .gap(px(5.))
+        .child(
+            div()
+                .w(px(9.))
+                .text_center()
+                .text_color(rgb(THEME.colors.label))
+                .text_size(px(THEME.font.small))
+                .child(if expanded { "▾" } else { "▸" }),
+        )
+        .child(div().min_w_0().truncate().child(name))
+}
+
+pub fn tree_branch(content: Div) -> Div {
+    content
+        .ml(px(7.))
+        .border_l_1()
+        .border_color(rgb(THEME.colors.border))
+        .pl(px(1.))
+}
+
+/// One tab stop for a group of selectable rows. A collapsed group has no rows.
 pub fn selection_tree<T: 'static>(
-    id: &'static str,
     label: &'static str,
     height: f32,
     selected: Option<usize>,
-    rows: Vec<Div>,
+    rows: Option<Vec<Div>>,
     select: impl Fn(&mut T, usize, &mut Context<T>) + 'static,
+    toggle: impl Fn(&mut T, &mut Context<T>) + Copy + 'static,
     cx: &mut Context<T>,
 ) -> impl IntoElement {
+    let expanded = rows.is_some();
+    let rows = rows.unwrap_or_default();
     let count = rows.len();
+    let folder = tree_folder("folder", label, expanded)
+        .debug_selector(move || label.into())
+        .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)));
     let tree = div()
-        .id(id)
+        .id(label)
         .role(gpui::Role::Tree)
         .aria_label(label)
         .flex_1()
         .min_h_0()
-        .children(rows)
-        .overflow_y_scroll()
-        .when(count > 0, |tree| {
-            tree.focusable()
-                .tab_stop(true)
-                .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    let Some(index) = crate::Navigation::Dropdown.next_highlight(
-                        &event.keystroke.key,
-                        selected,
-                        count,
-                    ) else {
-                        return;
-                    };
-                    select(this, index, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                }))
-        });
+        .child(folder)
+        .children(rows.into_iter().map(tree_branch))
+        .pr(px(3.))
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+            let key = event.keystroke.key.as_str();
+            if (expanded && key == "left") || (!expanded && matches!(key, "right" | "enter")) {
+                toggle(this, cx);
+            } else if let Some(index) =
+                crate::Navigation::Dropdown.next_highlight(key, selected, count)
+            {
+                select(this, index, cx);
+            } else {
+                return;
+            }
+            cx.stop_propagation();
+            window.prevent_default();
+        }));
     SelectionTree {
         tree,
-        selected,
+        // The folder is the first scroll child.
+        selected: if expanded {
+            selected.map(|i| i + 1)
+        } else {
+            Some(0)
+        },
         height,
     }
 }
@@ -121,7 +166,7 @@ impl RenderOnce for SelectionTree {
                 scroll.scroll_to_item(index);
             }
         }
-        self.tree.track_scroll(scroll)
+        crate::tracked_scrollable(self.tree, scroll)
     }
 }
 

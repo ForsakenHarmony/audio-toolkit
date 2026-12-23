@@ -146,7 +146,6 @@ impl MeasurementWorkspace {
 
         form_body()
             .id("capture-fields")
-            .overflow_y_scroll()
             .child(routing)
             .child(form.heading("Stimulus"))
             .child(stimulus)
@@ -160,5 +159,6 @@ impl MeasurementWorkspace {
                     })
                     .when(!fake, |row| row.child("Hardware capture unavailable")),
             )
+            .map(audio_toolkit_ui::scrollable)
     }
 }

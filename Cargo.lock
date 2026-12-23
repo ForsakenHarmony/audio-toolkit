@@ -616,6 +616,7 @@ dependencies = [
 name = "audio-toolkit-theme"
 version = "0.1.0"
 dependencies = [
+ "color",
  "gpui-fast",
 ]
 

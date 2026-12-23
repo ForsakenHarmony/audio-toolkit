@@ -32,7 +32,7 @@ impl MeasurementWorkspace {
             "recording"
         };
         body.id((scroll_id, index))
-            .overflow_y_scroll()
+            .pb(px(19.))
             .when(input.reached_full_scale, |body| {
                 body.child(
                     div()
@@ -100,6 +100,7 @@ impl MeasurementWorkspace {
             .when_some(streams.minimum_round_trip_frames, |s, frames| {
                 s.child(fields.table("Timing", [("Min. round trip", format!("{frames} frames"))]))
             })
+            .map(audio_toolkit_ui::scrollable)
             .into_any_element()
     }
 }

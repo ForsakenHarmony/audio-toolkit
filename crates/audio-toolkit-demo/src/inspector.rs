@@ -112,7 +112,7 @@ impl AudioToolkitApp {
         div()
             .id("inspector-body")
             .size_full()
-            .overflow_y_scroll()
+            .pb(px(16.))
             .pt(px(3.))
             .px(px(7.))
             .child(head)
@@ -123,6 +123,7 @@ impl AudioToolkitApp {
                     .child(key)
                     .child(details(c, width)),
             )
+            .map(audio_toolkit_ui::scrollable)
     }
 }
 
