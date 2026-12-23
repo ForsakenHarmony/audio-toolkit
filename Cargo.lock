@@ -555,6 +555,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-toolkit-analysis"
+version = "0.1.0"
+dependencies = [
+ "audio-toolkit-measurement",
+ "rustfft",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "audio-toolkit-cpal"
+version = "0.1.0"
+dependencies = [
+ "audio-toolkit-measurement",
+ "cpal",
+ "futures-channel",
+ "rtrb",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "audio-toolkit-demo"
 version = "0.1.0"
 dependencies = [
@@ -574,6 +594,8 @@ dependencies = [
 name = "audio-toolkit-gui"
 version = "0.1.0"
 dependencies = [
+ "audio-toolkit-analysis",
+ "audio-toolkit-cpal",
  "audio-toolkit-measurement",
  "audio-toolkit-plots",
  "audio-toolkit-shell",
@@ -588,10 +610,6 @@ dependencies = [
 name = "audio-toolkit-measurement"
 version = "0.1.0"
 dependencies = [
- "cpal",
- "futures-channel",
- "rtrb",
- "rustfft",
  "thiserror 2.0.21",
 ]
 

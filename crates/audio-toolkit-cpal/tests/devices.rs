@@ -1,7 +1,5 @@
-use audio_toolkit_measurement::{
-    devices::{channel_count, Capabilities, Device, Host, RouteError},
-    RequiredChannels,
-};
+use audio_toolkit_cpal::devices::{channel_count, Capabilities, Device, Host, RouteError};
+use audio_toolkit_measurement::RequiredChannels;
 use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
 
 fn stereo() -> SupportedStreamConfigRange {

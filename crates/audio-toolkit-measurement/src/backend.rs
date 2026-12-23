@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use thiserror::Error;
 
-use crate::{CaptureControl, InputBlock, Sweep};
+use crate::{CaptureControl, Channel, InputBlock, Sweep};
 
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
@@ -27,6 +27,8 @@ pub struct DuplexInfo {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ConfigurationError {
+    #[error("select at least one input channel, with no duplicates")]
+    InvalidInputs,
     #[error("{direction} rate is {actual} Hz, expected {expected} Hz")]
     Rate {
         direction: &'static str,
@@ -69,6 +71,28 @@ pub struct RequiredChannels {
     pub highest_output: u16,
 }
 
+impl RequiredChannels {
+    pub(crate) fn for_sweep<'a>(
+        output: &Channel,
+        inputs: impl Iterator<Item = &'a Channel>,
+    ) -> Result<Self, ConfigurationError> {
+        let mut selected = HashSet::new();
+        for input in inputs {
+            if !selected.insert(input.index) {
+                return Err(ConfigurationError::InvalidInputs);
+            }
+        }
+
+        Ok(Self {
+            highest_input: selected
+                .into_iter()
+                .max()
+                .ok_or(ConfigurationError::InvalidInputs)?,
+            highest_output: output.index,
+        })
+    }
+}
+
 /// Prepare input and output together for operations such as a sweep.
 pub trait DuplexBackend {
     type Error: std::error::Error + Send + Sync + 'static;
@@ -104,8 +128,8 @@ pub trait DuplexStream {
     /// conceal missing frames by inserting silence or repeating samples.
     ///
     /// Overwrite every full-scale flag in device channel order for this block.
-    /// Check native samples before conversion with [InputBlock::copy_from]
-    /// and carry the flags with any queued audio.
+    /// Check native samples before conversion and carry the flags with any
+    /// queued audio. Use [InputBlock::copy_converted] to collect them.
     ///
     /// The adapter owns callback buffering. Initial silence for output prefill
     /// adds to the measured delay and must be included in the known minimum
@@ -124,7 +148,8 @@ pub trait DuplexStream {
 }
 
 impl DuplexInfo {
-    pub(crate) fn block_frames(&self, output: &[f32], input: &InputBlock<'_>) -> Option<usize> {
+    /// Frame count if both blocks and the flag buffer match the stream layouts.
+    pub fn block_frames(&self, output: &[f32], input: &InputBlock<'_>) -> Option<usize> {
         let inputs = usize::from(self.input.channels);
         let outputs = usize::from(self.output.channels);
         if inputs == 0

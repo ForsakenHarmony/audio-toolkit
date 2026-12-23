@@ -3,9 +3,9 @@ mod setup;
 #[cfg(test)]
 mod tests;
 
+use audio_toolkit_analysis::{AnalysisError, Measurement, SweepAnalysis};
 use audio_toolkit_measurement::{
-    AnalysisError, CaptureControl, CaptureError, FakeError, Measurement, Progress, SweepAnalysis,
-    SweepRecording,
+    CaptureControl, CaptureError, FakeError, Progress, SweepRecording,
 };
 use std::sync::Arc;
 

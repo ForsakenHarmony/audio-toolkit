@@ -1,6 +1,7 @@
+use audio_toolkit_analysis::SweepAnalysis;
 use audio_toolkit_measurement::{
-    Channel, DuplexConfig, FakeBackend, FakeConnection, SweepAnalysis, SweepCapture,
-    SweepCaptureSettings, SweepSettings,
+    Channel, DuplexConfig, FakeBackend, FakeConnection, SweepCapture, SweepCaptureSettings,
+    SweepSettings,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
