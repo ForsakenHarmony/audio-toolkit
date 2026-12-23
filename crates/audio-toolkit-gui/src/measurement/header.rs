@@ -114,8 +114,7 @@ impl MeasurementWorkspace {
     fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
         let color = self.trace_color();
         let value = if magnitude {
-            magnitude_at(m.transfer_function(), self.cursor_hz)
-                .map(|p| format!("{:+.2} dB", p.value))
+            magnitude_at(m.transfer_function(), self.cursor_hz).map(|db| format!("{db:+.2} dB"))
         } else {
             m.impulse_peak()
                 .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))

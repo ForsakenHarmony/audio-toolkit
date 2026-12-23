@@ -22,7 +22,7 @@ For each milestone, describe what the user can do, what we plan to build or defe
 - Choose inputs, generated output and reference signals independently for each [audio workflow](adr/0005-separate-input-collection-from-playback.md#audio-workflows).
 - Only CPAL calls platform audio APIs. Check device formats, sample rates, channel layouts and buffer support before opening streams.
 - Keep real-time callbacks independent of GPUI and UI state. Keep backend handles and stream types out of projects, recordings and measurements.
-- Convert native samples to `f32` at the CPAL boundary. Use `f32` for all sample buffers and DSP inputs and outputs. Algorithms may use `f64` for intermediate scalar values.
+- Keep real-time buffers, generated samples and recordings in `f32`. Use [double precision for offline analysis and derived measurement data](adr/0006-use-double-precision-for-offline-analysis.md). Narrow results only where a rendering API requires `f32`.
 
 ### Recordings and sample rates
 
