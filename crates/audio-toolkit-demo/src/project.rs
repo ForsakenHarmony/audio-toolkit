@@ -5,8 +5,11 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::{tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value};
-use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
+use audio_toolkit_ui::{
+    tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item, tree_row,
+    tree_value, visibility_toggle,
+};
+use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div, IntoElement};
 
 #[derive(Default)]
 pub(crate) struct ProjectTree {
@@ -22,18 +25,6 @@ enum Folder {
     Horizontal,
     Listening,
     Captured,
-}
-
-const EYE: &[u8] = include_bytes!("../assets/icons/visible.svg");
-const HIDDEN: &[u8] = include_bytes!("../assets/icons/hidden.svg");
-
-fn row() -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(px(18.))
-        .whitespace_nowrap()
 }
 
 impl AudioToolkitApp {
@@ -91,22 +82,10 @@ impl AudioToolkitApp {
                 cx,
             ));
         let action = |label: &'static str, run: fn(&mut Comparison)| {
-            row()
-                .id(label)
-                .px(px(5.))
-                .rounded(px(THEME.radius.control))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(THEME.colors.hover)))
+            tree_action(label, label)
                 .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, run)))
-                .child(label)
         };
-        let buttons = row()
-            .h(px(21.))
-            .bg(rgb(THEME.colors.surface))
-            .border_y_1()
-            .border_color(rgb(THEME.colors.base))
-            .px(px(10.))
-            .gap(px(7.))
+        let buttons = tree_actions()
             .child(action("Solo", Comparison::solo))
             .child(action("Show all", Comparison::show_all))
             .child(div().flex_1())
@@ -185,29 +164,12 @@ impl AudioToolkitApp {
                     .text_color(rgb(THEME.colors.label))
                     .child(format!("{:.2} ms", trace.arrival)),
             );
-        let eye = row()
-            .id(("visibility", id))
-            .role(gpui::Role::Button)
-            .aria_label(format!("Show {}", trace.name))
-            .aria_toggled(visible.into())
-            .debug_selector(move || format!("eye-{id}"))
-            .w(px(19.))
-            .h(px(16.))
-            .ml(px(3.))
-            .justify_center()
-            .cursor_pointer()
-            .rounded(px(THEME.radius.small))
-            .hover(|s| s.bg(rgb(THEME.colors.hover)))
-            .when(!visible, |el| {
-                el.opacity(0.).group_hover("leaf", |s| s.opacity(1.))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.toggle(id))))
-            .child(
-                svg()
-                    .data(if visible { EYE } else { HIDDEN })
-                    .size(px(12.))
-                    .text_color(rgb(THEME.colors.text)),
-            );
+        let eye = visibility_toggle(
+            id,
+            &trace.name,
+            visible,
+            cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.toggle(id))),
+        );
         tree_row(alternate, a)
             .group("leaf")
             .on_mouse_down(

@@ -186,3 +186,25 @@ pub fn tree_value(width: f32) -> Div {
         .text_size(px(THEME.font.compact))
         .text_right()
 }
+
+pub fn tree_actions() -> Div {
+    crate::row()
+        .h(px(21.))
+        .bg(rgb(THEME.colors.surface))
+        .border_y_1()
+        .border_color(rgb(THEME.colors.base))
+        .px(px(5.))
+        .gap(px(4.))
+        .whitespace_nowrap()
+}
+
+pub fn tree_action(id: &'static str, label: &'static str) -> gpui_base::Button {
+    crate::button(id, label)
+        .px(px(5.))
+        .border_0()
+        .bg(rgb(THEME.colors.surface))
+        .focus_visible(|s| {
+            s.bg(rgb(THEME.colors.focus()))
+                .text_color(rgb(THEME.colors.emphasis))
+        })
+}

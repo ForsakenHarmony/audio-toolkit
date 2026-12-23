@@ -1,5 +1,6 @@
 mod devices;
 mod history;
+mod visibility;
 
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
@@ -539,8 +540,8 @@ fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording(
     assert!(ui.debug_bounds("calibration").is_some());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("empty-measurement").is_none());
-    assert!(ui.debug_bounds("magnitude").is_none());
-    assert!(ui.debug_bounds("impulse").is_none());
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
 
     click(&mut ui, "sweep-1");
     assert!(std::sync::Arc::ptr_eq(&first, &selected()));

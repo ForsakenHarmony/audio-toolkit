@@ -8,7 +8,8 @@ use audio_toolkit_analysis::AnalysisError;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{Rect, TileId};
 use audio_toolkit_ui::{
-    selection_tree, tooltip_label, tree_header, tree_item, tree_row, tree_value,
+    selection_tree, tooltip_label, tree_action, tree_actions, tree_header, tree_item, tree_row,
+    tree_value, visibility_toggle,
 };
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
@@ -25,6 +26,7 @@ impl MeasurementWorkspace {
     pub(super) fn project_tree(&self, tile: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
         // Leave room for the sweep number even with both a rate and an input warning.
         let compact = rect.w < 230.;
+        let headings = rect.h >= 100.;
         let sweeps = self.project.sweeps();
         let tree = if sweeps.is_empty() {
             div()
@@ -42,7 +44,7 @@ impl MeasurementWorkspace {
             });
             selection_tree(
                 "Measurements",
-                rect.h,
+                rect.h - if headings { 18. } else { 0. },
                 self.project
                     .selection()
                     .map(|i| (i, matches!(sweeps[i].analysis, Analysis::Failed(_)))),
@@ -60,12 +62,36 @@ impl MeasurementWorkspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(
-                tree_header()
-                    .child(if compact { "ID" } else { "Name" })
-                    .child("Peak"),
-            )
+            .when(headings, |s| {
+                s.child(
+                    tree_header()
+                        .pr(px(27.))
+                        .child(if compact { "ID" } else { "Name" })
+                        .child("Peak"),
+                )
+            })
             .child(tree)
+            .when(!sweeps.is_empty(), |s| {
+                s.child(
+                    tree_actions()
+                        .child(
+                            tree_action("solo", "Solo")
+                                .disabled(self.project.measurement().is_none())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.project.solo();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            tree_action("show-all", "Show all")
+                                .disabled(!sweeps.iter().any(|item| item.measurement().is_some()))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.project.show_all();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
     }
 
     fn sweep_row(
@@ -90,6 +116,13 @@ impl MeasurementWorkspace {
                 |peak| format!("{:.2} ms", peak.seconds * 1000.),
             ),
         };
+        let has_traces = item.measurement().is_some();
+        let dim = |s: Div| {
+            s.when(has_traces && item.hidden, |s| {
+                s.opacity(THEME.opacity.hidden_trace)
+                    .group_hover("sweep", |s| s.opacity(1.))
+            })
+        };
         let row = tree_item(
             ("sweep", index),
             format!("{name}, {status}"),
@@ -97,10 +130,16 @@ impl MeasurementWorkspace {
             selected,
         )
         .debug_selector(move || format!("sweep-{number}"))
-        .when(compact, |row| row.pl(px(3.)).pr(px(4.)).gap(px(1.)))
+        .when(compact, |row| {
+            row.px(px(1.)).gap(px(1.)).text_size(px(THEME.font.caption))
+        })
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
-        .child(div().w(px(4.)).h(px(12.)).flex_none().bg(rgb(item.color)))
-        .child(if compact {
+        .child(dim(div()
+            .w(px(4.))
+            .h(px(12.))
+            .flex_none()
+            .bg(rgb(item.color))))
+        .child(dim(if compact {
             let id = format!("#{number}");
             div()
                 .flex_grow(1.)
@@ -108,8 +147,8 @@ impl MeasurementWorkspace {
                 .child(id.clone())
                 .debug_selector(move || id)
         } else {
-            div().flex_1().min_w_0().truncate().child(name)
-        })
+            div().flex_1().min_w_0().truncate().child(name.clone())
+        }))
         .when(rate != self.project.setup.rate_hz(), |row| {
             let rate = format!("{} kHz", rate as f64 / 1000.);
             let marker = div()
@@ -133,14 +172,30 @@ impl MeasurementWorkspace {
             ))
         })
         .child(
-            tree_value(60.)
-                .when(compact, |s| s.flex_shrink(1.).min_w_0().truncate())
+            tree_value(if compact { 45. } else { 60. })
+                .map(dim)
+                .debug_selector(move || format!("status-{number}"))
+                .when(compact, |s| s.text_size(px(THEME.font.small)))
                 .when(matches!(item.analysis, Analysis::Failed(_)), |s| {
                     s.text_color(rgb(THEME.plot.reference))
                 })
                 .child(status),
         );
-        let row = tree_row(index.is_multiple_of(2), selected).child(row);
+        let row = tree_row(index.is_multiple_of(2), selected)
+            .group("sweep")
+            .child(row)
+            .when(has_traces, |row| {
+                row.child(visibility_toggle(
+                    number,
+                    &name,
+                    !item.hidden,
+                    cx.listener(move |this, _, _, cx| {
+                        this.project.toggle_visibility(index);
+                        cx.notify();
+                    }),
+                ))
+            })
+            .when(!has_traces && !compact, |row| row.pr(px(19.)));
         match &item.analysis {
             Analysis::Failed(error) if selected => div()
                 .child(row)

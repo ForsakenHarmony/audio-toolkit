@@ -20,6 +20,7 @@ mod swatch;
 mod switch;
 mod tooltip;
 mod tree;
+mod visibility;
 
 pub use button::{action_button, button, shortcut_button};
 pub use details::{details_header, details_row, details_table};
@@ -41,5 +42,7 @@ pub use swatch::swatch;
 pub use switch::switch;
 pub use tooltip::{tooltip, tooltip_label};
 pub use tree::{
-    selection_tree, tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value,
+    selection_tree, tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item,
+    tree_row, tree_value,
 };
+pub use visibility::visibility_toggle;

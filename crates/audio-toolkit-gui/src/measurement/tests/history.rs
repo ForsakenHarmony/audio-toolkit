@@ -131,6 +131,7 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
 
         assert!(ui.debug_bounds("input-warning").is_some());
         assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
+        assert!(ui.debug_bounds("eye-1").is_none());
         assert!(ui.debug_bounds("magnitude").is_none());
         assert!(ui.debug_bounds("impulse").is_none());
 
@@ -143,6 +144,10 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
         assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
         assert!(ui.debug_bounds("magnitude").is_some());
         assert!(ui.debug_bounds("impulse").is_some());
+
+        click(&mut ui, "eye-1");
+        assert!(ui.debug_bounds("impulse").is_none());
+        assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
             assert!(std::sync::Arc::ptr_eq(
@@ -241,12 +246,22 @@ fn narrow_project_copies_keep_sweep_numbers_visible_after_a_rate_change() {
         let left_number = second.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
         ui.simulate_click(left_number, Default::default());
         assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+        click(&mut ui, "solo");
+        assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+        let left_all = ui.debug_bounds("show-all").unwrap().center()
+            - gpui::point(tile.size.width + px(GUTTER), px(0.));
+        ui.simulate_click(left_all, Default::default());
+        assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+        click(&mut ui, "eye-2");
+        assert!(ui.debug_bounds("magnitude-sweep-2").is_none());
+        ui.simulate_click(left_number, Default::default());
+        assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
     }
 }
 
 #[test]
 fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
     click(&mut ui, "tail");
     ui.simulate_keystrokes("home enter");
     for _ in 0..10 {
@@ -275,17 +290,28 @@ fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
     );
     ui.simulate_click(upper_row, Default::default());
 
-    assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(9)
+    );
+    assert!(ui.debug_bounds("magnitude").is_none());
 
-    let start = gpui::point(tree.right() - px(4.), tree.bottom() - px(8.));
-    let end = gpui::point(start.x, tree.top() + px(42.));
+    let start = gpui::point(
+        tree.right() - px(4.),
+        ui.debug_bounds("solo").unwrap().top() - px(6.),
+    );
+    let end = gpui::point(start.x, tree.top() + px(23.));
     drag_thumb(&mut ui, start, end);
     cx.run_until_parked();
 
     let folder = ui.debug_bounds("Measurements").unwrap();
-    assert!(folder.top() > tree.top() + px(30.));
+    assert!(folder.top() > tree.top() + px(20.));
     assert!(folder.bottom() <= tree.bottom());
-    assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(9)
+    );
+    assert!(ui.debug_bounds("magnitude").is_none());
 }
 
 #[test]
@@ -342,6 +368,13 @@ fn only_the_selected_failed_sweep_has_a_single_preview_row() {
         click(&mut ui, "sweep-2");
         assert!(ui.debug_bounds("recording-preview").is_none());
 
+        // The first sweep's eye precedes the second sweep's preview in Tab order.
+        ui.simulate_keystrokes("tab space");
+        ui.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("space").unwrap(),
+        });
+        assert!(ui.debug_bounds("magnitude").is_none());
+        assert!(ui.debug_bounds("analysis-error").is_some());
         ui.simulate_keystrokes("tab enter");
         assert!(ui.debug_bounds("recording-preview").is_some());
         ui.simulate_keystrokes("escape");

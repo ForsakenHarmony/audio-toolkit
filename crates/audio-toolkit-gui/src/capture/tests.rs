@@ -160,8 +160,16 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     project.select(0);
 
     assert!(project.selected().unwrap().error().is_some());
+    project.solo();
+    assert_eq!(project.visible().count(), 1);
+    assert!(Arc::ptr_eq(
+        project.visible().next().unwrap().2.source(),
+        &quiet
+    ));
 
     let source = project.retry().unwrap();
+    project.show_all();
+    assert_eq!(project.visible().count(), 1);
 
     assert!(Arc::ptr_eq(&original, &source));
     assert!(project.start().is_none());
@@ -170,6 +178,7 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     project.select(1);
     project.analyzed(analyze(&source));
 
+    assert_eq!(project.visible().count(), 2);
     assert_eq!(project.sweeps().len(), 2);
     assert!(Arc::ptr_eq(&quiet, project.measurement().unwrap().source()));
     assert!(!quiet.inputs()[0].reached_full_scale);
@@ -200,4 +209,32 @@ fn unchanged_analysis_cannot_repair_invalid_samples_or_a_missing_channel() {
         assert!(item.error().is_some());
         assert!(Arc::ptr_eq(&recording, &item.recording));
     }
+}
+
+#[test]
+fn visibility_does_not_change_the_inspected_recording() {
+    let mut project = Project::default();
+    for _ in 0..2 {
+        let result = project.start().unwrap().run(|_| {});
+        let source = project.captured(result).unwrap();
+        project.analyzed(analyze(&source));
+    }
+    let visible = |p: &Project| p.visible().map(|(i, _, _)| i).collect::<Vec<_>>();
+
+    project.select(0);
+    assert_eq!(visible(&project), [0, 1]);
+    let first = project.measurement().unwrap().clone();
+
+    project.toggle_visibility(0);
+    assert_eq!(visible(&project), [1]);
+    project.toggle_visibility(1);
+    assert!(visible(&project).is_empty());
+    assert!(Arc::ptr_eq(project.measurement().unwrap(), &first));
+
+    project.select(0);
+    assert_eq!(visible(&project), [0]);
+    project.show_all();
+    project.select(1);
+    project.solo();
+    assert_eq!(visible(&project), [1]);
 }
