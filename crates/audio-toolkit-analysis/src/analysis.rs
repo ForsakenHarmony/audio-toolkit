@@ -184,8 +184,9 @@ fn analyze_samples(
     }
 
     planner.plan_fft_inverse(fft_len).process(&mut response);
+    // Borrow the bins so collecting the short impulse cannot retain the full FFT allocation.
     let impulse = response
-        .into_iter()
+        .iter()
         .take(sweep.tail_frames() + 1)
         .enumerate()
         .map(|(i, bin)| ImpulsePoint {
