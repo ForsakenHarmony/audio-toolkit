@@ -52,9 +52,9 @@ Capture rejects a tail shorter than the minimum round-trip delay reported by the
 
 ## Worktree setup
 
-If your worktree setup makes a copy-on-write clone of `target/`, run [`./scripts/warm-cargo-cache.sh`](scripts/warm-cargo-cache.sh) before creating worktrees. The script builds and checks the workspace, compiles tests without running them, and runs Clippy on all targets.
+If your worktree setup makes a copy-on-write clone of `target/`, run [`./scripts/warm-cargo-cache.sh`](scripts/warm-cargo-cache.sh) after dependency or toolchain changes.
 
-You can run it from a linked worktree. It uses that worktree's sources and writes to the primary checkout's `target/`. Rerun it after dependency or toolchain changes.
+The script runs `cargo clean` first, **removing the primary checkout's entire `target/` directory**, even when launched from a linked worktree. It then uses the invoking checkout's sources to build and check the workspace, compile tests without running them, and run Clippy on all targets.
 
 ## Verify
 
