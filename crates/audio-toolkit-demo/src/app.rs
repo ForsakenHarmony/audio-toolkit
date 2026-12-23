@@ -167,7 +167,6 @@ impl Render for AudioToolkitApp {
                     .layout()
                     .active()
                     .map_or("No tiles", |t| t.pane.name()),
-                self.tiling().can_undo(),
                 self.workspace.layout().maximized().is_some(),
                 self.comparison.pinned,
                 size.width,

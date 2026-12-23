@@ -6,7 +6,6 @@ use crate::AudioToolkitApp;
 
 pub(crate) fn footer(
     active: &'static str,
-    can_undo: bool,
     maximized: bool,
     pinned: bool,
     width: Pixels,
@@ -38,7 +37,6 @@ pub(crate) fn footer(
             )
         })
         .child(div().flex_1().min_w_0().truncate().child(cursor_hint))
-        .children(shell::layout_buttons(can_undo))
         .child("Simulated audio")
         .child(shell::footer_divider())
         .child(shell::status(status))

@@ -3,7 +3,9 @@ use gpui::{div, prelude::*, rgb, App, Entity, Global, IntoElement};
 
 use super::{LiveOnly, ShowAll, SoloSelected};
 use crate::{comparison::Comparison, AudioToolkitApp};
-use audio_toolkit_shell::title_menu::{action, command, device_command, divider, entry, Menus};
+use audio_toolkit_shell::title_menu::{
+    action, command, device_command, disabled_command, divider, entry, Menus,
+};
 
 #[derive(Default)]
 struct HideShortcuts(bool);
@@ -14,13 +16,12 @@ pub(super) fn show_hints(cx: &App) -> bool {
 }
 
 pub(super) fn project_commands(list: gpui::Div, menus: &Entity<Menus>) -> gpui::Div {
-    let disabled = |label| entry(label).opacity(THEME.opacity.disabled_menu);
     list.child(
         action(menus, super::CAPTURE_LIVE, super::CaptureLive)
             .justify_between()
             .child(super::keycap("C")),
     )
-    .child(disabled("Export selected trace…"))
+    .child(disabled_command("Export selected trace…"))
     .child(divider())
     .child(action(menus, "Solo selected trace", SoloSelected))
     .child(action(menus, "Show all traces", ShowAll))

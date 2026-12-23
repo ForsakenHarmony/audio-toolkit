@@ -1,5 +1,6 @@
 use crate::TITLE_BAR_HEIGHT;
 use audio_toolkit_theme::THEME;
+use audio_toolkit_ui::{menu_row, menu_surface};
 use gpui::{
     deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Stateful, Window,
 };
@@ -122,23 +123,15 @@ impl Menus {
         });
         let backdrop = menus.clone();
         let keys = menus.clone();
-        let popup = div()
+        let popup = menu_surface()
             .id("title-menu")
+            .debug_selector(|| "title-menu".into())
             .key_context("TitleMenu")
             .role(gpui::Role::Group)
             .absolute()
             .top(px(TITLE_BAR_HEIGHT - 1.))
-            .min_w(px(208.))
-            .flex()
-            .flex_col()
-            .occlude()
+            .min_w(px(176.))
             .track_focus(&self.focus)
-            .p(px(4.))
-            .rounded(px(THEME.radius.menu))
-            .border_1()
-            .border_color(rgb(THEME.colors.strong_border))
-            .bg(rgb(THEME.colors.raised))
-            .shadow_lg()
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => Self::set(&keys, None, window, cx),
@@ -157,7 +150,7 @@ impl Menus {
                 cx.stop_propagation();
             });
         let popup = match menu {
-            Menu::Project => popup.left(px(left + 73.)),
+            Menu::Project => popup.left(px(left)),
             Menu::Settings => popup.right(px(4.)),
             Menu::Device => popup.right(px(31.)),
         }
@@ -177,13 +170,16 @@ impl Menus {
 }
 
 pub fn entry(label: &'static str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .h(px(24.))
-        .px(px(8.))
-        .rounded(px(THEME.radius.control))
-        .child(label)
+    menu_row().child(label)
+}
+
+pub fn disabled_command(label: &'static str) -> Stateful<Div> {
+    entry(label)
+        .id(label)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .aria_disabled(true)
+        .opacity(THEME.opacity.disabled_menu)
 }
 
 pub fn command(
@@ -213,7 +209,7 @@ pub fn device_command(menus: &Entity<Menus>) -> Stateful<Div> {
 pub fn divider() -> Div {
     div()
         .mx(px(3.))
-        .my(px(4.))
+        .my(px(2.))
         .h(px(1.))
         .bg(rgb(THEME.colors.border))
 }
@@ -239,7 +235,14 @@ pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -
         .flex()
         .flex_col()
         .child(action(menus, name, RenameProject));
+    let undo = if workspace.tiling().can_undo() {
+        action(menus, "Undo layout change", crate::UndoLayout)
+    } else {
+        disabled_command("Undo layout change")
+    };
     host.project_commands(list, menus)
+        .child(divider())
+        .child(undo)
         .child(action(menus, "Reset layout", crate::ResetLayout))
         .when(workspace.custom(), |list| {
             list.child(action(menus, "Remove layout", RemoveLayout))

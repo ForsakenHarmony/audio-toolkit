@@ -59,15 +59,38 @@ fn capture_and_plots_fit_between_the_title_bar_and_footer() {
         assert_eq!(impulse.top(), magnitude.bottom() + px(GUTTER));
         assert!(ui.debug_bounds("capture-sweep").unwrap().bottom() <= capture.bottom());
         assert!(ui.debug_bounds("settings").unwrap().bottom() <= capture.top());
-        assert!(ui.debug_bounds("layout-Reset").unwrap().top() >= capture.bottom());
         assert!(ui.debug_bounds("add-layout").is_some());
     }
 }
 
 #[test]
-fn tile_actions_and_footer_edit_the_same_layout() {
+fn menus_align_with_their_triggers_at_minimum_window_size() {
+    let (_cx, _window, mut ui) = setup();
+
+    click(&mut ui, "project-menu");
+    let project = ui.debug_bounds("project-menu").unwrap();
+    assert_eq!(
+        ui.debug_bounds("title-menu").unwrap().left(),
+        project.left()
+    );
+    ui.simulate_keystrokes("escape");
+
+    click(&mut ui, "input");
+    let input = ui.debug_bounds("input").unwrap();
+    let options = ui.debug_bounds("input-options").unwrap();
+    assert_eq!(options.right(), input.right());
+    assert!(options.top() >= input.bottom());
+    assert!(options.left() >= ui.debug_bounds("pane-capture").unwrap().left());
+
+    click(&mut ui, "input-option-1");
+    assert_eq!(ui.debug_bounds("input").unwrap(), input);
+}
+
+#[test]
+fn tile_actions_and_layout_commands_edit_the_same_layout() {
     let (_cx, _window, mut ui) = single_tile();
     let full = ui.debug_bounds("pane-magnitude").unwrap().size;
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
 
     click(&mut ui, "actions-magnitude");
     assert!(ui.debug_bounds("Maximize tile").is_none());
@@ -80,12 +103,14 @@ fn tile_actions_and_footer_edit_the_same_layout() {
     ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
 
-    click(&mut ui, "layout-Reset");
+    assert!(ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    ui.dispatch_action(shell::ResetLayout);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
-    click(&mut ui, "layout-Undo");
+    ui.dispatch_action(shell::UndoLayout);
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
     ui.simulate_keystrokes("ctrl-z");
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
 }
 
 #[test]
@@ -149,7 +174,7 @@ fn a_single_tile_can_be_copied_but_has_nowhere_to_move() {
     ui.simulate_mouse_up(edge, MouseButton::Left, copy);
 
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < pane.size.width);
-    click(&mut ui, "layout-Undo");
+    ui.dispatch_action(shell::UndoLayout);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), pane);
 }
 
@@ -422,8 +447,7 @@ fn keyboard_focus_can_reach_stop_without_a_capture_tile() {
     ui.simulate_keystrokes("c");
     assert!(ui.debug_bounds("stop").is_some());
 
-    // Reset and Stop are the last two focusable controls in this layout.
-    ui.simulate_keystrokes("shift-tab shift-tab enter");
+    ui.simulate_keystrokes("shift-tab enter");
     ui.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse("enter").unwrap(),
     });
@@ -628,7 +652,8 @@ fn plot_ranges_are_local_to_each_layout_and_undoable() {
     assert_eq!(range(), 18.);
     click(&mut ui, "layout-1");
     assert_eq!(range(), 24.);
-    click(&mut ui, "layout-Undo");
+    click(&mut ui, "project-menu");
+    click(&mut ui, "Undo layout change");
     assert_eq!(range(), 18.);
 }
 

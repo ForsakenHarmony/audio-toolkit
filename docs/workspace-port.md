@@ -4,14 +4,14 @@
 
 ### Shared layout controls
 
-Measurement and the comparison demo share these controls. Names and layouts last until you quit.
+Measurement and the comparison demo share these controls. Names and layouts last until you quit. Find **Undo layout change** and **Reset layout** in the project menu or, on macOS, in the **Layout** menu in the menu bar.
 
 - Click **+** to copy the current layout. Press **Esc** while naming the new copy to discard it. Double-click a tab or the project name to rename it. Press Enter or click away to save, or **Esc** to cancel.
 - Choose a view from a tile’s name. Several tiles can show the same view. Open **…** or right-click the header to maximize, duplicate or close a tile. Double-click the grip or header to maximize or restore it. If you close the last tile, choose a view to start again.
 - Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. **Esc** cancels a drag.
 - Drag a divider to resize the panes along that edge. It stops when a neighboring pane reaches its minimum size. Double-click to reset its position as far as the neighboring panes allow.
-- **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab, including closing a tile. After moving a tile and changing its magnitude range, undo once to restore the range and again to reverse the move.
-- **Reset** in the status bar and **Reset layout** in the project menu restore the active tab’s initial layout. For a copy, that’s the arrangement it had when created. The project menu offers **Remove layout** only for copies.
+- **Undo layout change** (Cmd/Ctrl+Z) reverses one change in the active tab, including closing a tile. After moving a tile and changing its magnitude range, undo once to restore the range and again to reverse the move.
+- **Reset layout** restores the active tab’s initial layout. For a copy, that’s the arrangement it had when created. The project menu offers **Remove layout** only for copies.
 
 ### Measurement
 
@@ -31,7 +31,7 @@ To try a truncated capture, set **Tail** to 5 ms and run another sweep. The dela
 
 ### Comparison demo
 
-Run `cargo run -p audio-toolkit-demo` to open the native Compare workspace. The [HTML workspace](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts, Volt artwork and Iris theme.
+Run `cargo run -p audio-toolkit-demo` to open the native Compare workspace. The [HTML workspace](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts and Iris theme.
 
 Compare opens with the cursor pinned at 1,600 Hz. Select A in Project and Shift-click another row for B. Check the tree badges, legend, cursor dots and Inspector together. Select B as A to swap the pair and reverse the sign of the difference. Resize the window to check the pinned frequency.
 

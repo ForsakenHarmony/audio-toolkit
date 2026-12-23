@@ -7,8 +7,19 @@ actions!(
     [CloseWindow, Quit, Hide, HideOthers, ShowAll]
 );
 
+pub fn workspace_menus() -> Vec<Menu> {
+    vec![
+        #[cfg(target_os = "macos")]
+        Menu::new("Layout").items([
+            MenuItem::action("Undo Layout Change", crate::UndoLayout),
+            MenuItem::action("Reset Layout", crate::ResetLayout),
+        ]),
+    ]
+}
+
 pub fn open_main_window<V: Render + 'static>(
     cx: &mut App,
+    extra_menus: Vec<Menu>,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
     let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
@@ -35,12 +46,12 @@ pub fn open_main_window<V: Render + 'static>(
     );
     cx.spawn(async move |cx| {
         opening.await.expect("failed to open window");
-        cx.update(|cx| init_app(cx, "Audio Toolkit"));
+        cx.update(|cx| init_app(cx, "Audio Toolkit", extra_menus));
     })
     .detach();
 }
 
-fn init_app(cx: &mut App, name: impl Into<SharedString>) {
+fn init_app(cx: &mut App, name: impl Into<SharedString>, extra_menus: Vec<Menu>) {
     let name = name.into();
 
     cx.activate(true);
@@ -55,7 +66,7 @@ fn init_app(cx: &mut App, name: impl Into<SharedString>) {
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
     ]);
-    cx.set_menus(vec![
+    let mut menus = vec![
         Menu {
             name: name.clone(),
             items: vec![
@@ -80,5 +91,7 @@ fn init_app(cx: &mut App, name: impl Into<SharedString>) {
             items: vec![MenuItem::action("Close Window", CloseWindow)],
             disabled: false,
         },
-    ]);
+    ];
+    menus.extend(extra_menus);
+    cx.set_menus(menus);
 }
