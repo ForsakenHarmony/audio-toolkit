@@ -24,7 +24,13 @@ impl MeasurementWorkspace {
             .into_iter()
             .map(|m| Trace {
                 color: THEME.colors.signal,
-                sample: Box::new(move |hz| magnitude_at(m.transfer_function(), hz)),
+                sample: Box::new(move |hz| {
+                    magnitude_at(m.transfer_function(), hz).map(|db| Sample {
+                        value: db as f32,
+                        coherence: None,
+                        dashed: false,
+                    })
+                }),
             })
             .collect();
         let plot = frequency.response(
@@ -82,7 +88,7 @@ impl MeasurementWorkspace {
     }
 }
 
-pub(super) fn magnitude_at(points: &[TransferPoint], hz: f32) -> Option<Sample> {
+pub(super) fn magnitude_at(points: &[TransferPoint], hz: f32) -> Option<f64> {
     let hz = f64::from(hz);
     if hz < points.first()?.hz {
         return None;
@@ -95,15 +101,7 @@ pub(super) fn magnitude_at(points: &[TransferPoint], hz: f32) -> Option<Sample> 
     } else {
         upper
     };
-    let value = point.magnitude_db()?;
-    if !value.is_finite() {
-        return None;
-    }
-    Some(Sample {
-        value: value as f32,
-        coherence: None,
-        dashed: false,
-    })
+    point.magnitude_db().filter(|db| db.is_finite())
 }
 
 #[cfg(test)]
@@ -122,10 +120,11 @@ mod tests {
             bin(104., Measured(1_f64.into())),
         ];
 
-        assert!((magnitude_at(&points, 100.).unwrap().value + 6.0206).abs() < 0.001);
+        let half_gain_db = -20. * std::f64::consts::LOG10_2;
+        assert!((magnitude_at(&points, 100.).unwrap() - half_gain_db).abs() < 1e-10);
         for hz in [100.9, 102., 103.] {
             assert!(magnitude_at(&points, hz).is_none());
         }
-        assert_eq!(magnitude_at(&points, 104.).unwrap().value, 0.);
+        assert_eq!(magnitude_at(&points, 104.), Some(0.));
     }
 }
