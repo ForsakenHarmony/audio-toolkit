@@ -1,6 +1,7 @@
-use crate::{
-    devices::Device, CaptureControl, CaptureError, Channel, Progress, SweepCapture,
-    SweepCaptureSettings, SweepSettings,
+use crate::devices::Device;
+use audio_toolkit_measurement::{
+    CaptureControl, CaptureError, Channel, Progress, SweepCapture, SweepCaptureSettings,
+    SweepSettings,
 };
 use cpal::{InterfaceType, SupportedBufferSize, SupportedStreamConfigRange};
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -247,7 +248,7 @@ fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> 
     data
 }
 
-fn sweep() -> SweepCapture {
+pub(super) fn sweep() -> SweepCapture {
     let channel = Channel {
         index: 1,
         description: "Second".into(),

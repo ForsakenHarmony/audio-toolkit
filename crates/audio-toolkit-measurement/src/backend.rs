@@ -104,8 +104,8 @@ pub trait DuplexStream {
     /// conceal missing frames by inserting silence or repeating samples.
     ///
     /// Overwrite every full-scale flag in device channel order for this block.
-    /// Check native samples before conversion with [InputBlock::copy_from]
-    /// and carry the flags with any queued audio.
+    /// Check native samples before conversion and carry the flags with any
+    /// queued audio. Use [InputBlock::copy_converted] to collect them.
     ///
     /// The adapter owns callback buffering. Initial silence for output prefill
     /// adds to the measured delay and must be included in the known minimum
@@ -124,7 +124,8 @@ pub trait DuplexStream {
 }
 
 impl DuplexInfo {
-    pub(crate) fn block_frames(&self, output: &[f32], input: &InputBlock<'_>) -> Option<usize> {
+    /// Frame count if both blocks and the flag buffer match the stream layouts.
+    pub fn block_frames(&self, output: &[f32], input: &InputBlock<'_>) -> Option<usize> {
         let inputs = usize::from(self.input.channels);
         let outputs = usize::from(self.output.channels);
         if inputs == 0

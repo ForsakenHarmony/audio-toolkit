@@ -60,11 +60,15 @@ mod tests {
         let mut flags = [false; 3];
         let mut samples = [0.0; 6];
         let mut block = InputBlock::new(&mut samples, &mut flags);
-        block.copy_from(&[0.5_f32, 9.0, 0.0, -0.5, 9.0, 0.25]);
+        block
+            .samples
+            .copy_from_slice(&[0.5_f32, 9.0, 0.0, -0.5, 9.0, 0.25]);
+        block.check_float_samples();
         collector.append(&block);
 
         let mut block = InputBlock::new(&mut samples[..3], &mut flags);
-        block.copy_from(&[0.0_f32, 9.0, -0.25]);
+        block.samples.copy_from_slice(&[0.0_f32, 9.0, -0.25]);
+        block.check_float_samples();
         collector.append(&block);
 
         let inputs = collector.finish();

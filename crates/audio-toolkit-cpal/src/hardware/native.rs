@@ -8,8 +8,9 @@ use cpal::{
 use super::{Callbacks, Failure};
 use crate::{
     devices::{self, Device, Host},
-    DuplexConfig, InputSample,
+    sample::InputSample,
 };
+use audio_toolkit_measurement::DuplexConfig;
 
 /// Retain the handles whose capabilities were checked. Never resolve a
 /// display name or fall back to a newly selected system default.

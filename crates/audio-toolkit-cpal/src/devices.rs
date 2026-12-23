@@ -9,7 +9,7 @@ use cpal::SupportedStreamConfig;
 pub use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
 use thiserror::Error;
 
-use crate::{DuplexConfig, RequiredChannels};
+use audio_toolkit_measurement::{DuplexConfig, RequiredChannels};
 
 pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, String>;
 

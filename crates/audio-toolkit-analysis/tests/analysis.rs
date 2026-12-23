@@ -4,9 +4,8 @@ mod rates;
 
 use std::sync::Arc;
 
-use audio_toolkit_measurement::{
-    AnalysisError, SweepAnalysis, SweepCapture, TransferEstimate, TransferPoint,
-};
+use audio_toolkit_analysis::{AnalysisError, SweepAnalysis, TransferEstimate, TransferPoint};
+use audio_toolkit_measurement::SweepCapture;
 use common::{loopback, settings};
 use rates::{settings_at_rate, RATES};
 

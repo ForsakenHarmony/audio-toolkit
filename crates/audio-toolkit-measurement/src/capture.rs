@@ -1,11 +1,11 @@
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use thiserror::Error;
 
 use crate::{
     input::InputCollector, CaptureControl, Channel, ConfigurationError, DuplexBackend,
-    DuplexConfig, DuplexStream, InputBlock, PrepareError, Progress, RequiredChannels,
-    SignalGenerator, SweepError, SweepPlayback, SweepRecording, SweepSettings,
+    DuplexConfig, DuplexStream, InputBlock, PrepareError, Progress, RecordingError,
+    RequiredChannels, SignalGenerator, SweepError, SweepPlayback, SweepRecording, SweepSettings,
 };
 
 #[derive(Clone, Debug)]
@@ -35,6 +35,8 @@ pub enum CaptureError<E> {
     RecordingTooLarge,
     #[error("received {actual} frames in a block of {expected}")]
     FrameCount { actual: usize, expected: usize },
+    #[error(transparent)]
+    Recording(#[from] RecordingError),
     #[error("capture cancelled")]
     Cancelled,
 }
@@ -98,20 +100,8 @@ impl SweepCapture {
         let mut generator = settings.sweep.generator(settings.stream.rate_hz)?;
         let sweep = generator.sweep();
 
-        let mut selected_inputs = HashSet::new();
-        for input in &settings.inputs {
-            if !selected_inputs.insert(input.index) {
-                return Err(CaptureError::InvalidInputs);
-            }
-        }
-
-        let required = RequiredChannels {
-            highest_input: selected_inputs
-                .into_iter()
-                .max()
-                .ok_or(CaptureError::InvalidInputs)?,
-            highest_output: settings.output.index,
-        };
+        let required = RequiredChannels::for_sweep(&settings.output, settings.inputs.iter())
+            .ok_or(CaptureError::InvalidInputs)?;
 
         // Bound the combined retained input and playback buffers per request.
         const MAX_SAMPLES: usize = 128 * 1024 * 1024 / size_of::<f32>();
@@ -152,16 +142,17 @@ impl SweepCapture {
             input.truncated = stream.has_pending_input(input.channel.index);
         }
 
-        Ok(SweepRecording {
-            config: settings.stream,
-            streams: stream.streams().clone(),
-            playback: SweepPlayback {
+        SweepRecording::from_samples(
+            settings.stream,
+            stream.streams().clone(),
+            SweepPlayback {
                 output: settings.output,
                 sweep,
                 samples: playback,
             },
             inputs,
-        })
+        )
+        .map_err(CaptureError::Recording)
     }
 }
 

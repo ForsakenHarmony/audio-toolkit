@@ -1,4 +1,4 @@
-use audio_toolkit_measurement::devices::{Host, SupportedBufferSize};
+use audio_toolkit_cpal::devices::{Host, SupportedBufferSize};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use gpui::{div, prelude::*, px, rgb, uniform_list, Div};

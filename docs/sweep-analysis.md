@@ -61,8 +61,8 @@ that interval.
 
 ## Deterministic checks
 
-Run `cargo test -p audio-toolkit-measurement --test stream noise:: --release -- --nocapture`.
-The [fixture](../crates/audio-toolkit-measurement/tests/stream/noise.rs) adds
+Run `cargo test -p audio-toolkit-analysis --test stream noise:: --release -- --nocapture`.
+The [fixture](../crates/audio-toolkit-analysis/tests/stream/noise.rs) adds
 the same seeded uniform noise to a −30 dBFS sweep on each run. A three-tap
 low-pass filter [0.125, 0.25, 0.125] centers the direct arrival at frame 513.
 A quarter-strength copy follows 2,048 frames later. The reference magnitude

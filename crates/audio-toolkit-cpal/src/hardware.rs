@@ -1,8 +1,8 @@
 mod buffers;
 mod native;
 
-use crate::{
-    devices::{period, Host, Route, RouteError},
+use crate::devices::{period, Host, Route, RouteError};
+use audio_toolkit_measurement::{
     CaptureControl, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, InputBlock,
     PrepareError, RequiredChannels, StreamInfo, Sweep,
 };

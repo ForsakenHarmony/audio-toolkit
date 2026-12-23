@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rustfft::{num_complex::Complex32, FftPlanner};
 use thiserror::Error;
 
-use crate::{Channel, Sweep, SweepRecording, TransferPoint};
+use crate::TransferPoint;
+use audio_toolkit_measurement::{Channel, Sweep, SweepRecording};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
@@ -227,7 +228,8 @@ fn raised_cosine(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SweepSettings, TransferEstimate};
+    use crate::TransferEstimate;
+    use audio_toolkit_measurement::SweepSettings;
 
     #[test]
     fn weak_excitation_keeps_the_raw_ratio_but_does_not_contribute_to_the_impulse() {

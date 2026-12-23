@@ -1,123 +1,12 @@
+#[path = "common/input.rs"]
+mod adapter;
 mod common;
-#[path = "stream/noise.rs"]
-mod noise;
-#[path = "common/rates.rs"]
-mod rates;
 
 use std::time::Duration;
 
-use audio_toolkit_measurement::{
-    AnalysisError, CaptureError, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream,
-    FakeBackend, FakeError, FakeStream, InputBlock, PrepareError, Progress, RequiredChannels,
-    SweepAnalysis, SweepCapture,
-};
+use adapter::input;
+use audio_toolkit_measurement::{CaptureError, FakeError, Progress, SweepCapture};
 use common::{loopback, settings};
-
-/// Wrap the loopback stream to supply timing, distortion and input errors.
-struct Input<F> {
-    fake: FakeBackend,
-    on_prepare: Box<dyn Fn(&mut DuplexInfo)>,
-    process: F,
-}
-
-fn input<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>>(process: F) -> Input<F> {
-    Input {
-        fake: loopback(),
-        on_prepare: Box::new(|_| {}),
-        process,
-    }
-}
-
-struct InputStream<F> {
-    inner: FakeStream,
-    metadata: DuplexInfo,
-    process: F,
-}
-
-impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError> + Clone> DuplexBackend
-    for Input<F>
-{
-    type Error = FakeError;
-    type Stream = InputStream<F>;
-
-    fn prepare(
-        &mut self,
-        config: &DuplexConfig,
-        required: RequiredChannels,
-    ) -> Result<Self::Stream, PrepareError<Self::Error>> {
-        assert_eq!(
-            required,
-            RequiredChannels {
-                highest_input: 1,
-                highest_output: 2
-            }
-        );
-
-        let inner = self.fake.prepare(config, required)?;
-        let mut metadata = inner.streams().clone();
-        metadata.input.first_sample_time = Some(Duration::from_secs(3));
-        metadata.output.first_sample_time = Some(Duration::from_secs(4));
-        (self.on_prepare)(&mut metadata);
-
-        Ok(InputStream {
-            inner,
-            metadata,
-            process: self.process.clone(),
-        })
-    }
-}
-
-impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>> DuplexStream
-    for InputStream<F>
-{
-    type Error = FakeError;
-
-    fn streams(&self) -> &DuplexInfo {
-        &self.metadata
-    }
-
-    fn exchange(
-        &mut self,
-        output: &[f32],
-        input: &mut InputBlock<'_>,
-    ) -> Result<usize, Self::Error> {
-        let frames = self.inner.exchange(output, input)?;
-        (self.process)(input, frames)
-    }
-}
-
-#[test]
-fn distortion_does_not_wrap_into_a_late_reflection() {
-    let mut request = settings();
-    request.sweep.tail = Duration::from_millis(250);
-
-    let mut nonlinear = input(|block, frames| {
-        // Add a second harmonic at one percent of the stimulus amplitude.
-        let amplitude = 0.03162278;
-        for x in block.samples.iter_mut() {
-            if *x != 0. {
-                *x += 0.01 * amplitude * (1. - 2. * (*x / amplitude).powi(2));
-            }
-        }
-
-        block.check_float_samples();
-        Ok(frames)
-    });
-
-    let source = SweepCapture::new(request).run(&mut nonlinear).unwrap();
-    let result = SweepAnalysis::new(1).analyze(&source).unwrap();
-
-    let late = result
-        .impulse()
-        .iter()
-        .filter(|p| p.seconds > 0.01)
-        .map(|p| p.relative_amplitude.abs())
-        .fold(0., f32::max);
-    assert!(late < 0.001, "unexpected late peak {late}");
-
-    let sweep = source.playback().sweep;
-    assert_eq!(result.impulse().len(), sweep.tail_frames() + 1);
-}
 
 #[test]
 fn incomplete_input_never_becomes_a_recording() {
@@ -132,23 +21,6 @@ fn incomplete_input_never_becomes_a_recording() {
         result,
         Err(CaptureError::FrameCount { actual, expected }) if actual + 1 == expected
     ));
-}
-
-#[test]
-fn non_finite_input_survives_failed_analysis() {
-    let mut invalid = input(|block, frames| {
-        block.samples[1] = f32::NAN;
-        block.check_float_samples();
-        Ok(frames)
-    });
-
-    let source = SweepCapture::new(settings()).run(&mut invalid).unwrap();
-
-    assert!(matches!(
-        SweepAnalysis::new(1).analyze(&source),
-        Err(AnalysisError::NonFinite)
-    ));
-    assert!(source.inputs()[0].samples[0].is_nan());
 }
 
 #[test]
@@ -316,13 +188,18 @@ fn a_backend_error_discards_partial_input_and_allows_retry() {
 }
 
 #[test]
-fn positive_pcm_full_scale_survives_conversion_and_later_quiet_blocks() {
-    let mut pcm = Vec::<i16>::new();
+fn native_full_scale_flag_survives_later_quiet_blocks() {
+    // The adapter reports a native i16 maximum below 1.0 after conversion.
+    let mut first = true;
     let mut backend = input(move |block, frames| {
-        let first = pcm.is_empty();
-        pcm.resize(block.samples.len(), 0);
-        pcm[1] = if first { i16::MAX } else { 0 };
-        block.copy_from(&pcm);
+        block.copy_converted((0..block.samples.len()).map(|i| {
+            if first && i == 1 {
+                (32_767.0 / 32_768.0, true)
+            } else {
+                (0., false)
+            }
+        }));
+        first = false;
         Ok(frames)
     });
     backend.on_prepare = Box::new(|streams| streams.input.format = "i16".into());
@@ -333,26 +210,4 @@ fn positive_pcm_full_scale_survives_conversion_and_later_quiet_blocks() {
     assert_eq!(input.samples[0], 32_767.0 / 32_768.0);
     assert!(input.samples[1..].iter().all(|&sample| sample == 0.0));
     assert!(input.reached_full_scale);
-}
-
-#[test]
-fn samples_at_the_end_cannot_establish_truncation_without_backend_evidence() {
-    // This wrapper, like hardware, has no way to report pending acoustic arrivals.
-    let mut backend = input(|_, frames| Ok(frames));
-    backend.fake.connections[0].delay_frames = 481;
-    let mut request = settings();
-    request.sweep.tail = Duration::from_millis(10);
-
-    let recording = SweepCapture::new(request).run(&mut backend).unwrap();
-
-    let input = &recording.inputs()[0];
-    assert_ne!(*input.samples.last().unwrap(), 0.);
-    assert!(!input.truncated);
-
-    let result = SweepAnalysis::new(1).analyze(&recording).unwrap();
-
-    // The true unit peak lies one frame beyond the reported interval.
-    let peak = result.impulse_peak().unwrap();
-    assert!(peak.seconds <= 0.010);
-    assert!(peak.relative_amplitude.abs() < 0.5);
 }

@@ -10,7 +10,8 @@ use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::Failure;
-use crate::{CaptureControl, InputBlock, InputSample, Progress};
+use crate::sample::InputSample;
+use audio_toolkit_measurement::{CaptureControl, InputBlock, Progress};
 
 struct Window {
     input_end: usize,
@@ -363,7 +364,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hardware::tests::{input_at, output_at};
+    use crate::hardware::tests::{input_at, output_at, sweep};
 
     fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker, Input, Output) {
         super::buffers(inputs, outputs, prefill, 48_000, true)
@@ -480,7 +481,7 @@ mod tests {
     #[test]
     fn final_output_can_cross_the_end_before_the_last_input_arrives() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
-        worker.configure(5, 3, &CaptureControl::new());
+        worker.configure(5, 3, &sweep().control());
         worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16], input_at(0));
         let mut native = [99_f32; 8];
@@ -496,7 +497,7 @@ mod tests {
     #[test]
     fn stop_interrupts_the_wait_for_a_stalled_output_tail() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
-        let control = CaptureControl::new();
+        let control = sweep().control();
         worker.configure(5, 3, &control);
         worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16], input_at(0));
@@ -545,7 +546,7 @@ mod tests {
         let (mut worker, mut input, mut output) = buffers(1, 1, 1024);
         // At 48 kHz the device predicts 768 frames of delay before prefill.
         // The callbacks alternate normally, but the tail allows only 416.
-        worker.configure(4096, 1440, &CaptureControl::new());
+        worker.configure(4096, 1440, &sweep().control());
         worker.send(&[0.5; 2656]).unwrap();
         let mut native = [99_f32; 256];
 
@@ -582,7 +583,7 @@ mod tests {
         const TOTAL: usize = STIMULUS + TAIL;
         for rate in [96_000, 44_100, 48_000, 88_200, 192_000] {
             let (mut worker, mut input, mut output) = super::buffers(1, 1, PREFILL, rate, false);
-            worker.configure(TOTAL, TAIL, &CaptureControl::new());
+            worker.configure(TOTAL, TAIL, &sweep().control());
             let period_time =
                 |i: usize| Duration::from_secs_f64((i * PERIOD) as f64 / f64::from(rate));
             let mut native = [0_f32; PERIOD];
@@ -620,7 +621,7 @@ mod tests {
         // A 1 kHz stream with a six-frame tail can fit two frames of
         // prefill, three of input latency and one queued at the DAC.
         let (mut worker, mut input, mut output) = super::buffers(1, 1, 2, 1000, false);
-        worker.configure(10, 6, &CaptureControl::new());
+        worker.configure(10, 6, &sweep().control());
         worker.send(&[0.5; 4]).unwrap();
         let mut adc = input_at(1000);
         adc.callback += Duration::from_millis(3);
@@ -657,7 +658,7 @@ mod tests {
             ([3, 2, 2], [2000, 3600, 5800]),
         ] {
             let (mut worker, mut input, mut output) = super::buffers(1, 1, 4, 1000, false);
-            worker.configure(11, 9, &CaptureControl::new());
+            worker.configure(11, 9, &sweep().control());
             worker.send(&[0.5; 2]).unwrap();
             let prediction = |us| {
                 let mut time = output_at(9000);
@@ -697,7 +698,7 @@ mod tests {
     #[test]
     fn late_playback_cannot_catch_up_by_requesting_one_large_block() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
-        worker.configure(6, 3, &CaptureControl::new());
+        worker.configure(6, 3, &sweep().control());
         worker.send(&[0.5, 0.5, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16; 5], input_at(0));
         let mut native = [99_f32; 8];
@@ -713,7 +714,7 @@ mod tests {
     #[test]
     fn input_advancing_during_output_conversion_cannot_lose_the_sweep() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
-        worker.configure(5, 3, &CaptureControl::new());
+        worker.configure(5, 3, &sweep().control());
         worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16], input_at(0));
         let mut native = [99_f32; 4];
