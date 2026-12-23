@@ -1,8 +1,11 @@
-use crate::{clip_light, level_bar, meter_scale};
+use crate::{clip_light, level_bar, scale::compact_meter_scale};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
 use gpui::{div, prelude::*, px, rgb, Context, FocusHandle, Role, Window};
+
+const VALUE_WIDTH: f32 = 61.;
+const CLIP_WIDTH: f32 = 15.;
 
 struct Channel {
     label: String,
@@ -27,8 +30,7 @@ impl Channel {
         } else {
             "−∞".into()
         };
-        let warning = if self.lit() { " · Clip" } else { "" };
-        format!("{} {value} dBFS{warning}", self.label)
+        format!("{value} dBFS")
     }
 }
 
@@ -80,8 +82,10 @@ impl LevelMeters {
     }
 
     pub fn set_playback(&mut self, peak: SamplePeak, cx: &mut Context<Self>) {
-        self.channels[0].peak = peak;
-        cx.notify();
+        if self.channels[0].peak != peak {
+            self.channels[0].peak = peak;
+            cx.notify();
+        }
     }
 
     /// Use the input's ordinal in the selection and cumulative native hit count.
@@ -93,14 +97,19 @@ impl LevelMeters {
         cx: &mut Context<Self>,
     ) {
         let channel = &mut self.channels[1 + ordinal];
-        channel.peak = peak;
-        channel.full_scale_blocks = full_scale_blocks;
-        cx.notify();
+        if channel.peak != peak || channel.full_scale_blocks != full_scale_blocks {
+            channel.peak = peak;
+            channel.full_scale_blocks = full_scale_blocks;
+            cx.notify();
+        }
     }
 
     fn channel(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let channel = &self.channels[index];
         let lit = channel.lit();
+        let value = channel.reading();
+        let reading = format!("{} {value}", channel.label);
+        let warning = if lit { " · Clip" } else { "" };
         let count = channel.full_scale_blocks;
         let sweep = self.sweep;
         row()
@@ -109,7 +118,7 @@ impl LevelMeters {
             .track_focus(&channel.focus)
             .debug_selector(move || format!("meter-{index}"))
             .role(Role::Group)
-            .aria_label(channel.reading())
+            .aria_label(format!("{reading}{warning}"))
             .focus_visible(|s| s.bg(rgb(THEME.colors.focus())))
             .child(
                 div()
@@ -118,27 +127,42 @@ impl LevelMeters {
                     .child(channel.label.clone()),
             )
             .child(level_bar(channel.peak.dbfs(), None).flex_1())
-            .child(div().w(px(13.)).flex_none().when(index != 0, |slot| {
-                slot.child(
-                    // The row identifies the channel. A new sweep must also drop pending presses.
-                    clip_light(("clip", sweep), &channel.label, lit)
-                        .track_focus(&channel.clip_focus)
-                        .ml(px(-2.))
-                        .debug_selector(move || {
-                            format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            // A reset can precede the next frame and leave the old light clickable.
-                            if this.sweep != sweep {
-                                return;
-                            }
-                            let channel = &mut this.channels[index];
-                            channel.acknowledged = count;
-                            channel.focus.focus(window, cx);
-                            cx.notify();
-                        })),
-                )
-            }))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(VALUE_WIDTH))
+                    .text_right()
+                    .text_size(px(THEME.font.caption))
+                    .text_color(rgb(THEME.colors.value))
+                    .debug_selector(move || reading)
+                    .child(value),
+            )
+            .child(
+                div()
+                    .w(px(CLIP_WIDTH))
+                    .flex_none()
+                    .when(index != 0, |slot| {
+                        slot.child(
+                            // The row identifies the channel. A new sweep must also drop pending presses.
+                            clip_light(("clip", sweep), &channel.label, lit)
+                                .track_focus(&channel.clip_focus)
+                                .ml(px(-1.))
+                                .debug_selector(move || {
+                                    format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
+                                })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    // A reset can precede the next frame and leave the old light clickable.
+                                    if this.sweep != sweep {
+                                        return;
+                                    }
+                                    let channel = &mut this.channels[index];
+                                    channel.acknowledged = count;
+                                    channel.focus.focus(window, cx);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
     }
 }
 
@@ -153,7 +177,11 @@ impl Render for LevelMeters {
             .child(
                 form.group()
                     .child(self.channel(0, cx))
-                    .child(meter_scale().ml(px(self.label_width)).mr(px(13.)))
+                    .child(
+                        compact_meter_scale()
+                            .ml(px(self.label_width))
+                            .mr(px(VALUE_WIDTH + CLIP_WIDTH)),
+                    )
                     .children((1..self.channels.len()).map(|index| self.channel(index, cx))),
             )
     }

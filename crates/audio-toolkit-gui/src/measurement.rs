@@ -11,12 +11,13 @@ mod traces;
 #[cfg(all(test, debug_assertions))]
 mod tests;
 
-use crate::capture::{analyze, Project};
-use audio_toolkit_audio_ui::CLIPPING_TOOLTIP;
+use crate::capture::{analyze, capture_status, Project, Setup};
+use audio_toolkit_audio_ui::{LevelMeters, CLIPPING_TOOLTIP};
+use audio_toolkit_measurement::Progress;
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
 use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
 use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
-use gpui::{div, prelude::*, Context, FocusHandle, KeyBinding, KeyDownEvent, Window};
+use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Window};
 use pane::View;
 
 pub(crate) struct MeasurementWorkspace {
@@ -26,6 +27,8 @@ pub(crate) struct MeasurementWorkspace {
     menu: Option<OpenMenu>,
     show_shortcuts: bool,
     project: Project,
+    meters: Entity<LevelMeters>,
+    meter_setup: Setup,
     measurements_collapsed: bool,
     audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
@@ -72,13 +75,16 @@ impl MeasurementWorkspace {
         })
         .detach();
 
+        let project = Project::default();
         Self {
             focus,
             workspace,
             title: TitleBar::new(window, cx),
             menu: None,
             show_shortcuts: true,
-            project: Project::default(),
+            meters: cx.new(|cx| LevelMeters::new(&[project.setup.input], cx)),
+            meter_setup: project.setup,
+            project,
             measurements_collapsed: false,
             audio: audio_setup::Discovery::default(),
             dropdown: None,
@@ -127,6 +133,7 @@ impl MeasurementWorkspace {
         let Some(job) = self.project.start() else {
             return;
         };
+        self.meters.update(cx, |meters, cx| meters.reset(cx));
         self.dropdown = None;
         self.drag = None;
         cx.notify();
@@ -149,6 +156,8 @@ impl MeasurementWorkspace {
         cx.spawn(async move |this, cx| {
             let result = capture.await;
             let _ = this.update(cx, |this, cx| {
+                // The worker can finish between frames, including a hit in the last block.
+                this.update_levels(cx);
                 if let Some(recording) = this.project.captured(result) {
                     this.measurements_collapsed = false;
                     Self::run_analysis(recording, cx);
@@ -157,6 +166,27 @@ impl MeasurementWorkspace {
             });
         })
         .detach();
+    }
+
+    fn update_levels(&mut self, cx: &mut Context<Self>) -> Option<Progress> {
+        let setup = self.project.setup;
+        if setup.input != self.meter_setup.input
+            || setup.output != self.meter_setup.output
+            || setup.devices != self.meter_setup.devices
+            || setup.rate != self.meter_setup.rate
+        {
+            self.meter_setup = setup;
+            self.meters = cx.new(|cx| LevelMeters::new(&[setup.input], cx));
+        }
+
+        let progress = self.project.capture_progress()?;
+        self.meters.update(cx, |meters, cx| {
+            meters.set_playback(progress.playback, cx);
+            for (ordinal, input) in progress.inputs.iter().enumerate() {
+                meters.set_input(ordinal, input.peak, input.full_scale_blocks, cx);
+            }
+        });
+        Some(progress.progress)
     }
 
     fn retry_analysis(&mut self, cx: &mut Context<Self>) {
@@ -199,9 +229,14 @@ impl Render for MeasurementWorkspace {
             bottom: shell::FOOTER_HEIGHT,
         };
 
-        if self.project.can_stop() {
+        let progress = self.update_levels(cx);
+        if progress.is_some_and(|p| p.can_stop()) {
             window.request_animation_frame();
         }
+        let activity = self
+            .project
+            .busy()
+            .then(|| progress.map_or_else(|| self.project.status(), capture_status));
         let root = shell::root(div());
         let root = if let Some(drag) = self.drag {
             drag.track(root, cx, Self::set_level, |this| this.drag = None)
@@ -237,6 +272,6 @@ impl Render for MeasurementWorkspace {
             )
             .child(self.titlebar(true, window, cx))
             .child(tiles.when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())))
-            .child(self.footer(inspector_visible, project_visible, cx))
+            .child(self.footer(inspector_visible, project_visible, activity, cx))
     }
 }

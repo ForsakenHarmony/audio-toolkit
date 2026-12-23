@@ -2,7 +2,7 @@
 mod adapter;
 mod common;
 
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use adapter::input;
 use audio_toolkit_measurement::{CaptureError, FakeError, Progress, SweepCapture};
@@ -92,31 +92,52 @@ fn a_controller_can_stop_a_worker_without_owning_the_stream() {
 }
 
 #[test]
-fn stop_during_stream_teardown_keeps_the_completed_recording() {
-    #[derive(Clone)]
-    struct StopOnDrop(audio_toolkit_measurement::CaptureControl);
+fn stop_after_the_last_input_only_preserves_the_recording_once_finishing() {
+    for stop_in_drain in [true, false] {
+        let capture = SweepCapture::new(settings());
+        let control = capture.control();
+        let mut first = true;
+        let mut backend = input(move |block, frames| {
+            if first {
+                block.samples[1] = -1.;
+                block.check_float_samples();
+                first = false;
+            }
+            Ok(frames)
+        });
+        let draining = control.clone();
+        backend.on_drain = Rc::new(move || {
+            assert!(
+                matches!(draining.progress(), Progress::Recording {frames, total} if frames == total)
+            );
+            if stop_in_drain {
+                draining.stop();
+            }
+        });
+        let closed = Rc::new(Cell::new(None));
+        let observed = closed.clone();
+        let closing = control.clone();
+        backend.on_close = Rc::new(move || {
+            observed.set(Some(closing.progress()));
+            closing.stop();
+        });
 
-    impl Drop for StopOnDrop {
-        fn drop(&mut self) {
-            self.0.stop();
+        let result = capture.run(&mut backend);
+
+        if stop_in_drain {
+            assert_eq!(closed.get(), Some(Progress::Stopping));
+            assert!(matches!(result, Err(CaptureError::Cancelled)));
+            assert_eq!(control.progress(), Progress::Cancelled);
+        } else {
+            assert_eq!(closed.get(), Some(Progress::Finishing));
+            assert_eq!(control.progress(), Progress::Recorded);
+            let recording = result.unwrap();
+            let input = &recording.inputs()[0];
+            assert!(input.reached_full_scale);
+            assert_eq!(input.samples[0], -1.);
+            assert_eq!(input.samples[1..], recording.playback().samples[1..]);
         }
     }
-
-    let capture = SweepCapture::new(settings());
-    let control = capture.control();
-    let on_close = StopOnDrop(control.clone());
-
-    // The test backend clones the callback into the stream. Its copy is
-    // dropped with the stream before the worker publishes the result.
-    let mut backend = input(move |_, frames| {
-        let _ = &on_close;
-        Ok(frames)
-    });
-
-    let recording = capture.run(&mut backend).unwrap();
-
-    assert_eq!(control.progress(), Progress::Recorded);
-    assert_eq!(recording.inputs()[0].samples, recording.playback().samples);
 }
 
 #[test]
@@ -142,28 +163,74 @@ fn known_minimum_latency_must_fit_the_tail_before_playback() {
 }
 
 #[test]
-fn stop_during_preparation_prevents_the_first_exchange() {
+fn stop_during_preparation_playback_or_tail_closes_the_stream_before_retry() {
+    // At 48 kHz, the sweep plays from 0.1 to 5.1 seconds and the tail ends at 5.6.
+    for stop_after in [0, 48_000, 48_000 * 53 / 10] {
+        let job = SweepCapture::new(settings());
+        let control = job.control();
+        let during_audio = control.clone();
+        let mut backend = input(move |_, frames| {
+            if let Progress::Recording {
+                frames: accepted, ..
+            } = during_audio.progress()
+            {
+                assert_ne!(stop_after, 0, "cancelled before the first exchange");
+                if accepted >= stop_after {
+                    during_audio.stop();
+                }
+            }
+            Ok(frames)
+        });
+        let preparing = control.clone();
+        backend.on_prepare = Box::new(move |_| {
+            if stop_after == 0 && preparing.progress() == Progress::Preparing {
+                preparing.stop();
+            }
+        });
+        let closed = observe_close(&mut backend, &control);
+
+        let result = job.run(&mut backend);
+
+        assert!(matches!(result, Err(CaptureError::Cancelled)));
+        assert_eq!(closed.get(), Some(Progress::Stopping));
+        assert_eq!(control.progress(), Progress::Cancelled);
+        let retry = SweepCapture::new(settings()).run(&mut backend).unwrap();
+        assert_eq!(retry.inputs()[0].samples, retry.playback().samples);
+    }
+}
+
+fn observe_close<F>(
+    backend: &mut adapter::Input<F>,
+    control: &audio_toolkit_measurement::CaptureControl,
+) -> Rc<Cell<Option<Progress>>> {
+    let closed = Rc::new(Cell::new(None));
+    let observed = closed.clone();
+    let control = control.clone();
+    backend.on_close = Rc::new(move || observed.set(Some(control.progress())));
+    closed
+}
+
+#[test]
+fn setup_failure_releases_the_stream_without_playing_and_allows_retry() {
     let job = SweepCapture::new(settings());
     let control = job.control();
-    let stop = control.clone();
+    let mut backend = input(|_, frames| Ok(frames));
+    backend.on_prepare = Box::new(|streams| streams.input.rate_hz = 44_100);
+    let closed = observe_close(&mut backend, &control);
 
-    let mut backend = input(|_, _| panic!("cancelled before playback"));
-    backend.on_prepare = Box::new(move |_| {
-        assert_eq!(stop.progress(), Progress::Preparing);
-        stop.stop();
-    });
+    let result = job.run(&mut backend);
 
-    assert!(matches!(
-        job.run(&mut backend),
-        Err(CaptureError::Cancelled)
-    ));
-    assert_eq!(control.progress(), Progress::Cancelled);
+    assert!(matches!(result, Err(CaptureError::Configuration(_))));
+    assert_eq!(closed.get(), Some(Progress::Preparing));
+    assert_eq!(control.progress(), Progress::Failed);
+
+    backend.on_prepare = Box::new(|_| {});
+    let next = SweepCapture::new(settings()).run(&mut backend).unwrap();
+    assert_eq!(next.inputs()[0].samples, next.playback().samples);
 }
 
 #[test]
 fn a_backend_error_discards_partial_input_and_allows_retry() {
-    use std::{cell::Cell, rc::Rc};
-
     let blocks = Rc::new(Cell::new(0));
     let mut backend = input(move |_, frames| {
         blocks.set(blocks.get() + 1);
@@ -175,11 +242,13 @@ fn a_backend_error_discards_partial_input_and_allows_retry() {
 
     let job = SweepCapture::new(settings());
     let control = job.control();
+    let closed = observe_close(&mut backend, &control);
 
     assert!(matches!(
         job.run(&mut backend),
         Err(CaptureError::Backend(FakeError::BlockSize))
     ));
+    assert!(matches!(closed.get(), Some(Progress::Recording {frames, ..}) if frames > 0));
     assert_eq!(control.progress(), Progress::Failed);
 
     let next = SweepCapture::new(settings()).run(&mut backend).unwrap();
