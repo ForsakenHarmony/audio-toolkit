@@ -66,6 +66,7 @@ pub(super) struct Worker {
     control: Option<CaptureControl>,
     pub prefill: usize,
     received: usize,
+    wait_timeout: Duration,
 }
 
 pub(super) struct Input {
@@ -101,9 +102,14 @@ pub(super) fn buffers(
         window: OnceLock::new(),
         rendered: AtomicUsize::new(0),
     });
-    let (send, input) = RingBuffer::new(4 * prefill * inputs);
-    let (mut output, receive) = RingBuffer::new(4 * prefill * outputs);
+    let queue_frames = 4 * prefill;
+    let (send, input) = RingBuffer::new(queue_frames * inputs);
+    let (mut output, receive) = RingBuffer::new(queue_frames * outputs);
     output.write_chunk(prefill * outputs).unwrap().commit_all();
+
+    // A final drain can span the whole queue. Allow another prefill for
+    // callback alignment and scheduling jitter, even at low sample rates.
+    let drain = Duration::from_secs_f64((queue_frames + prefill) as f64 / f64::from(rate_hz));
 
     (
         Worker {
@@ -113,6 +119,7 @@ pub(super) fn buffers(
             control: None,
             prefill,
             received: 0,
+            wait_timeout: Duration::from_secs(1).max(drain),
         },
         Input {
             status: status.clone(),
@@ -315,7 +322,7 @@ impl Worker {
     }
 
     fn wait(&self, direction: &'static str, ready: impl Fn(&Self) -> bool) -> Result<(), Failure> {
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + self.wait_timeout;
         loop {
             if self
                 .control
@@ -433,6 +440,21 @@ mod tests {
         let full = worker.send(&[0.; 7]);
 
         assert!(matches!(full, Err(Failure::OutputFull)));
+    }
+
+    #[test]
+    fn wait_budget_covers_a_full_queue_at_the_configured_rate() {
+        for rate in [8000, 22_050] {
+            let period = 8192;
+            let (worker, _, _) = super::buffers(1, 1, 2 * period, rate, false);
+            let frames = worker.output.buffer().capacity() + period;
+            let drain = Duration::from_secs_f64(frames as f64 / f64::from(rate));
+
+            assert!(worker.wait_timeout > drain);
+        }
+
+        let (worker, _, _) = buffers(1, 1, 1024);
+        assert_eq!(worker.wait_timeout, Duration::from_secs(1));
     }
 
     #[test]
