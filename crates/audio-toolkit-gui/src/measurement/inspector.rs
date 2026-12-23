@@ -51,7 +51,7 @@ impl MeasurementWorkspace {
                         .whitespace_normal()
                         .text_color(rgb(THEME.plot.reference))
                         .child("⚠ Possible input clipping"),
-                    "This input reached full scale. Reduce the input gain and capture again.",
+                    super::CLIPPING_TOOLTIP,
                 ))
             })
             .child(fields.field(

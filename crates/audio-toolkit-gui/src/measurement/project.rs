@@ -128,7 +128,7 @@ impl MeasurementWorkspace {
             row.child(tooltip_label(
                 "input-warning",
                 div().text_color(rgb(THEME.plot.reference)).child("⚠"),
-                "The input reached full scale. Reduce the input gain to avoid distortion.",
+                super::CLIPPING_TOOLTIP,
             ))
         })
         .child(
