@@ -665,6 +665,24 @@ fn select_hardware(cx: &TestAppContext, ui: &mut VisualTestContext) {
 }
 
 #[test]
+fn switching_to_hardware_keeps_the_recorded_device_in_the_legend() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    select_hardware(&cx, &mut ui);
+
+    cx.read(|cx| {
+        let view = window.read(cx).unwrap();
+        let measurement = view.project.latest.as_ref().unwrap();
+        assert_eq!(
+            view.legend_name(measurement, 500.),
+            "Fake audio · Filtered return · Input 1"
+        );
+    });
+}
+
+#[test]
 fn hardware_routing_never_runs_the_fake_sweep() {
     let (cx, window, mut ui) = setup();
     select_hardware(&cx, &mut ui);
@@ -891,7 +909,6 @@ fn stalled_discovery_allows_switching_to_fake_audio_and_capturing() {
         .unwrap();
 
     click(&mut ui, "audio-device");
-    click(&mut ui, "rescan");
     click(&mut ui, "audio-host");
     click(&mut ui, "audio-host-option-0");
     click(&mut ui, "project-rate");
@@ -899,14 +916,14 @@ fn stalled_discovery_allows_switching_to_fake_audio_and_capturing() {
     ui.simulate_keystrokes("escape");
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
 
     assert!(ui.debug_bounds("magnitude").is_some());
     assert_eq!(
         cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
         44_100
     );
-    click(&mut ui, "audio-device");
-    cx.run_until_parked();
     assert!(ui.debug_bounds("device-scan").is_some());
 }
 
@@ -927,10 +944,12 @@ fn a_failed_discovery_can_be_retried() {
     cx.run_until_parked();
 
     assert!(ui.debug_bounds("device-scan-error").is_some());
+
     click(&mut ui, "rescan");
     cx.run_until_parked();
-    assert!(ui.debug_bounds("device-scan-error").is_none());
     click(&mut ui, "audio-host");
+
+    assert!(ui.debug_bounds("device-scan-error").is_none());
     assert!(ui.debug_bounds("audio-host-option-1").is_some());
 }
 

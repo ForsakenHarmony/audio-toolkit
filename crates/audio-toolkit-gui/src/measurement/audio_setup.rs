@@ -33,6 +33,16 @@ enum Scan {
     Failed(String),
 }
 
+impl Discovery {
+    pub(super) fn missing_host_message(&self) -> &'static str {
+        match self.scan {
+            Scan::Idle | Scan::Pending { .. } => "Looking for audio devices…",
+            Scan::Failed(_) => "Device scan failed. Retry in Audio setup.",
+            Scan::Complete => "Select an audio host in Audio setup.",
+        }
+    }
+}
+
 impl MeasurementWorkspace {
     pub(super) fn hardware_host(&self, devices: Hardware) -> Option<&Host> {
         self.audio.hosts.get(devices.host)
@@ -160,7 +170,10 @@ impl MeasurementWorkspace {
             Devices::Fake(_) => 0,
             Devices::Hardware(d) if d.host < hosts.len() => d.host + 1,
             Devices::Hardware(_) => {
-                names.push("Unavailable");
+                names.push(match self.audio.scan {
+                    Scan::Pending { .. } => "Scanning…",
+                    _ => "Unavailable",
+                });
                 names.len() - 1
             }
         };
@@ -211,7 +224,7 @@ impl MeasurementWorkspace {
                 return panel.child(
                     div()
                         .debug_selector(|| "device-scan".into())
-                        .child("Looking for audio devices…"),
+                        .child(self.audio.missing_host_message()),
                 )
             }
             Scan::Failed(error) => {

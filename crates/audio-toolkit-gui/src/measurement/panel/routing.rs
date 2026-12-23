@@ -35,7 +35,7 @@ impl MeasurementWorkspace {
             ),
             Devices::Hardware(d) => {
                 let Some(host) = self.hardware_host(d) else {
-                    return group.child("Select an audio host in Audio setup.");
+                    return group.child(self.audio.missing_host_message());
                 };
                 let input = d.input.map(|i| &host.devices[i]);
                 let output = d.output.map(|i| &host.devices[i]);
