@@ -6,7 +6,10 @@ use audio_toolkit_ui::{action_button, details_header, details_row, details_table
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn inspector(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let fields = InspectorFields {
+            stacked: width < 190.,
+        };
         let body = form_body().text_size(px(THEME.font.compact));
         let Some(index) = self.project.selection() else {
             return body
@@ -63,7 +66,7 @@ impl MeasurementWorkspace {
                         .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
                 )
             })
-            .child(table(
+            .child(fields.table(
                 "Recording",
                 [
                     ("Actual rate", audio_toolkit_plots::format_hz(rate as f32)),
@@ -74,8 +77,8 @@ impl MeasurementWorkspace {
                     ("Output channel", channel_label("Output", &playback.output)),
                 ],
             ))
-            .child(analysis(item))
-            .child(table(
+            .child(fields.analysis(item))
+            .child(fields.table(
                 "Stimulus",
                 [
                     ("Logarithmic sweep", format!("{} s", Sweep::SECONDS)),
@@ -92,17 +95,10 @@ impl MeasurementWorkspace {
                     ("Tail", format!("{} ms", settings.tail.as_millis())),
                 ],
             ))
-            .child(stream("Input stream", &streams.input, input.samples.len()))
-            .child(stream(
-                "Output stream",
-                &streams.output,
-                playback.samples.len(),
-            ))
+            .child(fields.stream("Input stream", &streams.input, input.samples.len()))
+            .child(fields.stream("Output stream", &streams.output, playback.samples.len()))
             .when_some(streams.minimum_round_trip_frames, |s, frames| {
-                s.child(table(
-                    "Timing",
-                    [("Min. round trip", format!("{frames} frames"))],
-                ))
+                s.child(fields.table("Timing", [("Min. round trip", format!("{frames} frames"))]))
             })
             .into_any_element()
     }
@@ -117,76 +113,100 @@ fn channel_label(direction: &str, channel: &Channel) -> String {
     }
 }
 
-fn analysis(item: &SweepItem) -> Div {
-    let (heading, input, output) = match &item.analysis {
-        Analysis::Complete(m) => (
-            "Analysis",
-            m.channel(ChannelRole::Measurement),
-            m.channel(ChannelRole::Reference),
-        ),
-        _ => (
-            "Analysis setup",
-            &item.input().channel,
-            &item.recording.playback().output,
-        ),
-    };
-    table(
-        heading,
-        [
-            (
-                "Path",
-                format!("{} → {}", output.description, input.description),
-            ),
-            ("Measurement", input.description.clone()),
-            ("Reference", "Generated sweep".into()),
-        ],
-    )
+struct InspectorFields {
+    stacked: bool,
 }
 
-fn stream(title: &'static str, info: &StreamInfo, samples: usize) -> Div {
-    table(
-        title,
-        [
-            ("Samples", samples.to_string()),
-            ("Channels", info.channels.to_string()),
-            ("Format", info.format.clone()),
-            (
-                "Buffer",
-                info.buffer_frames
-                    .map_or_else(|| "Unspecified".into(), |n| format!("{n} frames")),
+impl InspectorFields {
+    fn analysis(&self, item: &SweepItem) -> Div {
+        let (heading, input, output) = match &item.analysis {
+            Analysis::Complete(m) => (
+                "Analysis",
+                m.channel(ChannelRole::Measurement),
+                m.channel(ChannelRole::Reference),
             ),
-            (
-                "First sample",
-                info.first_sample_time
-                    .map_or_else(|| "Unavailable".into(), |t| format!("{t:?}")),
+            _ => (
+                "Analysis setup",
+                &item.input().channel,
+                &item.recording.playback().output,
             ),
-        ],
-    )
-}
+        };
+        self.table(
+            heading,
+            [
+                (
+                    "Path",
+                    format!("{} → {}", output.description, input.description),
+                ),
+                ("Measurement", input.description.clone()),
+                ("Reference", "Generated sweep".into()),
+            ],
+        )
+    }
 
-fn table(title: &'static str, fields: impl IntoIterator<Item = (&'static str, String)>) -> Div {
-    details_table(details_header().px(px(6.)).child(title)).children(
-        fields.into_iter().enumerate().map(|(i, (label, value))| {
+    fn stream(&self, title: &'static str, info: &StreamInfo, samples: usize) -> Div {
+        self.table(
+            title,
+            [
+                ("Samples", samples.to_string()),
+                ("Channels", info.channels.to_string()),
+                ("Format", info.format.clone()),
+                (
+                    "Buffer",
+                    info.buffer_frames
+                        .map_or_else(|| "Unspecified".into(), |n| format!("{n} frames")),
+                ),
+                (
+                    "First sample",
+                    info.first_sample_time
+                        .map_or_else(|| "Unavailable".into(), |t| format!("{t:?}")),
+                ),
+            ],
+        )
+    }
+
+    fn table(
+        &self,
+        title: &'static str,
+        rows: impl IntoIterator<Item = (&'static str, String)>,
+    ) -> Div {
+        let header = details_header()
+            .px(px(6.))
+            .when(self.stacked, |s| {
+                s.h_auto().min_h(px(21.)).whitespace_normal()
+            })
+            .child(title);
+        details_table(header).children(rows.into_iter().enumerate().map(|(i, (label, value))| {
             details_row(i)
                 .px(px(6.))
-                .gap(px(5.))
+                .when_else(
+                    self.stacked,
+                    |s| s.flex_col().items_start().py(px(3.)).whitespace_normal(),
+                    |s| s.gap(px(5.)),
+                )
                 .h_auto()
                 .min_h(px(19.))
                 .child(
                     div()
                         .flex_none()
                         .text_color(rgb(THEME.colors.label))
+                        .when(self.stacked, |s| {
+                            s.w_full().text_color(rgb(THEME.colors.muted))
+                        })
+                        .debug_selector(move || label.into())
                         .child(label),
                 )
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_right()
+                        .when_else(
+                            self.stacked,
+                            |s| s.w_full().font_weight(THEME.font.bold),
+                            |s| s.flex_1().min_w_0().text_right(),
+                        )
                         .whitespace_normal()
                         .child(value.clone())
                         .debug_selector(move || value),
                 )
-        }),
-    )
+        }))
+    }
 }

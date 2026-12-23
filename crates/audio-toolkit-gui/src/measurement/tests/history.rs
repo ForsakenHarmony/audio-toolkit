@@ -117,6 +117,37 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
 }
 
 #[test]
+fn narrow_inspector_copies_give_the_rate_and_device_the_full_row_width() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    let fields = [
+        ("Actual rate", "48,000 Hz"),
+        ("Output device", "Filtered return"),
+    ];
+    for (label, value) in fields {
+        assert!(ui.debug_bounds(label).unwrap().right() <= ui.debug_bounds(value).unwrap().left());
+    }
+
+    click(&mut ui, "actions-inspector");
+    click(&mut ui, "Duplicate to right");
+
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        let tile = ui.debug_bounds("pane-inspector").unwrap();
+        for (label, value) in fields {
+            let label = ui.debug_bounds(label).unwrap();
+            let value = ui.debug_bounds(value).unwrap();
+            assert!(value.top() >= label.bottom());
+            assert_eq!(value.left(), label.left());
+            assert!(value.left() >= tile.left() && value.right() <= tile.right());
+            assert_eq!(value.size.width, label.size.width);
+        }
+    }
+}
+
+#[test]
 fn narrow_project_copies_keep_sweep_numbers_visible_after_a_rate_change() {
     let (cx, window, mut ui) = setup();
     for _ in 0..2 {
