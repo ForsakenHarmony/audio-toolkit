@@ -16,6 +16,7 @@ fn device(id: &str) -> Device {
     Device {
         id: id.into(),
         name: "USB Audio".into(),
+        wasapi: None,
         interface: InterfaceType::Usb,
         input: Ok(vec![stereo()]),
         output: Ok(vec![stereo()]),

@@ -77,6 +77,20 @@ pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -
 pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
     match direction {
         DeviceDirection::Input => Ok(Vec::new()),
+        // CPAL 0.18.2 also advertises rates that WASAPI would resample
+        // automatically. Its WASAPI ranges each describe one exact rate.
+        #[cfg(windows)]
+        DeviceDirection::Output
+            if matches!(device.as_inner(), cpal::platform::DeviceInner::Wasapi(_)) =>
+        {
+            let rate = device.default_output_config()?.sample_rate();
+            Ok(device
+                .supported_output_configs()?
+                .filter(|layout| {
+                    layout.min_sample_rate() == rate && layout.max_sample_rate() == rate
+                })
+                .collect())
+        }
         _ => device.supported_output_configs().map(Iterator::collect),
     }
 }

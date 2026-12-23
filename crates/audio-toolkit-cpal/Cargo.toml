@@ -11,3 +11,6 @@ cpal = "0.18.2"
 futures-channel = "0.3"
 rtrb = "0.3"
 thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties"] }

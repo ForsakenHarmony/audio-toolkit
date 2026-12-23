@@ -60,6 +60,7 @@ fn host_with_input(format: SampleFormat) -> Host {
         vec![Device {
             id: "usb".into(),
             name: "USB interface".into(),
+            wasapi: None,
             interface: InterfaceType::Unknown,
             input: Ok(vec![layout(format)]),
             output: Ok(vec![layout(SampleFormat::F32)]),
@@ -660,4 +661,54 @@ fn alsa_requires_native_byte_order_confirmation_for_the_current_layout() {
             ..
         })
     ));
+}
+
+#[test]
+fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reconnection() {
+    use crate::devices::WasapiEndpoint;
+    use cpal::DeviceDirection;
+
+    let snapshot = |arrival| {
+        let endpoint = |id: &str, direction| {
+            let mut device = host().devices.pop().unwrap();
+            device.id = id.into();
+            device.wasapi = Some(WasapiEndpoint::fixture(direction, 1, arrival));
+            device
+        };
+        Host::new(
+            "WASAPI",
+            vec![
+                endpoint("in", DeviceDirection::Input),
+                endpoint("out", DeviceDirection::Output),
+            ],
+        )
+    };
+    let original = snapshot(1);
+    let route = original.route("in", "out", 44_100, STEREO).unwrap();
+    let config = route.config.clone();
+    let backend = CpalBackend::with_wasapi_route(route);
+    let control = sweep().control();
+
+    let selected = backend.open(&original, &config, STEREO, |_, _, _, _| {
+        Ok(Handle {
+            start: RefCell::new(None),
+            closed: Rc::default(),
+            control: control.clone(),
+        })
+    });
+    assert!(selected.is_ok());
+    drop(selected);
+
+    for (backend, host) in [(backend, snapshot(2)), (CpalBackend::default(), original)] {
+        let result = backend.open(&host, &config, STEREO, |_, _, _, _| -> Result<Handle, _> {
+            panic!("opened a stream without the selected route")
+        });
+        assert!(matches!(
+            result,
+            Err(CpalError {
+                failure: Failure::WasapiRoute,
+                ..
+            })
+        ));
+    }
 }
