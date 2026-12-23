@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
-use crate::InputBlock;
+use crate::{CaptureControl, InputBlock, Sweep};
 
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
@@ -93,6 +93,10 @@ pub trait DuplexStream {
 
     fn streams(&self) -> &DuplexInfo;
 
+    /// Announce the finite sweep before the first exchange. Buffered streams
+    /// can distinguish the last callback from an underrun and interrupt waits.
+    fn configure_sweep(&mut self, _sweep: Sweep, _control: &CaptureControl) {}
+
     /// Exchange interleaved blocks of equal duration with a bounded wait.
     /// Success means every output frame was accepted and every input channel
     /// was filled. Return exactly `output.len() / output_channels` frames.
@@ -112,12 +116,6 @@ pub trait DuplexStream {
         input: &mut InputBlock<'_>,
     ) -> Result<usize, Self::Error>;
 
-    /// Deliver any queued tail to the output callback before Finishing.
-    /// Drop without draining on cancellation or failure.
-    fn drain(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
     /// True only when the backend knows more signal remains in flight.
     /// False cannot rule out a late acoustic return on real hardware.
     fn has_pending_input(&self, _channel: u16) -> bool {
@@ -126,6 +124,21 @@ pub trait DuplexStream {
 }
 
 impl DuplexInfo {
+    pub(crate) fn block_frames(&self, output: &[f32], input: &InputBlock<'_>) -> Option<usize> {
+        let inputs = usize::from(self.input.channels);
+        let outputs = usize::from(self.output.channels);
+        if inputs == 0
+            || outputs == 0
+            || input.full_scale.len() != inputs
+            || !input.samples.len().is_multiple_of(inputs)
+            || !output.len().is_multiple_of(outputs)
+            || input.samples.len() / inputs != output.len() / outputs
+        {
+            return None;
+        }
+        Some(output.len() / outputs)
+    }
+
     pub fn validate_channels(&self, required: RequiredChannels) -> Result<(), ConfigurationError> {
         for (direction, channels, index) in [
             ("input", self.input.channels, required.highest_input),

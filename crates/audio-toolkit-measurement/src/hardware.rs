@@ -3,8 +3,8 @@ mod native;
 
 use crate::{
     devices::{Host, RouteError},
-    DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, InputBlock, PrepareError,
-    RequiredChannels, StreamInfo,
+    CaptureControl, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, InputBlock,
+    PrepareError, RequiredChannels, StreamInfo, Sweep,
 };
 use cpal::{
     traits::StreamTrait, BufferSize, SampleFormat, StreamConfig, SupportedBufferSize,
@@ -39,6 +39,10 @@ pub enum Failure {
     ShortTransfer(&'static str),
     #[error("input overrun")]
     Overrun,
+    #[error("input ended before the sweep reached the output callback")]
+    LatePlayback,
+    #[error("capture stopped while waiting for audio")]
+    Stopped,
     #[error("output underrun")]
     Underrun,
     #[error("output queue full")]
@@ -93,14 +97,9 @@ impl DuplexBackend for CpalBackend {
                 failure,
             })
         })?;
-        self.open(
-            &host,
-            config,
-            required,
-            |index, config, format, callbacks| {
-                native::open(&handles[index], config, format, callbacks)
-            },
-        )
+        self.open(&host, config, required, |id, config, format, callbacks| {
+            native::open(&handles[id], config, format, callbacks)
+        })
         .map_err(PrepareError::Backend)
     }
 }
@@ -116,7 +115,7 @@ impl CpalBackend {
         host: &Host,
         config: &DuplexConfig,
         required: RequiredChannels,
-        mut open: impl FnMut(usize, StreamConfig, SampleFormat, Callbacks) -> Result<S, Failure>,
+        mut open: impl FnMut(&str, StreamConfig, SampleFormat, Callbacks) -> Result<S, Failure>,
     ) -> Result<CpalStream, CpalError> {
         let mut configuration = describe_request(config, required);
         let mut prepare = || {
@@ -132,17 +131,10 @@ impl CpalBackend {
                 return Err(Failure::Unverified);
             }
 
-            // Route selection already established that each ID is unique.
-            let index = |id: &str| {
-                host.devices
-                    .iter()
-                    .position(|device| device.id == id)
-                    .unwrap()
-            };
-            let input_index = index(&config.input_device);
-            let output_index = index(&config.output_device);
-            let input = layout(&route.input, &host.devices[input_index].name, "input")?;
-            let output = layout(&route.output, &host.devices[output_index].name, "output")?;
+            let input_device = host.device(&config.input_device, "Input")?;
+            let output_device = host.device(&config.output_device, "Output")?;
+            let input = layout(&route.input, &input_device.name, "input")?;
+            let output = layout(&route.output, &output_device.name, "output")?;
             configuration.push_str(&format!(
                 ", input {} {}ch {} frames, output {} {}ch {} frames",
                 input.info.format,
@@ -156,7 +148,7 @@ impl CpalBackend {
             // Cover at least a coordinator block plus callback scheduling jitter.
             let prefill = 1024
                 .max(2 * input.period.max(output.period) as usize)
-                .max(config.rate_hz as usize / 100);
+                .max((config.rate_hz as usize).div_ceil(100));
             let max_channels = input.config.channels.max(output.config.channels) as usize;
             if prefill > 1_048_576 / max_channels {
                 return Err(Failure::Buffer("prefill", prefill as u32));
@@ -168,13 +160,13 @@ impl CpalBackend {
             );
 
             let adc = open(
-                input_index,
+                &input_device.id,
                 input.config,
                 route.input.sample_format(),
                 Callbacks::Input(capture),
             )?;
             let dac = open(
-                output_index,
+                &output_device.id,
                 output.config,
                 route.output.sample_format(),
                 Callbacks::Output(playback),
@@ -260,16 +252,12 @@ pub struct CpalStream {
 
 impl CpalStream {
     fn transfer(&mut self, output: &[f32], input: &mut InputBlock<'_>) -> Result<usize, Failure> {
-        let inputs = usize::from(self.info.input.channels);
-        let outputs = usize::from(self.info.output.channels);
-        let frames = output.len() / outputs;
-        if frames == 0
-            || !output.len().is_multiple_of(outputs)
-            || input.samples.len() != frames * inputs
-            || input.full_scale.len() != inputs
-        {
-            return Err(Failure::ShortTransfer("duplex"));
-        }
+        let frames = self
+            .info
+            .block_frames(output, input)
+            .filter(|n| *n > 0)
+            .ok_or(Failure::ShortTransfer("duplex"))?;
+
         self.worker.send(output)?;
         if !self.started {
             self.input
@@ -308,9 +296,8 @@ impl DuplexStream for CpalStream {
         self.transfer(output, input).map_err(|e| self.error(e))
     }
 
-    fn drain(&mut self) -> Result<(), CpalError> {
-        self.worker.drain().map_err(|e| self.error(e))?;
-        self.update_times();
-        Ok(())
+    fn configure_sweep(&mut self, sweep: Sweep, control: &CaptureControl) {
+        self.worker
+            .configure(sweep.frames(), sweep.tail_frames(), control);
     }
 }

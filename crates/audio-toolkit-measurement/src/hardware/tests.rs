@@ -41,7 +41,7 @@ fn host() -> Host {
         SupportedStreamConfigRange::new(
             2,
             300,
-            44_100,
+            110_250,
             SupportedBufferSize::Range { min: 32, max: 512 },
             format,
         )
@@ -62,6 +62,7 @@ fn host() -> Host {
 struct Driver {
     control: Option<CaptureControl>,
     stop_on_start: bool,
+    delayed: bool,
     closed: Rc<RefCell<Vec<Progress>>>,
     playback: Option<std::thread::JoinHandle<Vec<f32>>>,
 }
@@ -75,7 +76,9 @@ struct Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         self.closed.borrow_mut().push(self.control.progress());
-        self.control.stop();
+        if self.control.progress() == Progress::Finishing {
+            self.control.stop();
+        }
     }
 }
 
@@ -105,6 +108,7 @@ impl DuplexBackend for Driver {
         required: RequiredChannels,
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
+        let mut adc = None;
         CpalBackend::default()
             .open(&host(), config, required, |_, layout, format, callbacks| {
                 assert_eq!(layout.sample_rate, 300);
@@ -113,39 +117,29 @@ impl DuplexBackend for Driver {
                 let start: Box<dyn FnOnce()> = match callbacks {
                     Callbacks::Input(mut input) => {
                         assert_eq!(format, SampleFormat::I32);
-                        let stop = self.stop_on_start.then(|| control.clone());
-                        Box::new(move || {
-                            let native = [i32::MIN, i32::MAX - 1].repeat(2630);
-                            for chunk in native.chunks(374) {
-                                input.capture(chunk, Duration::from_secs(8));
-                            }
-                            if let Some(control) = stop {
-                                control.stop();
-                            }
-                        })
+                        if self.stop_on_start || self.delayed {
+                            let stop = self.stop_on_start.then(|| control.clone());
+                            Box::new(move || {
+                                if let Some(control) = stop {
+                                    control.stop();
+                                }
+                                input.capture(&[0_i32; 5260], Duration::ZERO);
+                            })
+                        } else {
+                            adc = Some(input);
+                            Box::new(|| {})
+                        }
                     }
-                    Callbacks::Output(_) if self.stop_on_start => Box::new(|| {}),
-                    Callbacks::Output(mut output) => {
+                    Callbacks::Output(_) if self.stop_on_start || self.delayed => Box::new(|| {}),
+                    Callbacks::Output(output) => {
                         assert_eq!(format, SampleFormat::F32);
+                        let input = adc.take().unwrap();
                         let (send, receive) = std::sync::mpsc::channel();
                         self.playback = Some(std::thread::spawn(move || {
                             receive.recv_timeout(Duration::from_secs(2)).unwrap();
-                            // Emulate a delayed output device. Make the last native
-                            // callback larger than the remainder of the sweep.
-                            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-                            while !output.status.draining() {
-                                assert!(std::time::Instant::now() < deadline);
-                                std::thread::yield_now();
-                            }
-                            let mut data = vec![99.; 7400];
-                            for chunk in data.chunks_mut(506) {
-                                output.render(chunk, Duration::from_secs(4));
-                            }
-                            data
+                            loopback(input, output)
                         }));
-                        Box::new(move || {
-                            send.send(()).unwrap();
-                        })
+                        Box::new(move || send.send(()).unwrap())
                     }
                 };
                 Ok(Handle {
@@ -156,6 +150,32 @@ impl DuplexBackend for Driver {
             })
             .map_err(PrepareError::Backend)
     }
+}
+
+fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> {
+    // The input device starts 32 frames before playback.
+    let mut data = vec![99.; 7400];
+    input.capture(&[0_i32; 64], Duration::from_secs(8));
+    for (i, chunk) in data.chunks_mut(512).enumerate() {
+        // Let the coordinator submit the next block before
+        // the simulated device consumes the previous one.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while output.queued_frames() < (3654 - i * 256).min(256) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        output.render(chunk, Duration::from_secs(4));
+        let native: Vec<_> = chunk
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .flat_map(|sample| [i32::MIN, (sample * 2_147_483_648.) as i32])
+            .collect();
+        for part in native.chunks(374) {
+            input.capture(part, Duration::from_secs(9));
+        }
+    }
+    data
 }
 
 fn sweep() -> SweepCapture {
@@ -190,7 +210,13 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
 
     assert_eq!(*driver.closed.borrow(), [Progress::Finishing; 2]);
     assert_eq!(recording.inputs().len(), 1);
-    assert_eq!(recording.inputs()[0].samples, vec![1.; 2630]);
+    let samples = &recording.inputs()[0].samples;
+    assert_eq!(samples.len(), 2630);
+    assert!(samples[..1056].iter().all(|&sample| sample == 0.));
+    assert!(samples[1056..]
+        .iter()
+        .zip(&recording.playback().samples)
+        .all(|(input, output)| (input - output).abs() < 1e-8));
     assert!(!recording.inputs()[0].reached_full_scale);
     let streams = recording.streams();
     assert_eq!(streams.input.device_description, "USB interface");
@@ -248,21 +274,27 @@ fn rechecks_the_route_before_opening_either_stream() {
         Ok(_) => panic!("incompatible route succeeded"),
     };
 
-    config.rate_hz = 48_000;
+    config.rate_hz = 192_000;
+
+    let rate = rejected(&snapshot, &config);
+
     assert!(matches!(
-        rejected(&snapshot, &config),
-        Failure::Route(RouteError::Rate("Input", 48_000))
+        rate,
+        Failure::Route(RouteError::Rate("Input", 192_000))
     ));
 
     snapshot.devices[0].interface = InterfaceType::Unknown;
-    assert!(matches!(
-        rejected(&snapshot, &request()),
-        Failure::Unverified
-    ));
+
+    let unverified = rejected(&snapshot, &request());
+
+    assert!(matches!(unverified, Failure::Unverified));
 
     snapshot.devices.push(host().devices.remove(0));
+
+    let duplicate = rejected(&snapshot, &request());
+
     assert!(matches!(
-        rejected(&snapshot, &request()),
+        duplicate,
         Failure::Route(RouteError::Device("Input"))
     ));
 }
@@ -295,4 +327,46 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
     assert!(
         matches!(error.failure, Failure::Native(_, e) if e.kind() == cpal::ErrorKind::DeviceBusy)
     );
+}
+
+#[test]
+fn acquisition_cannot_succeed_if_the_sweep_has_not_reached_playback() {
+    let job = sweep();
+    let mut driver = Driver {
+        control: Some(job.control()),
+        delayed: true,
+        ..Driver::default()
+    };
+
+    let result = job.run(&mut driver);
+
+    assert!(matches!(
+        result,
+        Err(CaptureError::Backend(CpalError {
+            failure: Failure::LatePlayback,
+            ..
+        }))
+    ));
+    assert_eq!(driver.closed.borrow().len(), 2);
+}
+
+#[test]
+fn prefill_rounds_up_to_cover_ten_milliseconds() {
+    let config = DuplexConfig {
+        rate_hz: 110_250,
+        ..request()
+    };
+    let control = sweep().control();
+
+    let stream = CpalBackend::default()
+        .open(&host(), &config, STEREO, |_, _, _, _| {
+            Ok(Handle {
+                start: RefCell::new(None),
+                closed: Rc::default(),
+                control: control.clone(),
+            })
+        })
+        .unwrap();
+
+    assert_eq!(stream.streams().minimum_round_trip_frames, Some(1103));
 }

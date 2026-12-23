@@ -70,7 +70,7 @@ impl Host {
         }
     }
 
-    fn device(&self, id: &str, direction: &'static str) -> Result<&Device, RouteError> {
+    pub(crate) fn device(&self, id: &str, direction: &'static str) -> Result<&Device, RouteError> {
         let mut matches = self.devices.iter().filter(|d| d.id == id);
         match (matches.next(), matches.next()) {
             (Some(device), None) if !id.is_empty() => Ok(device),

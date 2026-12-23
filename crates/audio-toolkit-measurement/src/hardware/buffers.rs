@@ -1,6 +1,6 @@
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, OnceLock,
     },
     time::{Duration, Instant},
@@ -9,14 +9,21 @@ use std::{
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::Failure;
-use crate::{InputBlock, InputSample};
+use crate::{CaptureControl, InputBlock, InputSample, Progress};
+
+struct Window {
+    input_end: usize,
+    stimulus_end: usize,
+    output_end: usize,
+}
 
 pub(super) struct Status {
     pub capture: OnceLock<Duration>,
     pub playback: OnceLock<Duration>,
     failed: AtomicBool,
     error: OnceLock<Failure>,
-    finishing: AtomicBool,
+    window: OnceLock<Window>,
+    rendered: AtomicUsize,
 }
 
 impl Status {
@@ -27,26 +34,22 @@ impl Status {
             let _ = self.error.set(error);
         }
     }
-
-    pub fn draining(&self) -> bool {
-        self.finishing.load(Ordering::Acquire)
-    }
-
-    fn check(&self) -> Result<(), Failure> {
-        self.error.get().cloned().map_or(Ok(()), Err)
-    }
 }
 
 pub(super) struct Worker {
     pub status: Arc<Status>,
     input: Consumer<(f32, bool)>,
     output: Producer<f32>,
+    control: Option<CaptureControl>,
+    prefill: usize,
+    received: usize,
 }
 
 pub(super) struct Input {
     pub status: Arc<Status>,
     channels: usize,
     samples: Producer<(f32, bool)>,
+    captured: usize,
 }
 
 pub(super) struct Output {
@@ -61,7 +64,8 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
         playback: OnceLock::new(),
         failed: AtomicBool::new(false),
         error: OnceLock::new(),
-        finishing: AtomicBool::new(false),
+        window: OnceLock::new(),
+        rendered: AtomicUsize::new(0),
     });
     let (send, input) = RingBuffer::new(4 * prefill * inputs);
     let (mut output, receive) = RingBuffer::new(4 * prefill * outputs);
@@ -72,11 +76,15 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
             status: status.clone(),
             input,
             output,
+            control: None,
+            prefill,
+            received: 0,
         },
         Input {
             status: status.clone(),
             channels: inputs,
             samples: send,
+            captured: 0,
         },
         Output {
             status,
@@ -88,13 +96,27 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
 
 impl Input {
     pub fn capture<T: InputSample>(&mut self, data: &[T], timestamp: Duration) {
-        if self.status.draining() {
-            return;
-        }
         if data.is_empty() || !data.len().is_multiple_of(self.channels) {
             self.status.fail(Failure::ShortTransfer("input"));
             return;
         }
+        let mut frames = data.len() / self.channels;
+        if let Some(window) = self.status.window.get() {
+            frames = frames.min(window.input_end - self.captured);
+            if frames == 0 {
+                return;
+            }
+            // Check here, while the final input callback is running. By the
+            // time the worker reads the block playback may have caught up.
+            self.captured += frames;
+            if self.captured == window.input_end
+                && self.status.rendered.load(Ordering::Acquire) < window.stimulus_end
+            {
+                self.status.fail(Failure::LatePlayback);
+                return;
+            }
+        }
+        let data = &data[..frames * self.channels];
         let Ok(chunk) = self.samples.write_chunk_uninit(data.len()) else {
             self.status.fail(Failure::Overrun);
             return;
@@ -105,6 +127,11 @@ impl Input {
 }
 
 impl Output {
+    #[cfg(test)]
+    pub fn queued_frames(&self) -> usize {
+        self.samples.slots() / self.channels
+    }
+
     pub fn render<T: cpal::Sample + cpal::FromSample<f32>>(
         &mut self,
         data: &mut [T],
@@ -120,23 +147,36 @@ impl Output {
             return;
         }
         self.status.playback.get_or_init(|| timestamp);
-        let finishing = self.status.draining();
-        let count = data.len().min(self.samples.slots());
-        if count < data.len() && !finishing {
+        let rendered = self.status.rendered.load(Ordering::Relaxed);
+        let mut frames = data.len() / self.channels;
+        if let Some(window) = self.status.window.get() {
+            frames = frames.min(window.output_end - rendered);
+        }
+        let Ok(chunk) = self.samples.read_chunk(frames * self.channels) else {
             self.status.fail(Failure::Underrun);
             return;
-        }
-        // The worker is the only producer, so available samples cannot disappear.
-        let chunk = self.samples.read_chunk(count).unwrap();
+        };
         for (native, value) in data.iter_mut().zip(chunk) {
             *native = T::from_sample(value);
         }
+        self.status
+            .rendered
+            .store(rendered + frames, Ordering::Release);
     }
 }
 
 impl Worker {
+    pub fn configure(&mut self, frames: usize, tail: usize, control: &CaptureControl) {
+        self.control = Some(control.clone());
+        let _ = self.status.window.set(Window {
+            input_end: frames,
+            stimulus_end: self.prefill + frames - tail,
+            output_end: self.prefill + frames,
+        });
+    }
+
     pub fn send(&mut self, data: &[f32]) -> Result<(), Failure> {
-        self.status.check()?;
+        self.wait("callback error", |_| true)?;
         self.output
             .push_entire_slice(data)
             .map_err(|_| Failure::OutputFull)
@@ -148,22 +188,39 @@ impl Worker {
         })?;
         let chunk = self.input.read_chunk(block.samples.len()).unwrap();
         block.copy_converted(chunk.into_iter());
-        Ok(())
-    }
 
-    pub fn drain(&self) -> Result<(), Failure> {
-        self.status.finishing.store(true, Ordering::Release);
-        self.wait("output", |worker| {
-            worker.output.slots() == worker.output.buffer().capacity()
-        })
+        self.received += block.samples.len() / block.full_scale.len();
+        if let Some(window) = self.status.window.get() {
+            if self.received == window.input_end {
+                // Only silent tail may still be queued. Keep Stop effective
+                // until the coordinator enters Progress::Finishing.
+                self.wait("output", |worker| {
+                    worker.status.rendered.load(Ordering::Acquire) == window.output_end
+                })?;
+            }
+        }
+        Ok(())
     }
 
     fn wait(&self, direction: &'static str, ready: impl Fn(&Self) -> bool) -> Result<(), Failure> {
         let deadline = Instant::now() + Duration::from_secs(1);
         loop {
-            self.status.check()?;
-            if ready(self) {
-                return self.status.check();
+            if self
+                .control
+                .as_ref()
+                .is_some_and(|control| control.progress() == Progress::Stopping)
+            {
+                return Err(Failure::Stopped);
+            }
+            // The first failing callback can be preempted before publishing
+            // the cause. Never report success while it owns the error slot.
+            let complete = ready(self);
+            if self.status.failed.load(Ordering::Acquire) {
+                if let Some(error) = self.status.error.get() {
+                    return Err(error.clone());
+                }
+            } else if complete {
+                return Ok(());
             }
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout(direction));
@@ -172,6 +229,7 @@ impl Worker {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,10 +244,12 @@ mod tests {
         let mut block = InputBlock::new(&mut samples, &mut flags);
 
         worker.receive(&mut block).unwrap();
+
         assert_eq!(block.samples, &[0., 1., -1., 0.]);
         assert_eq!(block.full_scale, &[true, false]);
 
         worker.receive(&mut block).unwrap();
+
         assert_eq!(block.samples, &[0., 1., 32_767. / 32_768., 0.]);
         assert_eq!(block.full_scale, &[true, true]);
     }
@@ -208,7 +268,7 @@ mod tests {
             output.render(&mut first, Duration::ZERO);
             output.render(&mut last, Duration::ZERO);
 
-            worker.status.check().unwrap();
+            worker.send(&[]).unwrap();
             assert_eq!(first, [expected[1], expected[1], expected[0]]);
             assert_eq!(last, [expected[1], expected[2]]);
         }
@@ -231,22 +291,31 @@ mod tests {
     fn short_callbacks_and_queue_failures_abort_the_exchange() {
         let (mut worker, mut input, _) = buffers(2, 1, 2);
         input.capture(&[0.], Duration::ZERO);
-        assert!(matches!(
-            worker.send(&[0.]),
-            Err(Failure::ShortTransfer("input"))
-        ));
+
+        let short = worker.send(&[0.]);
+
+        assert!(matches!(short, Err(Failure::ShortTransfer("input"))));
 
         let (mut worker, mut input, _) = buffers(2, 1, 2);
         input.capture(&[0.; 18], Duration::ZERO);
-        assert!(matches!(worker.send(&[0.]), Err(Failure::Overrun)));
+
+        let overrun = worker.send(&[0.]);
+
+        assert!(matches!(overrun, Err(Failure::Overrun)));
 
         let (mut worker, mut input, mut output) = buffers(2, 1, 2);
         input.capture(&[0.; 2], Duration::ZERO);
         output.render(&mut [0.; 3], Duration::ZERO);
-        assert!(matches!(worker.send(&[0.]), Err(Failure::Underrun)));
+
+        let underrun = worker.send(&[0.]);
+
+        assert!(matches!(underrun, Err(Failure::Underrun)));
 
         let (mut worker, _, _) = buffers(2, 1, 2);
-        assert!(matches!(worker.send(&[0.; 7]), Err(Failure::OutputFull)));
+
+        let full = worker.send(&[0.; 7]);
+
+        assert!(matches!(full, Err(Failure::OutputFull)));
     }
 
     #[test]
@@ -256,5 +325,68 @@ mod tests {
         let result = worker.receive(&mut InputBlock::new(&mut [0.], &mut [false]));
 
         assert!(matches!(result, Err(Failure::Timeout("input"))));
+    }
+
+    #[test]
+    fn final_output_can_cross_the_end_before_the_last_input_arrives() {
+        let (mut worker, mut input, mut output) = buffers(1, 1, 2);
+        worker.configure(4, 2, &CaptureControl::new());
+        worker.send(&[0.25, 0.5, 0., 0.]).unwrap();
+        input.capture(&[0_i16], Duration::ZERO);
+        let mut native = [99_f32; 8];
+
+        output.render(&mut native, Duration::ZERO);
+        input.capture(&[0_i16; 3], Duration::ZERO);
+        let result = worker.receive(&mut InputBlock::new(&mut [0.; 4], &mut [false]));
+
+        result.unwrap();
+        assert_eq!(native, [0., 0., 0.25, 0.5, 0., 0., 0., 0.]);
+    }
+
+    #[test]
+    fn stop_interrupts_the_wait_for_a_stalled_output_tail() {
+        let (mut worker, mut input, mut output) = buffers(1, 1, 2);
+        let control = CaptureControl::new();
+        worker.configure(4, 2, &control);
+        worker.send(&[0.25, 0.5, 0., 0.]).unwrap();
+        input.capture(&[0_i16], Duration::ZERO);
+        output.render(&mut [0_f32; 4], Duration::ZERO);
+        input.capture(&[0_i16; 3], Duration::ZERO);
+
+        let waiting = std::thread::spawn(move || {
+            worker.receive(&mut InputBlock::new(&mut [0.; 4], &mut [false]))
+        });
+        // Wait until the worker has consumed all four input samples.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while input.samples.slots() != input.samples.buffer().capacity() {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        control.stop();
+
+        assert!(matches!(waiting.join().unwrap(), Err(Failure::Stopped)));
+    }
+
+    #[test]
+    fn in_progress_callback_failure_cannot_be_mistaken_for_success() {
+        let (mut worker, input, _) = buffers(1, 1, 2);
+        // Model a driver callback being preempted after reserving the error slot.
+        input.status.failed.store(true, Ordering::Release);
+        let publisher = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(5));
+            input
+                .status
+                .error
+                .set(Failure::Native(
+                    "record input",
+                    cpal::ErrorKind::Xrun.into(),
+                ))
+                .unwrap();
+        });
+
+        let result = worker.send(&[0.]);
+        publisher.join().unwrap();
+
+        assert!(matches!(result, Err(Failure::Native(_, e)) if e.kind() == cpal::ErrorKind::Xrun));
     }
 }

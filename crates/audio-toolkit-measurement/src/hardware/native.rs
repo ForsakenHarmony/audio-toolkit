@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use cpal::{
     traits::{DeviceTrait, HostTrait},
@@ -13,7 +13,9 @@ use crate::{
 
 /// Retain the handles whose capabilities were checked. Never resolve a
 /// display name or fall back to a newly selected system default.
-pub(super) fn resolve(config: &DuplexConfig) -> Result<(Host, Vec<cpal::Device>), Failure> {
+pub(super) fn resolve(
+    config: &DuplexConfig,
+) -> Result<(Host, HashMap<String, cpal::Device>), Failure> {
     let host_id = cpal::available_hosts()
         .into_iter()
         .find(|id| id.name() == config.host)
@@ -22,7 +24,7 @@ pub(super) fn resolve(config: &DuplexConfig) -> Result<(Host, Vec<cpal::Device>)
         .and_then(|host| host.devices())
         .map_err(|e| Failure::Native("enumerate devices", e))?;
     let mut snapshot = Host::new(host_id.name(), vec![]);
-    let mut handles = Vec::new();
+    let mut handles = HashMap::new();
     for device in devices {
         let id = device
             .id()
@@ -58,7 +60,7 @@ pub(super) fn resolve(config: &DuplexConfig) -> Result<(Host, Vec<cpal::Device>)
             input: Ok(inputs),
             output: Ok(outputs),
         });
-        handles.push(device);
+        handles.insert(id.id().to_owned(), device);
     }
     Ok((snapshot, handles))
 }

@@ -137,6 +137,7 @@ impl SweepCapture {
         let mut inputs = InputCollector::new(settings.inputs, total);
         let mut playback = vec![0.; total];
 
+        stream.configure_sweep(sweep, &self.control);
         record_blocks(
             &self.control,
             &mut stream,
@@ -214,11 +215,6 @@ fn record_blocks<S: DuplexStream>(
 
         inputs.append(&input);
     }
-
-    if control.progress() == Progress::Stopping {
-        return Err(CaptureError::Cancelled);
-    }
-    stream.drain().map_err(CaptureError::Backend)?;
 
     if !control.advance(Progress::Finishing) {
         return Err(CaptureError::Cancelled);
