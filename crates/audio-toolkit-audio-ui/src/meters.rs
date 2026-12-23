@@ -2,36 +2,12 @@ use crate::{clip_light, level_bar, scale::compact_meter_scale};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
-use gpui::{container_query, div, prelude::*, px, rgb, Context, Div, Role, Window};
+use gpui::{container_query, div, prelude::*, px, rgb, Context, Role, Window};
 
 const VALUE_WIDTH: f32 = 61.;
 const CLIP_WIDTH: f32 = 15.;
-const COMPACT_VALUE_WIDTH: f32 = 33.;
-
-// A copied Capture tile can leave just 52 px between the label and Clip.
-// In that space the two readings share a unit on the scale row.
-fn meter_line(graphic: Div, readout: impl FnOnce(Div, bool) -> Div + 'static) -> impl IntoElement {
-    container_query(move |size, _, _| {
-        let compact = size.width < px(VALUE_WIDTH + 38.);
-        let (width, font) = if compact {
-            (COMPACT_VALUE_WIDTH, THEME.font.meter_scale)
-        } else {
-            (VALUE_WIDTH, THEME.font.caption)
-        };
-        let column = div()
-            .flex_none()
-            .w(px(width))
-            .text_right()
-            .text_size(px(font));
-        row()
-            .size_full()
-            .gap_0()
-            .child(graphic.flex_1())
-            .child(readout(column, compact))
-    })
-    .flex_1()
-    .min_w_0()
-}
+const MIN_BAR_WIDTH: f32 = 38.;
+const READOUT_WIDTH: f32 = VALUE_WIDTH + CLIP_WIDTH;
 
 struct Channel {
     label: String,
@@ -144,59 +120,86 @@ impl LevelMeters {
         let warning = if lit { " · Clip" } else { "" };
         let count = channel.full_scale_blocks;
         let sweep = self.sweep;
-        row()
-            .gap_0()
+
+        let group = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .flex_none()
             .id(("meter", index))
             .track_focus(&focus)
             .debug_selector(move || format!("meter-{index}"))
             .role(Role::Group)
             .aria_label(format!("{reading}{warning}"))
-            .focus_visible(|s| s.bg(rgb(THEME.colors.focus())))
+            .focus_visible(|s| s.bg(rgb(THEME.colors.focus())));
+
+        let signal = row()
+            .gap_0()
+            .flex_1()
+            .min_w(px(self.label_width + MIN_BAR_WIDTH))
             .child(
                 div()
                     .w(px(self.label_width))
                     .flex_none()
                     .child(channel.label.clone()),
             )
-            .child(meter_line(
-                level_bar(db, None).debug_selector(move || format!("meter-bar-{index}")),
-                move |column, compact| {
-                    column
-                        .text_color(rgb(THEME.colors.value))
-                        .debug_selector(move || reading)
-                        .child(if compact {
-                            value
-                        } else {
-                            format!("{value} dBFS")
-                        })
-                },
-            ))
             .child(
-                div()
-                    .w(px(CLIP_WIDTH))
-                    .flex_none()
-                    .when(index != 0, |slot| {
-                        slot.child(
-                            // The row identifies the channel. A new sweep must also drop pending presses.
-                            clip_light(("clip", sweep), &channel.label, lit)
-                                .track_focus(&clip_focus)
-                                .ml(px(-1.))
-                                .debug_selector(move || {
-                                    format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
-                                })
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    // A reset can precede the next frame and leave the old light clickable.
-                                    if this.sweep != sweep {
-                                        return;
-                                    }
-                                    let channel = &mut this.channels[index];
-                                    channel.acknowledged = count;
-                                    focus.focus(window, cx);
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            )
+                level_bar(db, None)
+                    .flex_1()
+                    .debug_selector(move || format!("meter-bar-{index}")),
+            );
+
+        let readout = container_query(move |size, _, _| {
+            let font = if size.width < px(VALUE_WIDTH) {
+                THEME.font.meter_scale
+            } else {
+                THEME.font.caption
+            };
+            row()
+                .size_full()
+                .justify_end()
+                .text_size(px(font))
+                .text_color(rgb(THEME.colors.value))
+                .debug_selector(move || reading)
+                .child(format!("{value} dBFS"))
+        })
+        .flex_1()
+        .min_w_0();
+
+        let clip = div()
+            .w(px(CLIP_WIDTH))
+            .flex_none()
+            .when(index != 0, |slot| {
+                slot.child(
+                    // The row identifies the channel. A new sweep must also drop pending presses.
+                    clip_light(("clip", sweep), &channel.label, lit)
+                        .track_focus(&clip_focus)
+                        .ml(px(-1.))
+                        .debug_selector(move || {
+                            format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            // A reset can precede the next frame and leave the old light clickable.
+                            if this.sweep != sweep {
+                                return;
+                            }
+                            let channel = &mut this.channels[index];
+                            channel.acknowledged = count;
+                            focus.focus(window, cx);
+                            cx.notify();
+                        })),
+                )
+            });
+
+        // Keep the label with its bar and let the reading and Clip wrap together.
+        group.child(signal).child(
+            row()
+                .gap_0()
+                .w(px(READOUT_WIDTH))
+                .max_w_full()
+                .child(readout)
+                .child(clip),
+        )
     }
 }
 
@@ -212,17 +215,16 @@ impl Render for LevelMeters {
                 form.group()
                     .child(self.channel(0, window, cx))
                     .child(
-                        row()
-                            .h(px(17.))
-                            .ml(px(self.label_width))
-                            .mr(px(CLIP_WIDTH))
-                            .child(meter_line(compact_meter_scale(), |column, compact| {
-                                column.when(compact, |unit| {
-                                    unit.text_color(rgb(THEME.colors.caption))
-                                        .debug_selector(|| "meter-unit".into())
-                                        .child("dBFS")
+                        container_query(|size, _, _| {
+                            // Match the bar width on either side of the wrap point.
+                            compact_meter_scale()
+                                .when(size.width >= px(MIN_BAR_WIDTH + READOUT_WIDTH), |scale| {
+                                    scale.mr(px(READOUT_WIDTH))
                                 })
-                            })),
+                        })
+                        .w_auto()
+                        .h(px(17.))
+                        .ml(px(self.label_width)),
                     )
                     .children(
                         (1..self.channels.len()).map(|index| self.channel(index, window, cx)),

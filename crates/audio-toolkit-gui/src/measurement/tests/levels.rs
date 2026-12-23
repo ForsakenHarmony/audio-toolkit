@@ -220,14 +220,8 @@ fn duplicate_capture_tiles_have_independent_focus_and_share_acknowledgment() {
     click(&mut ui, "actions-capture");
     click(&mut ui, "Duplicate to right");
     assert!(ui.debug_bounds("meter-tick--20").is_none());
-    assert!(ui.debug_bounds("meter-unit").is_some());
     let right = ui.debug_bounds("meter-1").unwrap();
     let tile = ui.debug_bounds("pane-capture").unwrap();
-    for id in ["meter-bar-0", "meter-bar-1"] {
-        let bar = ui.debug_bounds(id).unwrap();
-        assert!(bar.size.width >= px(18.), "{id}: {bar:?} in {tile:?}");
-        assert!(bar.left() >= tile.left() && bar.right() <= tile.right());
-    }
     let left = right.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
 
     ui.simulate_click(left, Default::default());
@@ -241,4 +235,39 @@ fn duplicate_capture_tiles_have_independent_focus_and_share_acknowledgment() {
     click(&mut ui, "clip-lit-1");
     assert!(ui.debug_bounds("clip-lit-1").is_none());
     assert!(ui.debug_bounds("clipping-warning").is_some());
+}
+
+#[test]
+fn meters_fit_in_copies_of_default_and_minimum_width_capture_tiles() {
+    for resize in [false, true] {
+        let (_cx, _window, mut ui) = setup();
+        if resize {
+            let tile = ui.debug_bounds("pane-capture").unwrap();
+            let start = gpui::point(tile.left() - px(GUTTER / 2.), tile.center().y);
+            let end = start + gpui::point(px(100.), px(0.));
+            ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+            ui.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+            ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+            assert_eq!(
+                ui.debug_bounds("pane-capture").unwrap().size.width,
+                px(204.)
+            );
+        }
+
+        click(&mut ui, "actions-capture");
+        click(&mut ui, "Duplicate to right");
+
+        let tile = ui.debug_bounds("pane-capture").unwrap();
+        for (id, reading) in [
+            ("meter-bar-0", "Out −∞ dBFS"),
+            ("meter-bar-1", "In 1 −∞ dBFS"),
+        ] {
+            let bar = ui.debug_bounds(id).unwrap();
+            let value = ui.debug_bounds(reading).unwrap();
+            assert!(bar.size.width >= px(38.), "{id}: {bar:?} in {tile:?}");
+            assert!(bar.left() >= tile.left() && bar.right() <= tile.right());
+            assert!(value.left() >= tile.left() && value.right() <= tile.right());
+            assert!(bar.bottom() <= value.top());
+        }
+    }
 }
