@@ -220,8 +220,14 @@ fn duplicate_capture_tiles_have_independent_focus_and_share_acknowledgment() {
     click(&mut ui, "actions-capture");
     click(&mut ui, "Duplicate to right");
     assert!(ui.debug_bounds("meter-tick--20").is_none());
+    assert!(ui.debug_bounds("meter-unit").is_some());
     let right = ui.debug_bounds("meter-1").unwrap();
     let tile = ui.debug_bounds("pane-capture").unwrap();
+    for id in ["meter-bar-0", "meter-bar-1"] {
+        let bar = ui.debug_bounds(id).unwrap();
+        assert!(bar.size.width >= px(18.), "{id}: {bar:?} in {tile:?}");
+        assert!(bar.left() >= tile.left() && bar.right() <= tile.right());
+    }
     let left = right.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
 
     ui.simulate_click(left, Default::default());

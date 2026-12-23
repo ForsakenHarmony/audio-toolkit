@@ -2,10 +2,36 @@ use crate::{clip_light, level_bar, scale::compact_meter_scale};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
-use gpui::{div, prelude::*, px, rgb, Context, Role, Window};
+use gpui::{container_query, div, prelude::*, px, rgb, Context, Div, Role, Window};
 
 const VALUE_WIDTH: f32 = 61.;
 const CLIP_WIDTH: f32 = 15.;
+const COMPACT_VALUE_WIDTH: f32 = 33.;
+
+// A copied Capture tile can leave just 52 px between the label and Clip.
+// In that space the two readings share a unit on the scale row.
+fn meter_line(graphic: Div, readout: impl FnOnce(Div, bool) -> Div + 'static) -> impl IntoElement {
+    container_query(move |size, _, _| {
+        let compact = size.width < px(VALUE_WIDTH + 38.);
+        let (width, font) = if compact {
+            (COMPACT_VALUE_WIDTH, THEME.font.meter_scale)
+        } else {
+            (VALUE_WIDTH, THEME.font.caption)
+        };
+        let column = div()
+            .flex_none()
+            .w(px(width))
+            .text_right()
+            .text_size(px(font));
+        row()
+            .size_full()
+            .gap_0()
+            .child(graphic.flex_1())
+            .child(readout(column, compact))
+    })
+    .flex_1()
+    .min_w_0()
+}
 
 struct Channel {
     label: String,
@@ -21,14 +47,13 @@ impl Channel {
 
     fn reading(&self) -> String {
         let db = self.peak.dbfs();
-        let value = if db.abs() < 0.05 {
+        if db.abs() < 0.05 {
             "0.0".into()
         } else if db.is_finite() {
             format!("{db:.1}").replace('-', "−")
         } else {
             "−∞".into()
-        };
-        format!("{value} dBFS")
+        }
     }
 }
 
@@ -114,7 +139,8 @@ impl LevelMeters {
         let channel = &self.channels[index];
         let lit = channel.lit();
         let value = channel.reading();
-        let reading = format!("{} {value}", channel.label);
+        let reading = format!("{} {value} dBFS", channel.label);
+        let db = channel.peak.dbfs();
         let warning = if lit { " · Clip" } else { "" };
         let count = channel.full_scale_blocks;
         let sweep = self.sweep;
@@ -132,17 +158,19 @@ impl LevelMeters {
                     .flex_none()
                     .child(channel.label.clone()),
             )
-            .child(level_bar(channel.peak.dbfs(), None).flex_1())
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(VALUE_WIDTH))
-                    .text_right()
-                    .text_size(px(THEME.font.caption))
-                    .text_color(rgb(THEME.colors.value))
-                    .debug_selector(move || reading)
-                    .child(value),
-            )
+            .child(meter_line(
+                level_bar(db, None).debug_selector(move || format!("meter-bar-{index}")),
+                move |column, compact| {
+                    column
+                        .text_color(rgb(THEME.colors.value))
+                        .debug_selector(move || reading)
+                        .child(if compact {
+                            value
+                        } else {
+                            format!("{value} dBFS")
+                        })
+                },
+            ))
             .child(
                 div()
                     .w(px(CLIP_WIDTH))
@@ -184,9 +212,17 @@ impl Render for LevelMeters {
                 form.group()
                     .child(self.channel(0, window, cx))
                     .child(
-                        compact_meter_scale()
+                        row()
+                            .h(px(17.))
                             .ml(px(self.label_width))
-                            .mr(px(VALUE_WIDTH + CLIP_WIDTH)),
+                            .mr(px(CLIP_WIDTH))
+                            .child(meter_line(compact_meter_scale(), |column, compact| {
+                                column.when(compact, |unit| {
+                                    unit.text_color(rgb(THEME.colors.caption))
+                                        .debug_selector(|| "meter-unit".into())
+                                        .child("dBFS")
+                                })
+                            })),
                     )
                     .children(
                         (1..self.channels.len()).map(|index| self.channel(index, window, cx)),
