@@ -109,22 +109,22 @@ impl Input {
         }
         let mut frames = data.len() / self.channels;
         if let Some(window) = self.status.window.get() {
+            // Only completed output callbacks can contribute to this input.
+            // Sample progress before doing any work, including on non-final
+            // callbacks that might interrupt output conversion.
+            let rendered = self.status.rendered.load(Ordering::Acquire);
             let captured = self.status.captured.load(Ordering::Relaxed);
             frames = frames.min(window.input_end - captured);
             if frames == 0 {
                 return;
             }
-            // Check here, while the final input callback is running. By the
-            // time the worker reads the block playback may have caught up.
-            self.status
-                .captured
-                .store(captured + frames, Ordering::Release);
-            if captured + frames == window.input_end
-                && self.status.rendered.load(Ordering::Acquire) < window.stimulus_end
-            {
+
+            let end = captured + frames;
+            if window.stimulus_end.saturating_sub(rendered) > window.input_end - end {
                 self.status.fail(Failure::LatePlayback);
                 return;
             }
+            self.status.captured.store(end, Ordering::Release);
         }
         let data = &data[..frames * self.channels];
         let Ok(chunk) = self.samples.write_chunk_uninit(data.len()) else {
@@ -147,6 +147,15 @@ impl Output {
         data: &mut [T],
         timestamp: Duration,
     ) {
+        self.render_with(data, timestamp, T::from_sample);
+    }
+
+    fn render_with<T: cpal::Sample>(
+        &mut self,
+        data: &mut [T],
+        timestamp: Duration,
+        mut convert: impl FnMut(f32) -> T,
+    ) {
         data.fill(T::EQUILIBRIUM);
         if data.is_empty() || !data.len().is_multiple_of(self.channels) {
             self.status.fail(Failure::ShortTransfer("output"));
@@ -167,13 +176,6 @@ impl Output {
         let rendered = self.status.rendered.load(Ordering::Relaxed);
         let mut frames = data.len() / self.channels;
         if let Some(window) = self.status.window.get() {
-            // Samples already captured cannot contain output we have yet to
-            // submit, even if a large callback empties the queue in one go.
-            let captured = self.status.captured.load(Ordering::Acquire);
-            if window.stimulus_end.saturating_sub(rendered) > window.input_end - captured {
-                self.status.fail(Failure::LatePlayback);
-                return;
-            }
             frames = frames.min(window.output_end - rendered);
         }
         let Ok(chunk) = self.samples.read_chunk(frames * self.channels) else {
@@ -181,7 +183,13 @@ impl Output {
             return;
         };
         for (native, value) in data.iter_mut().zip(chunk) {
-            *native = T::from_sample(value);
+            *native = convert(value);
+        }
+        // The input callback may have rejected the remaining playback while
+        // this block was being converted. Leave the device silent on failure.
+        if self.status.failed.load(Ordering::Acquire) {
+            data.fill(T::EQUILIBRIUM);
+            return;
         }
         self.status
             .rendered
@@ -426,13 +434,36 @@ mod tests {
         worker.configure(6, 3, &CaptureControl::new());
         worker.send(&[0.5, 0.5, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16; 5], Duration::ZERO);
-
         let mut native = [99_f32; 8];
+
         output.render(&mut native, Duration::ZERO);
         input.capture(&[0_i16], Duration::ZERO);
         let result = worker.receive(&mut InputBlock::new(&mut [0.; 6], &mut [false]));
 
         assert!(matches!(result, Err(Failure::LatePlayback)));
         assert_eq!(native, [0.; 8]);
+    }
+
+    #[test]
+    fn input_advancing_during_output_conversion_cannot_lose_the_sweep() {
+        let (mut worker, mut input, mut output) = buffers(1, 1, 2);
+        worker.configure(5, 3, &CaptureControl::new());
+        worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
+        input.capture(&[0_i16], Duration::ZERO);
+        let mut native = [99_f32; 4];
+
+        // Simulate preemption before this callback can submit any audio.
+        output.render_with(&mut native, Duration::ZERO, |value| {
+            if value == 0.25 {
+                input.capture(&[0_i16; 3], Duration::ZERO);
+            }
+            value
+        });
+        input.capture(&[0_i16], Duration::ZERO);
+        output.render(&mut [0_f32; 3], Duration::ZERO);
+        let result = worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]));
+
+        assert!(matches!(result, Err(Failure::LatePlayback)));
+        assert_eq!(native, [0.; 4]);
     }
 }

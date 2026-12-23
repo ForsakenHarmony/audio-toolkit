@@ -316,3 +316,23 @@ fn eight_bit_output_cannot_play_the_quietest_sweep() {
         assert!(matches!(result, Err(RouteError::Capabilities("Output", _))));
     }
 }
+
+#[test]
+fn higher_precision_cannot_displace_a_usable_period() {
+    let too_large = SupportedStreamConfigRange::new(
+        2,
+        48_000,
+        48_000,
+        SupportedBufferSize::Range {
+            min: 16_384,
+            max: 32_768,
+        },
+        SampleFormat::I32,
+    );
+    let compatible = layout(2, 48_000, *stereo().buffer_size());
+    let host = with_caps("Input", Ok(vec![too_large, compatible]));
+
+    let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
+
+    assert_eq!(route.input.sample_format(), SampleFormat::I16);
+}

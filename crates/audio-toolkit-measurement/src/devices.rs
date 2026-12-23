@@ -29,7 +29,7 @@ pub struct Host {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Route {
     /// A shared CoreAudio UID identifies one device, but its type can be
     /// unknown. Callers requiring a physical interface must verify it
@@ -137,8 +137,11 @@ fn pcm(range: &SupportedStreamConfigRange) -> bool {
         && range.min_sample_rate() <= range.max_sample_rate()
 }
 
-fn known_buffer(layout: &SupportedStreamConfig) -> bool {
-    matches!(layout.buffer_size(), SupportedBufferSize::Range { min, max } if *min > 0 && min <= max)
+pub(crate) fn period(layout: &SupportedStreamConfig) -> Option<u32> {
+    let SupportedBufferSize::Range { min, max } = *layout.buffer_size() else {
+        return None;
+    };
+    (min > 0 && min <= max && min <= 8192).then(|| 256_u32.clamp(min, max))
 }
 
 fn layouts(
@@ -155,7 +158,7 @@ fn layouts(
 pub fn channel_count(caps: &Capabilities, rate: u32) -> u16 {
     let Ok(ranges) = caps else { return 0 };
     layouts(ranges, rate)
-        .filter(known_buffer)
+        .filter(|layout| period(layout).is_some())
         .map(|layout| layout.channels())
         .max()
         .unwrap_or(0)
@@ -186,7 +189,7 @@ fn select(
     // ALSA can enumerate 8-bit PCM first. Prefer precision for quiet sweeps,
     // then the narrowest layout that includes the requested channel.
     matching
-        .filter(known_buffer)
+        .filter(|layout| period(layout).is_some())
         .min_by_key(|layout| {
             use std::cmp::Reverse;
             let format = layout.sample_format();
@@ -200,7 +203,8 @@ fn select(
         .ok_or_else(|| {
             RouteError::Capabilities(
                 direction,
-                "missing or invalid buffer limits for this channel and rate".into(),
+                "no known compatible buffer size up to 8192 frames for this channel and rate"
+                    .into(),
             )
         })
 }

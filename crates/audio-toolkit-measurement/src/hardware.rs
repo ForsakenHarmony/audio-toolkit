@@ -2,14 +2,11 @@ mod buffers;
 mod native;
 
 use crate::{
-    devices::{Host, RouteError},
+    devices::{period, Host, Route, RouteError},
     CaptureControl, DuplexBackend, DuplexConfig, DuplexInfo, DuplexStream, InputBlock,
     PrepareError, RequiredChannels, StreamInfo, Sweep,
 };
-use cpal::{
-    traits::StreamTrait, BufferSize, SampleFormat, StreamConfig, SupportedBufferSize,
-    SupportedStreamConfig,
-};
+use cpal::{traits::StreamTrait, BufferSize, SampleFormat, StreamConfig, SupportedStreamConfig};
 
 use thiserror::Error;
 
@@ -29,6 +26,8 @@ pub enum Failure {
     Route(#[from] RouteError),
     #[error("verify that the CoreAudio UID identifies a physical interface")]
     Unverified,
+    #[error("verify native byte order for both selected ALSA PCM formats before opening streams")]
+    ByteOrder,
     #[error("{0}: {1}")]
     Native(&'static str, #[source] cpal::Error),
     #[error("unsupported PCM format {0}")]
@@ -57,7 +56,12 @@ mod tests;
 /// Resolve and open only explicitly selected hardware, on the capture worker.
 #[derive(Default)]
 pub struct CpalBackend {
-    verified_uid: Option<String>,
+    verified: Option<Verification>,
+}
+
+enum Verification {
+    CoreAudioUid(String),
+    NativeEndianAlsa(Route),
 }
 
 impl CpalBackend {
@@ -65,7 +69,30 @@ impl CpalBackend {
     /// physical. Some hosts supply a UID but no interface type.
     pub fn with_verified_core_audio_uid(uid: String) -> Self {
         Self {
-            verified_uid: Some(uid),
+            verified: Some(Verification::CoreAudioUid(uid)),
+        }
+    }
+
+    /// Use only after independently verifying native byte order on both
+    /// hardware PCMs for this route. CPAL 0.18.2 does not report byte order.
+    /// Discard this confirmation when devices change or are rescanned.
+    pub fn with_verified_native_endian_alsa(route: Route) -> Self {
+        Self {
+            verified: Some(Verification::NativeEndianAlsa(route)),
+        }
+    }
+
+    fn verify_route(&self, route: &Route) -> Result<(), Failure> {
+        match (&self.verified, route.config.host.as_str()) {
+            (Some(Verification::NativeEndianAlsa(verified)), "ALSA") if verified == route => Ok(()),
+            (_, "ALSA") => Err(Failure::ByteOrder),
+            (Some(Verification::CoreAudioUid(uid)), "CoreAudio")
+                if uid == &route.config.input_device =>
+            {
+                Ok(())
+            }
+            _ if route.check_physical_routing => Err(Failure::Unverified),
+            _ => Ok(()),
         }
     }
 }
@@ -125,12 +152,6 @@ impl CpalBackend {
                 config.rate_hz,
                 required,
             )?;
-            if route.check_physical_routing
-                && self.verified_uid.as_ref() != Some(&config.input_device)
-            {
-                return Err(Failure::Unverified);
-            }
-
             let input_device = host.device(&config.input_device, "Input")?;
             let output_device = host.device(&config.output_device, "Output")?;
             let input = layout(&route.input, &input_device.name, "input")?;
@@ -144,6 +165,8 @@ impl CpalBackend {
                 output.config.channels,
                 output.period
             ));
+
+            self.verify_route(&route)?;
 
             // Cover at least a coordinator block plus callback scheduling jitter.
             let prefill = 1024
@@ -205,13 +228,7 @@ fn layout(
     name: &str,
     direction: &'static str,
 ) -> Result<Layout, Failure> {
-    let SupportedBufferSize::Range { min, max } = *config.buffer_size() else {
-        return Err(Failure::Buffer(direction, 0));
-    };
-    let period = 256_u32.clamp(min, max);
-    if period > 8192 {
-        return Err(Failure::Buffer(direction, period));
-    }
+    let period = period(config).ok_or(Failure::Buffer(direction, 0))?;
     Ok(Layout {
         config: StreamConfig {
             buffer_size: BufferSize::Fixed(period),

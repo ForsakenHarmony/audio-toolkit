@@ -2,7 +2,7 @@ use crate::{
     devices::Device, CaptureControl, CaptureError, Channel, Progress, SweepCapture,
     SweepCaptureSettings, SweepSettings,
 };
-use cpal::{InterfaceType, SupportedStreamConfigRange};
+use cpal::{InterfaceType, SupportedBufferSize, SupportedStreamConfigRange};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use super::*;
@@ -65,6 +65,8 @@ fn host() -> Host {
 const RATE: u32 = 1_000;
 const FRAMES: usize = 6_200; // 100 ms lead-in, five seconds, 1100 ms tail.
 const PREFILL: usize = 1_024;
+const INPUT_START_FRAMES: usize = 32;
+const EXPECTED_DELAY: usize = PREFILL + INPUT_START_FRAMES;
 const OUTPUT_FRAMES: usize = PREFILL + FRAMES;
 const OUTPUT_SAMPLES: usize = OUTPUT_FRAMES.div_ceil(256) * 256 * 2;
 
@@ -195,7 +197,7 @@ impl DuplexBackend for Driver {
 fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> {
     // The input device starts 32 frames before playback.
     let mut data = vec![99.; OUTPUT_SAMPLES];
-    input.capture(&[0_i32; 64], Duration::from_secs(8));
+    input.capture(&[0_i32; INPUT_START_FRAMES * 2], Duration::from_secs(8));
     for (i, chunk) in data.chunks_mut(512).enumerate() {
         // Let the coordinator submit the next block before
         // the simulated device consumes the previous one.
@@ -252,8 +254,8 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
     assert_eq!(recording.inputs().len(), 1);
     let samples = &recording.inputs()[0].samples;
     assert_eq!(samples.len(), FRAMES);
-    assert!(samples[..1056].iter().all(|&sample| sample == 0.));
-    assert!(samples[1056..]
+    assert!(samples[..EXPECTED_DELAY].iter().all(|&sample| sample == 0.));
+    assert!(samples[EXPECTED_DELAY..]
         .iter()
         .zip(&recording.playback().samples)
         .all(|(input, output)| (input - output).abs() < 1e-8));
@@ -271,7 +273,7 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
         streams.output.first_sample_time,
         Some(Duration::from_secs(4))
     );
-    assert_eq!(streams.minimum_round_trip_frames, Some(1056));
+    assert_eq!(streams.minimum_round_trip_frames, Some(EXPECTED_DELAY));
     let mut expected = vec![0.; OUTPUT_SAMPLES];
     for (frame, sample) in expected[2 * PREFILL..]
         .as_chunks_mut::<2>()
@@ -447,4 +449,46 @@ fn failed_input_start_releases_both_handles_and_reports_the_driver_error() {
     assert!(matches!(result, Err(CaptureError::Backend(CpalError {
         failure: Failure::Native("start input", e), ..
     })) if e.kind() == cpal::ErrorKind::DeviceNotAvailable));
+}
+
+#[test]
+fn alsa_requires_native_byte_order_confirmation_for_the_current_layout() {
+    let mut snapshot = host();
+    snapshot.name = "ALSA".into();
+    let id = "hw:CARD=PCH,DEV=0";
+    snapshot.devices[0].id = id.into();
+    let route = snapshot.route(id, id, 44_100, STEREO).unwrap();
+    let config = route.config.clone();
+    let control = sweep().control();
+    let prepare = |backend: &CpalBackend, host: &Host| {
+        backend.open(host, &config, STEREO, |_, _, _, _| {
+            Ok(Handle {
+                start: RefCell::new(None),
+                closed: Rc::default(),
+                control: control.clone(),
+            })
+        })
+    };
+
+    let unconfirmed = prepare(&CpalBackend::default(), &snapshot);
+    let backend = CpalBackend::with_verified_native_endian_alsa(route);
+    let confirmed = prepare(&backend, &snapshot);
+    snapshot.devices[0].output = snapshot.devices[0].input.clone();
+    let changed = prepare(&backend, &snapshot);
+
+    assert!(matches!(
+        unconfirmed,
+        Err(CpalError {
+            failure: Failure::ByteOrder,
+            ..
+        })
+    ));
+    assert!(confirmed.is_ok());
+    assert!(matches!(
+        changed,
+        Err(CpalError {
+            failure: Failure::ByteOrder,
+            ..
+        })
+    ));
 }
