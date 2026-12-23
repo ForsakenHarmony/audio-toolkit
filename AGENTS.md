@@ -10,6 +10,7 @@ The project uses `jj` for version control. Keep Measurement workspace state and 
 
 - `cargo run -p audio-toolkit`: launch the desktop app locally.
 - `cargo run -p audio-toolkit-demo`: launch the simulated comparison workspace.
+- `cargo run -p audio-toolkit-ui --example gallery`: inspect shared controls in isolation.
 - `cargo run -p audio-toolkit-measurement --example headless`: capture and analyze a sweep with fake audio.
 - `cargo check --workspace`: fast type-check for the whole workspace.
 - `cargo build --workspace` and `cargo build --release`: debug or optimized builds.
@@ -38,7 +39,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 ## GPUI Framework Notes
 
-Use `audio-toolkit-demo` as the reference for new UI features. Check the closest example for layout, styling and interactions. Reuse existing shared components. If a control you need lives only in the demo, extract its reusable parts into the appropriate shared crate and use them in both apps. Keep simulated data and demo-specific commands in the demo.
+Inspect the target workspace before proposing where a control belongs. Use the closest example in `audio-toolkit-demo` as the reference for layout, styling and interactions. Reuse existing shared components. If a control you need lives only in the demo, extract its reusable parts into the appropriate shared crate and use them in both apps. Keep simulated data and demo-specific commands in the demo.
 
 Follow [ADR-0001](docs/adr/0001-share-desktop-components-with-the-demo.md). `audio-toolkit-gui` and `audio-toolkit-demo` own view composition, layout choices, commands and their key bindings. Shared components own styling, focus, accessibility and interaction, including activation, dragging and cancelling an edit. If both apps need the same padding, hover state or focus treatment, put it in the component.
 
@@ -64,6 +65,11 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 - Use Conventional Commits for commit messages and PR titles, for example `feat(ui): add measurement workspace` or `fix(audio): clamp invalid channel count`.
 - Every change should pass `cargo check`, `cargo test`, `cargo clippy`, and `cargo fmt --all`.
 
+## Verification
+
+- Check UI changes at the [minimum window size](crates/audio-toolkit-shell/src/window.rs) as well as the default size. Exercise relevant states such as open menus, hidden panels and a sweep in progress.
+- Test workflows through the controls a user would operate. Verify that the operation uses the selected settings and that the result reflects them. For example, select a non-default project sample rate, capture a sweep with fake audio and check the sample rate stored in the recording.
+
 ## Pull Requests
 
 PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran. Attach screenshots or recordings directly to the PR for UI changes. Never commit PNG files.
@@ -74,11 +80,15 @@ The intended product shape is four modes: Measurement, Process, Simulate, and Li
 
 For product planning, milestone scoping, or work that changes acquisition and measurement architecture, read `docs/roadmap.md`. Use `docs/ideas.md` only when evaluating unscheduled features.
 
+Before designing an acquisition workflow, trace the physical signal path and identify the timing reference. Limit diagnostics to what the recorded signal can establish. A full-scale input sample warrants **Possible input clipping**, but cannot prove clipping or identify where it occurred.
+
 ## Agent skills
 
 ### Issue tracker
 
 Issues are tracked in GitHub Issues for `ForsakenHarmony/audio-toolkit`. See `docs/agents/issue-tracker.md`.
+
+Before implementing an issue, check its parent, dependencies and related tickets to see which work belongs in each. When rewriting issues, preserve domain decisions, numerical tolerances, acceptance criteria and dependency links.
 
 ### Triage labels
 
