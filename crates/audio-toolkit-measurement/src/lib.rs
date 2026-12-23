@@ -16,6 +16,6 @@ pub use backend::*;
 pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
 pub use control::{CaptureControl, Progress};
 pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
-pub use input_block::InputBlock;
+pub use input_block::{float_reaches_full_scale, InputBlock};
 pub use recording::*;
 pub use sweep::{SignalGenerator, Sweep, SweepError, SweepGenerator, SweepSettings};

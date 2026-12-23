@@ -64,7 +64,7 @@ impl InputSample for U24 {
 
 impl InputSample for f64 {
     fn reaches_full_scale(self) -> bool {
-        self.is_finite() && self.abs() >= 1.0
+        audio_toolkit_measurement::float_reaches_full_scale(self)
     }
 
     fn normalized(self) -> f32 {
@@ -74,7 +74,7 @@ impl InputSample for f64 {
 
 impl InputSample for f32 {
     fn reaches_full_scale(self) -> bool {
-        self.is_finite() && self.abs() >= 1.0
+        audio_toolkit_measurement::float_reaches_full_scale(f64::from(self))
     }
 
     fn normalized(self) -> f32 {

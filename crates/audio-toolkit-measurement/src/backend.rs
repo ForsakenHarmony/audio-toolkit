@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use thiserror::Error;
 
-use crate::{CaptureControl, InputBlock, Sweep};
+use crate::{CaptureControl, Channel, InputBlock, Sweep};
 
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
@@ -27,6 +27,8 @@ pub struct DuplexInfo {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ConfigurationError {
+    #[error("select at least one input channel, with no duplicates")]
+    InvalidInputs,
     #[error("{direction} rate is {actual} Hz, expected {expected} Hz")]
     Rate {
         direction: &'static str,
@@ -67,6 +69,28 @@ pub struct DuplexConfig {
 pub struct RequiredChannels {
     pub highest_input: u16,
     pub highest_output: u16,
+}
+
+impl RequiredChannels {
+    pub(crate) fn for_sweep<'a>(
+        output: &Channel,
+        inputs: impl Iterator<Item = &'a Channel>,
+    ) -> Result<Self, ConfigurationError> {
+        let mut selected = HashSet::new();
+        for input in inputs {
+            if !selected.insert(input.index) {
+                return Err(ConfigurationError::InvalidInputs);
+            }
+        }
+
+        Ok(Self {
+            highest_input: selected
+                .into_iter()
+                .max()
+                .ok_or(ConfigurationError::InvalidInputs)?,
+            highest_output: output.index,
+        })
+    }
 }
 
 /// Prepare input and output together for operations such as a sweep.

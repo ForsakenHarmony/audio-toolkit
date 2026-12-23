@@ -6,7 +6,9 @@ use audio_toolkit_measurement::{
     SweepRecording, SweepSettings,
 };
 
-fn recording(minimum_round_trip_frames: Option<usize>) -> Arc<SweepRecording> {
+fn samples(
+    minimum_round_trip_frames: Option<usize>,
+) -> (DuplexConfig, DuplexInfo, SweepPlayback, RecordedInput) {
     let config = DuplexConfig {
         host: "CoreAudio".into(),
         input_device: "usb".into(),
@@ -63,6 +65,11 @@ fn recording(minimum_round_trip_frames: Option<usize>) -> Arc<SweepRecording> {
         truncated: false,
     };
 
+    (config, streams, playback, input)
+}
+
+fn recording(minimum_round_trip_frames: Option<usize>) -> Arc<SweepRecording> {
+    let (config, streams, playback, input) = samples(minimum_round_trip_frames);
     Arc::new(SweepRecording::from_samples(config, streams, playback, vec![input]).unwrap())
 }
 
@@ -115,4 +122,17 @@ fn a_known_minimum_beyond_the_tail_establishes_truncation() {
         let measurement = analysis.analyze(&recording(minimum)).unwrap();
         assert_eq!(measurement.impulse_peak().unwrap().seconds, 100. / 44_100.);
     }
+}
+
+#[test]
+fn non_finite_playback_is_distinct_from_a_bad_response() {
+    let (config, streams, mut playback, input) = samples(None);
+    playback.samples[1000] = f32::NAN;
+    let source =
+        Arc::new(SweepRecording::from_samples(config, streams, playback, vec![input]).unwrap());
+
+    let error = SweepAnalysis::new(3).analyze(&source).unwrap_err();
+
+    assert_eq!(error, AnalysisError::NonFinitePlayback);
+    assert!(source.playback().samples[1000].is_nan());
 }

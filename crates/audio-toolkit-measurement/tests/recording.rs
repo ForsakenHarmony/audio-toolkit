@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use audio_toolkit_measurement::{
-    Channel, DuplexConfig, DuplexInfo, RecordedInput, RecordingError, StreamInfo, SweepPlayback,
-    SweepRecording, SweepSettings,
+    Channel, ConfigurationError, DuplexConfig, DuplexInfo, RecordedInput, RecordingError,
+    StreamInfo, SweepPlayback, SweepRecording, SweepSettings,
 };
 
 struct Parts {
@@ -82,58 +82,99 @@ fn every_input_must_cover_exactly_the_playback_frames() {
 }
 
 #[test]
-fn rejects_inconsistent_playback_and_stream_rates() {
+fn rejects_incomplete_playback() {
     let mut data = parts();
     data.playback.samples.pop();
-    assert!(matches!(
-        data.recording(),
-        Err(RecordingError::PlaybackLength { .. })
-    ));
 
-    let mut data = parts();
-    data.config.rate_hz = 2000;
-    data.streams.input.rate_hz = 2000;
-    data.streams.output.rate_hz = 2000;
-    assert!(matches!(
-        data.recording(),
-        Err(RecordingError::Configuration(_))
-    ));
+    let result = data.recording();
 
-    let mut data = parts();
-    data.streams.input.rate_hz += 1;
     assert!(matches!(
-        data.recording(),
-        Err(RecordingError::Configuration(_))
+        result,
+        Err(RecordingError::PlaybackLength {
+            expected: 5600,
+            actual: 5599
+        })
     ));
 }
 
 #[test]
-fn rejects_missing_duplicate_or_unavailable_channels() {
+fn rejects_a_sweep_at_a_different_rate_from_both_streams() {
     let mut data = parts();
-    data.playback.output.index = 2;
-    assert!(matches!(
-        data.recording(),
-        Err(RecordingError::Configuration(_))
-    ));
+    data.config.rate_hz = 2000;
+    data.streams.input.rate_hz = 2000;
+    data.streams.output.rate_hz = 2000;
 
-    let mut data = parts();
-    data.inputs[1].channel.index = 2;
-    assert!(matches!(
-        data.recording(),
-        Err(RecordingError::Configuration(_))
-    ));
+    let result = data.recording();
 
-    let mut data = parts();
-    data.inputs[1].channel.index = 1;
     assert!(matches!(
-        data.recording(),
-        Err(RecordingError::InvalidInputs)
+        result,
+        Err(RecordingError::Configuration(ConfigurationError::Rate {
+            direction: "sweep",
+            actual: 1000,
+            expected: 2000
+        }))
     ));
+}
 
-    let mut data = parts();
-    data.inputs.clear();
-    assert!(matches!(
-        data.recording(),
-        Err(RecordingError::InvalidInputs)
-    ));
+#[test]
+fn identifies_the_stream_with_a_mismatched_rate() {
+    for direction in ["input", "output"] {
+        let mut data = parts();
+        if direction == "input" {
+            data.streams.input.rate_hz = 2000;
+        } else {
+            data.streams.output.rate_hz = 2000;
+        }
+
+        let error = data.recording().unwrap_err();
+
+        assert_eq!(
+            error,
+            RecordingError::Configuration(ConfigurationError::Rate {
+                direction,
+                actual: 2000,
+                expected: 1000
+            })
+        );
+    }
+}
+
+#[test]
+fn rejects_unavailable_input_and_output_channels() {
+    for direction in ["input", "output"] {
+        let mut data = parts();
+        if direction == "input" {
+            data.inputs[1].channel.index = 2;
+        } else {
+            data.playback.output.index = 2;
+        }
+
+        let error = data.recording().unwrap_err();
+
+        assert_eq!(
+            error,
+            RecordingError::Configuration(ConfigurationError::Channel {
+                direction,
+                index: 2,
+                channels: 2
+            })
+        );
+    }
+}
+
+#[test]
+fn rejects_missing_or_duplicate_inputs() {
+    let mut duplicate = parts();
+    duplicate.inputs[1].channel.index = 1;
+    let mut empty = parts();
+    empty.inputs.clear();
+
+    for data in [empty, duplicate] {
+        let error = data.recording().unwrap_err();
+
+        assert_eq!(
+            error,
+            RecordingError::Configuration(ConfigurationError::InvalidInputs)
+        );
+    }
 }

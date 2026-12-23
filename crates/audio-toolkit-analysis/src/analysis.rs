@@ -70,6 +70,8 @@ pub enum AnalysisError {
     MissingInput(u16),
     #[error("response contains non-finite samples")]
     NonFinite,
+    #[error("sweep playback contains non-finite samples")]
+    NonFinitePlayback,
     #[error("response exceeded the recording tail, capture again with a longer tail")]
     Truncated,
     #[error("analysis needs a {required}-point FFT, exceeding the configured limit")]
@@ -122,8 +124,13 @@ impl SweepAnalysis {
             return Err(AnalysisError::NonFinite);
         }
 
+        let playback = &source.playback().samples;
+        if playback.iter().any(|sample| !sample.is_finite()) {
+            return Err(AnalysisError::NonFinitePlayback);
+        }
+
         let (transfer_function, impulse) =
-            analyze_samples(sweep, &source.playback().samples, &input.samples, fft_len)?;
+            analyze_samples(sweep, playback, &input.samples, fft_len)?;
 
         Ok(Measurement {
             source: Arc::clone(source),

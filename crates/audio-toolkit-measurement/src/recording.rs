@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::{ConfigurationError, DuplexConfig, DuplexInfo, RequiredChannels, Sweep};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,8 +32,6 @@ pub struct RecordedInput {
 pub enum RecordingError {
     #[error(transparent)]
     Configuration(#[from] ConfigurationError),
-    #[error("select at least one input channel, with no duplicates")]
-    InvalidInputs,
     #[error("playback has {actual} frames, expected {expected}")]
     PlaybackLength { expected: usize, actual: usize },
     #[error("input channel {index} has {actual} frames, expected {expected}")]
@@ -46,32 +42,13 @@ pub enum RecordingError {
     },
 }
 
-impl RequiredChannels {
-    pub(crate) fn for_sweep<'a>(
-        output: &Channel,
-        inputs: impl Iterator<Item = &'a Channel>,
-    ) -> Option<Self> {
-        let mut selected = HashSet::new();
-        for input in inputs {
-            if !selected.insert(input.index) {
-                return None;
-            }
-        }
-
-        Some(Self {
-            highest_input: selected.into_iter().max()?,
-            highest_output: output.index,
-        })
-    }
-}
-
 /// Completed acquisition, independent of the backend and of any analysis.
 #[derive(Debug)]
 pub struct SweepRecording {
-    config: DuplexConfig,
-    streams: DuplexInfo,
-    playback: SweepPlayback,
-    inputs: Vec<RecordedInput>,
+    pub(crate) config: DuplexConfig,
+    pub(crate) streams: DuplexInfo,
+    pub(crate) playback: SweepPlayback,
+    pub(crate) inputs: Vec<RecordedInput>,
 }
 
 impl SweepRecording {
@@ -83,8 +60,7 @@ impl SweepRecording {
         inputs: Vec<RecordedInput>,
     ) -> Result<Self, RecordingError> {
         let required =
-            RequiredChannels::for_sweep(&playback.output, inputs.iter().map(|i| &i.channel))
-                .ok_or(RecordingError::InvalidInputs)?;
+            RequiredChannels::for_sweep(&playback.output, inputs.iter().map(|i| &i.channel))?;
         streams.validate_channels(required)?;
         streams.validate_rate(config.rate_hz)?;
         if playback.sweep.rate_hz() != config.rate_hz {

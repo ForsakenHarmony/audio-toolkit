@@ -1,3 +1,9 @@
+/// Test a native floating-point input before any narrowing conversion.
+#[inline]
+pub fn float_reaches_full_scale(sample: f64) -> bool {
+    sample.is_finite() && sample.abs() >= 1.0
+}
+
 /// Interleaved input and one full-scale flag per device channel. Both buffers
 /// are provided by the caller and overwritten by each exchange.
 pub struct InputBlock<'a> {
@@ -36,7 +42,7 @@ impl<'a> InputBlock<'a> {
 
         for frame in self.samples.chunks_exact(channels) {
             for (&sample, flag) in frame.iter().zip(self.full_scale.iter_mut()) {
-                *flag |= sample.is_finite() && sample.abs() >= 1.0;
+                *flag |= float_reaches_full_scale(f64::from(sample));
             }
         }
     }
