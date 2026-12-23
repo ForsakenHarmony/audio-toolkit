@@ -6,8 +6,7 @@ use audio_toolkit_measurement::{
     SweepRecording, SweepSettings,
 };
 
-#[test]
-fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() {
+fn recording(minimum_round_trip_frames: Option<usize>) -> Arc<SweepRecording> {
     let config = DuplexConfig {
         host: "CoreAudio".into(),
         input_device: "usb".into(),
@@ -28,10 +27,14 @@ fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() 
             first_sample_time: Some(Duration::from_millis(8002)),
             ..stream
         },
-        minimum_round_trip_frames: Some(88),
+        minimum_round_trip_frames,
     };
 
-    let mut generator = SweepSettings::default().generator(config.rate_hz).unwrap();
+    let settings = SweepSettings {
+        tail: Duration::from_secs_f64(100. / f64::from(config.rate_hz)),
+        ..SweepSettings::default()
+    };
+    let mut generator = settings.generator(config.rate_hz).unwrap();
     let sweep = generator.sweep();
     let mut samples = vec![0.; sweep.frames()];
     generator.render(&mut samples);
@@ -40,7 +43,8 @@ fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() 
         *sample = -*sample;
     }
     let mut response = vec![0.; samples.len()];
-    response[100..].copy_from_slice(&samples[..samples.len() - 100]);
+    let delay = minimum_round_trip_frames.unwrap_or(0).max(100);
+    response[delay..].copy_from_slice(&samples[..samples.len() - delay]);
     let playback = SweepPlayback {
         output: Channel {
             index: 2,
@@ -59,11 +63,15 @@ fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() 
         truncated: false,
     };
 
-    let source = Arc::new(
-        SweepRecording::from_samples(config.clone(), streams, playback, vec![input]).unwrap(),
-    );
+    Arc::new(SweepRecording::from_samples(config, streams, playback, vec![input]).unwrap())
+}
+
+#[test]
+fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() {
+    let source = recording(Some(88));
     let mut analysis = SweepAnalysis::new(3);
     analysis.max_fft_points = 1024;
+
     assert!(matches!(
         analysis.analyze(&source),
         Err(AnalysisError::FftLimit { .. })
@@ -72,7 +80,8 @@ fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() 
     let measurement = SweepAnalysis::new(3).analyze(&source).unwrap();
 
     assert!(Arc::ptr_eq(measurement.source(), &source));
-    assert_eq!(source.config(), &config);
+    assert_eq!(source.config().input_device, "usb");
+    assert_eq!(source.config().rate_hz, 44_100);
     assert_eq!(
         source.streams().input.first_sample_time,
         Some(Duration::from_secs(8))
@@ -88,4 +97,22 @@ fn retry_uses_the_supplied_reference_and_original_recording_without_a_backend() 
     let peak = measurement.impulse_peak().unwrap();
     assert_eq!(peak.seconds, 100. / 44_100.);
     assert!((peak.relative_amplitude - 1.).abs() < 0.001);
+}
+
+#[test]
+fn a_known_minimum_beyond_the_tail_establishes_truncation() {
+    let analysis = SweepAnalysis::new(3);
+    let source = recording(Some(101));
+    assert_eq!(source.playback().sweep.tail_frames(), 100);
+
+    let result = analysis.analyze(&source);
+
+    assert!(matches!(result, Err(AnalysisError::Truncated)));
+    assert!(source.inputs()[0].reached_full_scale);
+    assert!(!source.inputs()[0].truncated);
+
+    for minimum in [Some(100), None] {
+        let measurement = analysis.analyze(&recording(minimum)).unwrap();
+        assert_eq!(measurement.impulse_peak().unwrap().seconds, 100. / 44_100.);
+    }
 }

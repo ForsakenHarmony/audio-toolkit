@@ -104,14 +104,15 @@ impl SweepAnalysis {
             .find(|(_, input)| input.channel.index == self.response_input_index)
             .ok_or(AnalysisError::MissingInput(self.response_input_index))?;
 
-        if input.truncated {
+        let tail_frames = sweep.tail_frames();
+        let minimum = source.streams().minimum_round_trip_frames;
+        if input.truncated || minimum.is_some_and(|frames| frames > tail_frames) {
             return Err(AnalysisError::Truncated);
         }
 
         // Only delays through the end of the tail have a complete return.
         // Leave a full recording of padding beyond that interval so negative
         // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
-        let tail_frames = sweep.tail_frames();
         let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
         if fft_len > self.max_fft_points {
             return Err(AnalysisError::FftLimit { required: fft_len });
