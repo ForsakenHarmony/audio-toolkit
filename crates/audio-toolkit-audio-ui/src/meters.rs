@@ -118,7 +118,8 @@ impl LevelMeters {
             .child(level_bar(channel.peak.dbfs(), None).flex_1())
             .child(div().w(px(13.)).flex_none().when(index != 0, |slot| {
                 slot.child(
-                    clip_light(("clip", index), &channel.label, lit)
+                    // The row identifies the channel. A new sweep must also drop pending presses.
+                    clip_light(("clip", sweep), &channel.label, lit)
                         .ml(px(-2.))
                         .debug_selector(move || {
                             format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
@@ -140,11 +141,17 @@ impl LevelMeters {
 
 impl Render for LevelMeters {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        Form::for_window(window)
-            .group()
-            .debug_selector(|| "level-meters".to_owned())
-            .child(self.channel(0, cx))
-            .child(meter_scale().ml(px(self.label_width)).mr(px(13.)))
-            .children((1..self.channels.len()).map(|index| self.channel(index, cx)))
+        let form = Form::for_window(window);
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .child(form.heading("Levels"))
+            .child(
+                form.group()
+                    .child(self.channel(0, cx))
+                    .child(meter_scale().ml(px(self.label_width)).mr(px(13.)))
+                    .children((1..self.channels.len()).map(|index| self.channel(index, cx))),
+            )
     }
 }

@@ -195,18 +195,14 @@ fn clip_has_a_warning_tooltip_and_can_be_cleared_by_keyboard() {
 }
 
 #[test]
-fn meter_readings_are_accessible_without_a_heading_row() {
+fn channel_readings_are_available_to_screen_readers() {
     let (cx, _window, mut ui) = setup();
     ui.simulate_accessibility_activation();
     cx.run_until_parked();
     click(&mut ui, "meter-hit");
 
-    let out = ui.debug_bounds("meter-0").unwrap();
-    ui.simulate_mouse_move(out.center(), None, Default::default());
-    let meters = ui.debug_bounds("level-meters").unwrap();
     let tree = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
 
-    assert_eq!(out.top() - meters.top(), px(3.));
     assert!(tree.contains("Out −30.0 dBFS"));
     assert!(tree.contains("In 1 0.0 dBFS · Clip"));
     assert!(tree.contains("In 2 0.0 dBFS"));
@@ -246,4 +242,37 @@ fn acknowledging_the_previous_frame_cannot_clear_a_new_sweeps_hit() {
     cx.run_until_parked();
 
     assert!(ui.debug_bounds("clip-lit-1").is_some());
+}
+
+#[test]
+fn a_clip_press_cannot_carry_over_to_a_new_sweep_after_redraw() {
+    use audio_toolkit_audio_ui::LevelMeters;
+    use audio_toolkit_units::SamplePeak;
+
+    let mut cx = TestAppContext::single();
+    let hit = SamplePeak::measure(&[1.]);
+    let window = cx.open_window(size(px(320.), px(130.)), |_, cx| {
+        let mut meters = LevelMeters::new(&[0, 1], cx);
+        meters.set_input(0, hit, 1, cx);
+        meters.set_input(1, hit, 1, cx);
+        meters
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    let light = ui.debug_bounds("clip-lit-1").unwrap().center();
+
+    ui.simulate_mouse_down(light, gpui::MouseButton::Left, Default::default());
+    window
+        .update(&mut cx, |meters, _, cx| {
+            meters.reset(cx);
+            meters.set_input(0, hit, 1, cx);
+            meters.set_input(1, hit, 1, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    ui.simulate_mouse_up(light, gpui::MouseButton::Left, Default::default());
+
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+    click(&mut ui, "clip-lit-1");
+    assert!(ui.debug_bounds("clip-lit-1").is_none());
+    assert!(ui.debug_bounds("clip-lit-2").is_some());
 }
