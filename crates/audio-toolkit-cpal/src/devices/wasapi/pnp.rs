@@ -18,9 +18,9 @@ use windows::{
     },
 };
 
-use super::Interface;
+use super::Properties;
 
-pub(super) fn interface(endpoint: &str) -> Option<Interface> {
+pub(super) fn properties(endpoint: &str) -> Option<Properties> {
     if endpoint.is_empty() || endpoint.contains('\0') {
         return None;
     }
@@ -40,32 +40,22 @@ pub(super) fn interface(endpoint: &str) -> Option<Interface> {
         }
     }
 
-    let container = guid(node, &DEVPKEY_Device_ContainerId)?;
-    if container == GUID::zeroed()
-        || container != guid(parent, &DEVPKEY_Device_ContainerId)?
-        || guid(parent, &DEVPKEY_Device_ClassGuid)? != GUID_DEVCLASS_MEDIA
-        || guid(parent, &DEVPKEY_Device_BusTypeGuid)? != GUID_BUS_TYPE_USB
-        || property(
+    Some(Properties {
+        container: guid(node, &DEVPKEY_Device_ContainerId)?.to_u128(),
+        parent_container: guid(parent, &DEVPKEY_Device_ContainerId)?.to_u128(),
+        usb_media: guid(parent, &DEVPKEY_Device_ClassGuid)? == GUID_DEVCLASS_MEDIA
+            && guid(parent, &DEVPKEY_Device_BusTypeGuid)? == GUID_BUS_TYPE_USB,
+        local: property(
             parent,
             &DEVPKEY_Device_InLocalMachineContainer,
             DEVPROP_TYPE_BOOLEAN,
-        )? != [0]
-    {
-        return None;
-    }
-    let arrival = u64::from_le_bytes(property(
-        parent,
-        &DEVPKEY_Device_LastArrivalDate,
-        DEVPROP_TYPE_FILETIME,
-    )?);
-    let parent = String::from_utf16(&id[..id.iter().position(|&c| c == 0)?]).ok()?;
-    if parent.is_empty() || arrival == 0 {
-        return None;
-    }
-    Some(Interface {
-        container: container.to_u128(),
-        parent,
-        arrival,
+        )? != [0],
+        arrival: u64::from_le_bytes(property(
+            parent,
+            &DEVPKEY_Device_LastArrivalDate,
+            DEVPROP_TYPE_FILETIME,
+        )?),
+        parent: String::from_utf16(&id[..id.iter().position(|&c| c == 0)?]).ok()?,
     })
 }
 

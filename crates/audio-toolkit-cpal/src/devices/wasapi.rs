@@ -46,12 +46,56 @@ pub(super) fn pair(input: &Device, output: &Device) -> Result<Interface, RouteEr
 pub(super) fn identify(id: &cpal::DeviceId, direction: DeviceDirection) -> Option<WasapiEndpoint> {
     #[cfg(windows)]
     if id.host() == cpal::HostId::Wasapi {
-        return Some(WasapiEndpoint {
-            direction,
-            interface: pnp::interface(id.id())?,
-        });
+        return pnp::properties(id.id())?.endpoint(direction);
     }
     #[cfg(not(windows))]
     let _ = (id, direction);
     None
+}
+
+#[cfg(any(windows, test))]
+struct Properties {
+    container: u128,
+    parent_container: u128,
+    usb_media: bool,
+    local: bool,
+    parent: String,
+    arrival: u64,
+}
+
+#[cfg(any(windows, test))]
+impl Properties {
+    fn endpoint(self, direction: DeviceDirection) -> Option<WasapiEndpoint> {
+        if self.container == 0
+            || self.container != self.parent_container
+            || !self.usb_media
+            || self.local
+            || self.parent.is_empty()
+            || self.arrival == 0
+        {
+            return None;
+        }
+        Some(WasapiEndpoint {
+            direction,
+            interface: Interface {
+                container: self.container,
+                parent: self.parent,
+                arrival: self.arrival,
+            },
+        })
+    }
+}
+
+// CPAL 0.18.2 advertises one exact rate per WASAPI layout, including
+// playback rates that would require automatic conversion.
+#[cfg(any(windows, test))]
+pub(super) fn playback_layouts(
+    mix_rate: u32,
+    layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
+) -> Vec<cpal::SupportedStreamConfigRange> {
+    layouts
+        .filter(|layout| {
+            layout.min_sample_rate() == mix_rate && layout.max_sample_rate() == mix_rate
+        })
+        .collect()
 }

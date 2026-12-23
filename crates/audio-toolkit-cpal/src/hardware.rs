@@ -194,7 +194,7 @@ impl CpalBackend {
                 output.config.channels.into(),
                 prefill,
                 config.rate_hz,
-                config.host == "CoreAudio",
+                matches!(config.host.as_str(), "CoreAudio" | "WASAPI"),
             );
 
             let adc = open(

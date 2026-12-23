@@ -187,7 +187,7 @@ impl Output {
     ) -> usize {
         let rate = self.status.rate_hz;
         let predicted = if self.status.shared_origin {
-            // CoreAudio uses the same host clock for both directions.
+            // CoreAudio host time and WASAPI QPC each span both directions.
             time.playback.duration_since(capture)
         } else {
             self.independent_prediction(captured, time)

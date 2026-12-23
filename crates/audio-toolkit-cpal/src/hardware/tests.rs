@@ -665,26 +665,8 @@ fn alsa_requires_native_byte_order_confirmation_for_the_current_layout() {
 
 #[test]
 fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reconnection() {
-    use crate::devices::WasapiEndpoint;
-    use cpal::DeviceDirection;
-
-    let snapshot = |arrival| {
-        let endpoint = |id: &str, direction| {
-            let mut device = host().devices.pop().unwrap();
-            device.id = id.into();
-            device.wasapi = Some(WasapiEndpoint::fixture(direction, 1, arrival));
-            device
-        };
-        Host::new(
-            "WASAPI",
-            vec![
-                endpoint("in", DeviceDirection::Input),
-                endpoint("out", DeviceDirection::Output),
-            ],
-        )
-    };
-    let original = snapshot(1);
-    let route = original.route("in", "out", 44_100, STEREO).unwrap();
+    let original = Host::wasapi_fixture(1);
+    let route = original.route("mic", "speakers", 48_000, STEREO).unwrap();
     let config = route.config.clone();
     let backend = CpalBackend::with_wasapi_route(route);
     let control = sweep().control();
@@ -699,7 +681,10 @@ fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reco
     assert!(selected.is_ok());
     drop(selected);
 
-    for (backend, host) in [(backend, snapshot(2)), (CpalBackend::default(), original)] {
+    for (backend, host) in [
+        (backend, Host::wasapi_fixture(2)),
+        (CpalBackend::default(), original),
+    ] {
         let result = backend.open(&host, &config, STEREO, |_, _, _, _| -> Result<Handle, _> {
             panic!("opened a stream without the selected route")
         });
@@ -711,4 +696,40 @@ fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reco
             })
         ));
     }
+}
+
+#[test]
+fn wasapi_includes_the_gap_between_input_and_output_callbacks_in_playback_coverage() {
+    let host = Host::wasapi_fixture(1);
+    let route = host.route("mic", "speakers", 48_000, STEREO).unwrap();
+    let config = route.config.clone();
+    let control = sweep().control();
+    let mut callbacks = Vec::new();
+    let mut stream = CpalBackend::with_wasapi_route(route)
+        .open(&host, &config, STEREO, |_, _, _, callback| {
+            callbacks.push(callback);
+            Ok(Handle {
+                start: RefCell::new(None),
+                closed: Rc::default(),
+                control: control.clone(),
+            })
+        })
+        .unwrap();
+    let [Callbacks::Input(input), Callbacks::Output(output)] = &mut callbacks[..] else {
+        panic!()
+    };
+    // 1,076 frames after prefill cover 20 ms but not 25 ms at 48 kHz.
+    stream.worker.configure(10_000, 2_100, &control);
+    let mut adc = input_at(0);
+    adc.callback = input_at(10).callback;
+    let mut dac = output_at(25);
+    dac.callback = output_at(15).callback;
+
+    input.capture(&[0_f32; 960], adc);
+    output.render(&mut [0_f32; 512], dac);
+
+    assert!(matches!(
+        stream.worker.send(&[]),
+        Err(Failure::LatePlayback)
+    ));
 }

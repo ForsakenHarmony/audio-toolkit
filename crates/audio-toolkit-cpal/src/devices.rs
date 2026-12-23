@@ -75,7 +75,7 @@ pub enum RouteError {
     Ambiguous(String),
     #[error("Playback loopback cannot serve as a WASAPI microphone input")]
     Loopback,
-    #[error("Windows cannot confirm that both devices belong to one audio interface.")]
+    #[error("Windows cannot confirm a shared interface. Choose both devices on one external USB audio interface.")]
     UnverifiedWasapi,
     #[error("These devices belong to different audio interfaces. Choose both devices on the same interface.")]
     DifferentInterfaces,
