@@ -8,11 +8,7 @@ fn visibility_controls_keep_both_plots_in_sync_without_moving_the_inspector() {
         cx.run_until_parked();
         click(&mut ui, "capture-sweep");
         finish_capture(&cx);
-        click(&mut ui, "audio-device");
-        cx.run_until_parked();
-        click(&mut ui, "project-rate");
-        click(&mut ui, "project-rate-option-1");
-        ui.simulate_keystrokes("escape");
+        select_44_1_khz(&cx, &mut ui);
         click(&mut ui, "capture-sweep");
         finish_capture(&cx);
         click(&mut ui, "sweep-1");
@@ -92,11 +88,7 @@ fn narrow_copies_keep_warnings_and_rate_markers_clear_of_the_peak_and_eye() {
         })
         .unwrap();
     cx.run_until_parked();
-    click(&mut ui, "audio-device");
-    cx.run_until_parked();
-    click(&mut ui, "project-rate");
-    click(&mut ui, "project-rate-option-1");
-    ui.simulate_keystrokes("escape");
+    select_44_1_khz(&cx, &mut ui);
     click(&mut ui, "actions-project");
     click(&mut ui, "Duplicate to right");
 
@@ -111,14 +103,75 @@ fn narrow_copies_keep_warnings_and_rate_markers_clear_of_the_peak_and_eye() {
         assert!(status.right() <= ui.debug_bounds("pane-project").unwrap().right());
     };
     check(&mut ui);
+    let status = ui.debug_bounds("status-1").unwrap();
     assert!(ui.debug_bounds("eye-1").is_none());
     click(&mut ui, "retry-analysis");
     cx.run_until_parked();
 
     check(&mut ui);
     let eye = ui.debug_bounds("eye-1").unwrap();
+    assert_eq!(status.left(), ui.debug_bounds("status-1").unwrap().left());
     assert!(ui.debug_bounds("status-1").unwrap().right() <= eye.left());
     click(&mut ui, "eye-1");
     assert!(ui.debug_bounds("clipping-warning").is_some());
     assert!(ui.debug_bounds("impulse").is_none());
+}
+
+#[test]
+fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
+    let (cx, window, mut ui) = setup();
+    for _ in 0..3 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut ui, "actions-project");
+    click(&mut ui, "Duplicate below");
+    click(&mut ui, "sweep-3");
+
+    ui.simulate_keystrokes("tab shift-tab shift-tab");
+    let eye = ui.debug_bounds("eye-1").unwrap();
+    let tile = ui.debug_bounds("pane-project").unwrap();
+    assert!(
+        eye.top() >= tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT),
+        "{eye:?} {tile:?}"
+    );
+    ui.simulate_keystrokes("space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(2)
+    );
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_none());
+    assert!(ui.debug_bounds("impulse-sweep-2").is_some());
+
+    // Arrow navigation moves focus back to the row being inspected.
+    ui.simulate_keystrokes("home");
+    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+    ui.simulate_keystrokes("tab space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+    assert!(ui.debug_bounds("impulse-sweep-2").is_some());
+}
+
+#[test]
+fn narrowest_plot_fits_a_double_digit_sweep_and_overflow_count() {
+    let (mut cx, window, mut ui) = setup();
+    narrow_plot(&mut cx, window);
+    for _ in 0..11 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+
+    let legend = ui.debug_bounds("plot-legend").unwrap();
+    let key = ui.debug_bounds("magnitude-sweep-11").unwrap();
+    let more = ui.debug_bounds("legend-overflow").unwrap();
+    assert!(legend.left() <= key.left(), "{legend:?} {key:?}");
+    assert!(key.right() <= more.left());
+    assert!(more.right() <= legend.right(), "{legend:?} {more:?}");
+    assert!(legend.right() <= ui.debug_bounds("actions-magnitude").unwrap().left());
 }

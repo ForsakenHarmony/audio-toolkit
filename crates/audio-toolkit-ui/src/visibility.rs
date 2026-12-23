@@ -2,6 +2,8 @@ use audio_toolkit_theme::THEME;
 use gpui::{prelude::*, px, rgb, svg, App, ClickEvent, Window};
 use gpui_base::Toggle;
 
+pub const VISIBILITY_WIDTH: f32 = 19.;
+
 const EYE: &[u8] = include_bytes!("../assets/icons/visible.svg");
 const HIDDEN: &[u8] = include_bytes!("../assets/icons/hidden.svg");
 
@@ -17,7 +19,7 @@ pub fn visibility_toggle(
         .pressed(visible)
         .debug_selector(move || format!("eye-{id}"))
         .flex_none()
-        .w(px(19.))
+        .w(px(VISIBILITY_WIDTH))
         .h(px(18.))
         .cursor_pointer()
         .rounded(px(THEME.radius.small))

@@ -6,8 +6,8 @@ use crate::{
 };
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{
-    tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item, tree_row,
-    tree_value, visibility_toggle,
+    dim_tree_content, tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item,
+    tree_row, tree_value, visibility_toggle,
 };
 use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div, IntoElement};
 
@@ -43,7 +43,7 @@ impl AudioToolkitApp {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let header = tree_header().pr(px(27.)).child("Name").child("Peak");
+        let header = tree_header().child("Name").child("Peak");
         let inputs = self.folder(
             Folder::Live,
             "Live inputs",
@@ -150,10 +150,7 @@ impl AudioToolkitApp {
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
         let file = tree_item(("file", id), trace.name.to_string(), a || b, a)
             .debug_selector(move || format!("trace-{id}"))
-            .when(!visible, |el| {
-                el.opacity(THEME.opacity.hidden_trace)
-                    .group_hover("leaf", |s| s.opacity(1.))
-            })
+            .when(!visible, dim_tree_content)
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.edit(cx, |c| c.choose(id, event.modifiers().shift));
             }))
@@ -171,7 +168,6 @@ impl AudioToolkitApp {
             cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.toggle(id))),
         );
         tree_row(alternate, a)
-            .group("leaf")
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {

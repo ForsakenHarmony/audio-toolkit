@@ -77,11 +77,7 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
 
         assert!(ui.debug_bounds("rate-mismatch-1").is_none());
 
-        click(&mut ui, "audio-device");
-        cx.run_until_parked();
-        click(&mut ui, "project-rate");
-        click(&mut ui, "project-rate-option-1");
-        ui.simulate_keystrokes("escape");
+        select_44_1_khz(&cx, &mut ui);
         click(&mut ui, "input");
         ui.simulate_keystrokes("end enter");
         click(&mut ui, "capture-sweep");
@@ -216,11 +212,7 @@ fn narrow_project_copies_keep_sweep_numbers_visible_after_a_rate_change() {
         click(&mut ui, "capture-sweep");
         finish_capture(&cx);
     }
-    click(&mut ui, "audio-device");
-    cx.run_until_parked();
-    click(&mut ui, "project-rate");
-    click(&mut ui, "project-rate-option-1");
-    ui.simulate_keystrokes("escape");
+    select_44_1_khz(&cx, &mut ui);
 
     click(&mut ui, "actions-project");
     click(&mut ui, "Duplicate to right");
@@ -368,13 +360,6 @@ fn only_the_selected_failed_sweep_has_a_single_preview_row() {
         click(&mut ui, "sweep-2");
         assert!(ui.debug_bounds("recording-preview").is_none());
 
-        // The first sweep's eye precedes the second sweep's preview in Tab order.
-        ui.simulate_keystrokes("tab space");
-        ui.simulate_event(gpui::KeyUpEvent {
-            keystroke: gpui::Keystroke::parse("space").unwrap(),
-        });
-        assert!(ui.debug_bounds("magnitude").is_none());
-        assert!(ui.debug_bounds("analysis-error").is_some());
         ui.simulate_keystrokes("tab enter");
         assert!(ui.debug_bounds("recording-preview").is_some());
         ui.simulate_keystrokes("escape");

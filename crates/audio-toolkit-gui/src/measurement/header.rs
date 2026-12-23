@@ -146,14 +146,21 @@ impl MeasurementWorkspace {
                 .when(count == 1, |key| key.min_w(px(48.)))
         });
         legend
-            .min_w(px(48.))
+            .debug_selector(|| "plot-legend".into())
+            // Leave room for a numbered swatch and a two-digit overflow count.
+            .min_w(px(if limit < count { 72. } else { 48. }))
             .children(entries)
             .when(limit < count, |row| {
-                row.child(div().flex_none().child(if available < 98. {
-                    format!("+{}", count - limit)
-                } else {
-                    format!("+{} more", count - limit)
-                }))
+                row.child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "legend-overflow".into())
+                        .child(if available < 98. {
+                            format!("+{}", count - limit)
+                        } else {
+                            format!("+{} more", count - limit)
+                        }),
+                )
             })
     }
 }

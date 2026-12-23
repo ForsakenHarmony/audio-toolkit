@@ -25,6 +25,14 @@ fn click(ui: &mut VisualTestContext, selector: &'static str) {
     ui.simulate_click(point, Default::default());
 }
 
+fn select_44_1_khz(cx: &TestAppContext, ui: &mut VisualTestContext) {
+    click(ui, "audio-device");
+    cx.run_until_parked();
+    click(ui, "project-rate");
+    click(ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
+}
+
 fn single_tile() -> (
     TestAppContext,
     WindowHandle<MeasurementWorkspace>,
@@ -564,14 +572,9 @@ fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording(
     assert!(ui.debug_bounds("5 ms").is_some());
 }
 
-#[test]
-fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
-    let (mut cx, window, mut ui) = setup();
-    click(&mut ui, "capture-sweep");
-    finish_capture(&cx);
-
+fn narrow_plot(cx: &mut TestAppContext, window: WindowHandle<MeasurementWorkspace>) {
     window
-        .update(&mut cx, |view, _, cx| {
+        .update(cx, |view, _, cx| {
             let panes = Preset::split(
                 "Narrow plot",
                 audio_toolkit_tiling::Axis::X,
@@ -587,6 +590,15 @@ fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
         })
         .unwrap();
     cx.run_until_parked();
+}
+
+#[test]
+fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    narrow_plot(&mut cx, window);
     click(&mut ui, "capture-sweep");
 
     let previous = ui.debug_bounds("magnitude-sweep-1").unwrap();

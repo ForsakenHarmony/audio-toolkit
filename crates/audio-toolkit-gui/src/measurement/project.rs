@@ -8,8 +8,8 @@ use audio_toolkit_analysis::AnalysisError;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{Rect, TileId};
 use audio_toolkit_ui::{
-    selection_tree, tooltip_label, tree_action, tree_actions, tree_header, tree_item, tree_row,
-    tree_value, visibility_toggle,
+    dim_tree_content, selection_tree, tooltip_label, tree_action, tree_actions, tree_header,
+    tree_item, tree_row, tree_value, visibility_toggle, VISIBILITY_WIDTH,
 };
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
@@ -65,7 +65,6 @@ impl MeasurementWorkspace {
             .when(headings, |s| {
                 s.child(
                     tree_header()
-                        .pr(px(27.))
                         .child(if compact { "ID" } else { "Name" })
                         .child("Peak"),
                 )
@@ -117,12 +116,7 @@ impl MeasurementWorkspace {
             ),
         };
         let has_traces = item.measurement().is_some();
-        let dim = |s: Div| {
-            s.when(has_traces && item.hidden, |s| {
-                s.opacity(THEME.opacity.hidden_trace)
-                    .group_hover("sweep", |s| s.opacity(1.))
-            })
-        };
+        let dim = |s: Div| s.when(has_traces && item.hidden, dim_tree_content);
         let row = tree_item(
             ("sweep", index),
             format!("{name}, {status}"),
@@ -182,7 +176,6 @@ impl MeasurementWorkspace {
                 .child(status),
         );
         let row = tree_row(index.is_multiple_of(2), selected)
-            .group("sweep")
             .child(row)
             .when(has_traces, |row| {
                 row.child(visibility_toggle(
@@ -195,7 +188,7 @@ impl MeasurementWorkspace {
                     }),
                 ))
             })
-            .when(!has_traces && !compact, |row| row.pr(px(19.)));
+            .when(!has_traces, |row| row.pr(px(VISIBILITY_WIDTH)));
         match &item.analysis {
             Analysis::Failed(error) if selected => div()
                 .child(row)
