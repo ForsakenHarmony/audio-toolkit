@@ -18,7 +18,7 @@ use gpui::{div, prelude::*, px, rgb, Context, Div, Entity, FocusHandle, KeyDownE
 fn main() {
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
-        .run(|cx| shell::open_main_window(cx, Gallery::new));
+        .run(|cx| shell::open_main_window(cx, vec![], Gallery::new));
 }
 
 struct Gallery {

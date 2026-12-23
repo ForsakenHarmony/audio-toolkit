@@ -10,9 +10,8 @@ use crate::{
     Rename, Workspace,
 };
 use audio_toolkit_tiling::Host;
-use audio_toolkit_ui::{EditorStyle, InlineEditor, Navigation};
+use audio_toolkit_ui::{menu_chevron, EditorStyle, InlineEditor, Navigation};
 
-const CHEVRON: &[u8] = include_bytes!("../assets/project-down.svg");
 const PLUS: &[u8] = include_bytes!("../assets/plus.svg");
 
 pub struct TitleBar {
@@ -52,7 +51,10 @@ struct Editing {
     _blur: Subscription,
 }
 
-gpui::actions!(chrome, [RenameProject, RemoveLayout]);
+gpui::actions!(
+    chrome,
+    [RenameProject, RemoveLayout, UndoLayout, ResetLayout]
+);
 
 /// Applications provide the layouts and commands for their title bar.
 pub trait WorkspaceHost: Host {
@@ -71,7 +73,7 @@ pub trait WorkspaceHost: Host {
     }
 
     fn project_commands(&self, list: Div, _menus: &Entity<Menus>) -> Div {
-        list.child(crate::title_menu::divider())
+        list
     }
 
     fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement;
@@ -100,12 +102,14 @@ pub trait WorkspaceHost: Host {
             this.workspace_mut().remove();
             this.layout_changed(window, cx);
         }))
-        .on_action(cx.listener(|this, _: &crate::UndoLayout, _, cx| {
-            this.clear_tile_interactions();
-            this.tiling_mut().undo();
-            cx.notify();
-        }))
-        .on_action(cx.listener(|this, _: &crate::ResetLayout, _, cx| {
+        .when(self.tiling().can_undo(), |root| {
+            root.on_action(cx.listener(|this, _: &UndoLayout, _, cx| {
+                this.clear_tile_interactions();
+                this.tiling_mut().undo();
+                cx.notify();
+            }))
+        })
+        .on_action(cx.listener(|this, _: &ResetLayout, _, cx| {
             this.clear_tile_interactions();
             this.tiling_mut().reset();
             cx.notify();
@@ -122,7 +126,7 @@ pub trait WorkspaceHost: Host {
                 .trigger(&menus, cx)
                 .flex_none()
                 .max_w(window.viewport_size().width * 0.32)
-                .gap(px(7.))
+                .gap(px(4.))
                 .pl(px(7.))
                 .pr(px(4.))
                 .pt(px(1.5))
@@ -134,14 +138,7 @@ pub trait WorkspaceHost: Host {
                             .to_owned(),
                     ),
                 )
-                .child(
-                    svg()
-                        .data(CHEVRON)
-                        .flex_none()
-                        .w(px(13.))
-                        .h(px(14.))
-                        .text_color(rgb(THEME.colors.caption)),
-                )
+                .child(menu_chevron(false))
                 .into_any_element(),
         };
         crate::title_bar(window, reserve_controls, |row, left| {
@@ -154,12 +151,13 @@ pub trait WorkspaceHost: Host {
                     let device = match self.device_label() {
                         Some(label) => Menu::Device
                             .trigger(&menus, cx)
+                            .gap(px(4.))
                             .child(div().min_w_0().truncate().child(label))
                             .child(
                                 div()
                                     .debug_selector(|| "audio-device-arrow".into())
                                     .flex_none()
-                                    .child(" ▾"),
+                                    .child(menu_chevron(false)),
                             ),
                         None => div()
                             .id("audio-device-status")
@@ -218,7 +216,7 @@ trait BarInteractions: WorkspaceHost {
                 "Project name",
                 EditorStyle::Text {
                     left: 7.,
-                    right: 24.,
+                    right: 17.,
                     max_width: gpui::relative(0.32),
                 },
             )

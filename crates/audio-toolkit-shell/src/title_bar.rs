@@ -28,15 +28,7 @@ pub fn title_bar(
         .line_height(px(THEME.font.title_line))
         .text_color(rgb(THEME.colors.text))
         .whitespace_nowrap()
-        .bg(rgb(THEME.colors.base))
-        .child(
-            svg()
-                .data(include_bytes!("../assets/volt.svg"))
-                .w(px(67.))
-                .h(px(19.))
-                .mr(px(2.))
-                .text_color(rgb(THEME.colors.accent)),
-        );
+        .bg(rgb(THEME.colors.base));
     content(row, left).when(reserve_controls && cfg!(target_os = "windows"), |row| {
         row.child(window_controls::WindowsWindowControls::new(px(
             TITLE_BAR_HEIGHT,

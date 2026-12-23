@@ -1,9 +1,29 @@
-use crate::{control_bounds, row, Navigation};
+use crate::{control_bounds, menu_chevron, menu_row, menu_surface, row, Navigation};
 use audio_toolkit_theme::THEME;
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, relative, rgb, svg, AccessibleAction, Anchor,
+    anchored, deferred, div, point, prelude::*, px, relative, rgb, AccessibleAction, Anchor,
     Bounds, Context, Div, KeyDownEvent, MouseButton, Pixels, Role, ScrollHandle,
 };
+
+/// Shared value and disclosure arrow for form fields and tile headers.
+pub fn dropdown_label(value: impl Into<gpui::SharedString>) -> Div {
+    row()
+        .gap(px(4.))
+        .whitespace_nowrap()
+        .rounded(px(THEME.radius.control))
+        .child(div().min_w_0().truncate().child(value.into()))
+        .child(menu_chevron(false))
+}
+
+/// Filled trigger for a form row. Tile headers use the plain label.
+pub fn dropdown_field(value: impl Into<gpui::SharedString>) -> Div {
+    dropdown_label(value)
+        .pl(px(9.))
+        .pr(px(3.))
+        .justify_between()
+        .bg(rgb(THEME.colors.field))
+        .text_color(rgb(THEME.colors.bright))
+}
 
 /// Transient popup state. Keep one slot per group of mutually exclusive menus.
 #[derive(Clone)]
@@ -61,21 +81,7 @@ impl<'a> Dropdown<'a> {
 
     /// A standard field trigger with a fractional width in its row.
     pub fn field_trigger(self, width: f32) -> Div {
-        let chevron = svg()
-            .size(px(10.))
-            .flex_none()
-            .text_color(rgb(THEME.colors.bright))
-            .data(include_bytes!("../assets/field-down.svg"));
-        row()
-            .w(relative(width))
-            .pl(px(9.))
-            .pr(px(3.))
-            .justify_between()
-            .rounded(px(THEME.radius.control))
-            .bg(rgb(THEME.colors.field))
-            .text_color(rgb(THEME.colors.bright))
-            .child(div().min_w_0().truncate().child(self.value().to_owned()))
-            .child(chevron)
+        dropdown_field(self.value().to_owned()).w(relative(width))
     }
 
     pub fn render<T: 'static>(
@@ -207,25 +213,16 @@ impl<'a> Dropdown<'a> {
             popup_priority,
         } = self;
         let bounds = menu.bounds;
-        let list = div()
+        let list = menu_surface()
             .id(format!("{id}-options"))
+            .debug_selector(move || format!("{id}-options"))
             .role(Role::ListBox)
             .max_h(px(228.))
             .max_w(px(460.))
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .aria_label(label)
-            .occlude()
-            .flex()
-            .flex_col()
-            .p(px(3.))
-            .min_w(bounds.size.width.max(px(98.)))
-            .rounded(px(THEME.radius.menu))
-            .bg(rgb(THEME.colors.surface))
-            .text_color(rgb(THEME.colors.text))
-            .border_1()
-            .border_color(rgb(THEME.colors.hover))
-            .shadow_lg()
+            .min_w(bounds.size.width)
             .on_mouse_down_out(
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
                     if bounds.contains(&event.position) {
@@ -240,7 +237,7 @@ impl<'a> Dropdown<'a> {
                 cx.stop_propagation();
             })
             .children(labels.iter().enumerate().map(|(index, &label)| {
-                div()
+                menu_row()
                     .id((id, index))
                     .debug_selector(move || format!("{id}-option-{index}"))
                     .role(Role::ListBoxOption)
@@ -249,12 +246,6 @@ impl<'a> Dropdown<'a> {
                     .aria_position_in_set(index + 1)
                     .aria_size_of_set(labels.len())
                     .aria_selected(index == selected)
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .px(px(6.))
-                    .h(px(22.))
-                    .rounded(px(THEME.radius.control))
                     .when(index == menu.highlighted, |s| {
                         s.aria_active_descendant()
                             .bg(rgb(THEME.colors.selected()))
@@ -278,7 +269,8 @@ impl<'a> Dropdown<'a> {
             }));
         deferred(
             anchored()
-                .attach(bounds, Anchor::BottomLeft)
+                .anchor(Anchor::TopRight)
+                .attach(bounds, Anchor::BottomRight)
                 .offset(point(px(0.), px(2.)))
                 .snap_to_window_with_margin(px(3.))
                 .child(list),
