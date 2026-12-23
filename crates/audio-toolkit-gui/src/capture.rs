@@ -37,16 +37,26 @@ impl SweepItem {
     }
 
     pub fn can_retry(&self) -> bool {
-        matches!(&self.analysis, Analysis::Failed(error) if *error != AnalysisError::Truncated)
+        // A retry uses the normal analysis budget. Only a stricter previous
+        // budget can change the outcome for these same samples.
+        matches!(self.analysis, Analysis::Failed(AnalysisError::FftLimit { required })
+            if required <= SweepAnalysis::new(self.input().channel.index).max_fft_points)
     }
 
     pub fn error(&self) -> Option<String> {
         match &self.analysis {
-            Analysis::Failed(AnalysisError::Truncated) => Some(
-                "The response outlasted the recording. To record the missing samples, select a longer tail and choose Capture sweep again.".into(),
-            ),
-            Analysis::Failed(error) => Some(error.to_string()),
+            Analysis::Failed(error) => Some(self.failure_message(error)),
             _ => None,
+        }
+    }
+
+    pub fn failure_message(&self, error: &AnalysisError) -> String {
+        match error {
+            AnalysisError::Truncated =>
+                "The response outlasted the recording. Select a longer tail and choose Capture sweep again.".into(),
+            AnalysisError::FftLimit { required } if self.can_retry() =>
+                format!("Analysis needs a {required}-point FFT. Retry uses the default limit and the same recording without playback."),
+            _ => error.to_string(),
         }
     }
 }

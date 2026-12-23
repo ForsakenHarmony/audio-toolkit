@@ -11,6 +11,7 @@ mod field;
 mod form;
 mod inline_editor;
 mod navigation;
+mod popover;
 mod popup_menu;
 mod scale;
 mod scroll;
@@ -26,8 +27,10 @@ pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
 pub use field::{caption_row, control_bounds, field, leader, row, slider_field};
 pub use form::{form_body, Form};
+pub use gpui_base::init;
 pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
 pub use navigation::Navigation;
+pub use popover::preview_popover;
 pub use popup_menu::{
     menu_chevron, menu_row, menu_surface, menu_trigger, MenuItem, MenuSpec, PopupMenu,
 };

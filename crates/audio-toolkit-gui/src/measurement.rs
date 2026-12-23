@@ -36,6 +36,7 @@ pub(crate) struct MeasurementWorkspace {
 impl MeasurementWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         audio_toolkit_theme::load_fonts(cx);
+        audio_toolkit_ui::init(cx);
         let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
         window.set_window_title(&workspace.title());
         let focus = cx.focus_handle();
@@ -208,10 +209,12 @@ impl Render for MeasurementWorkspace {
         };
 
         let mut inspector_visible = false;
+        let mut project_visible = false;
         let tiles = surface(
             self,
             viewport,
             |panes| {
+                project_visible = panes.iter().any(|(tile, _)| tile.pane == View::Project);
                 inspector_visible = panes.iter().any(|(tile, _)| tile.pane == View::Inspector);
                 div()
             },
@@ -233,6 +236,6 @@ impl Render for MeasurementWorkspace {
             )
             .child(self.titlebar(true, window, cx))
             .child(tiles.when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())))
-            .child(self.footer(inspector_visible, cx))
+            .child(self.footer(inspector_visible, project_visible, cx))
     }
 }

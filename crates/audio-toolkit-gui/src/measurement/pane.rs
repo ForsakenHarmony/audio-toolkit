@@ -158,7 +158,7 @@ impl Host for MeasurementWorkspace {
     ) -> Stateful<Div> {
         match tile.pane {
             View::Project => frame.child(self.project_tree(rect, cx)),
-            View::Inspector => frame.child(self.inspector(rect.w, cx)),
+            View::Inspector => frame.child(self.inspector(rect.w)),
             View::Capture => frame.child(self.panel(tile.id, window, cx)),
             View::Magnitude => frame.child(self.magnitude(tile, rect, cx)),
             View::Impulse => frame.child(self.impulse(tile)),

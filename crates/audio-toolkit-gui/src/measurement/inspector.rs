@@ -1,13 +1,13 @@
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
-use audio_toolkit_analysis::ChannelRole;
+use audio_toolkit_analysis::{AnalysisError, ChannelRole};
 use audio_toolkit_measurement::{Channel, StreamInfo, Sweep};
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::{action_button, details_header, details_row, details_table, form_body};
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use audio_toolkit_ui::{details_header, details_row, details_table, form_body, tooltip_label};
+use gpui::{div, prelude::*, px, rgb, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn inspector(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn inspector(&self, width: f32) -> impl IntoElement {
         let fields = InspectorFields {
             stacked: width < 190.,
         };
@@ -26,58 +26,47 @@ impl MeasurementWorkspace {
         let streams = recording.streams();
         let settings = playback.sweep.settings();
         let rate = streams.input.rate_hz;
-        let error = item.error();
-        let scroll_id = if error.is_some() {
+        let scroll_id = if matches!(item.analysis, Analysis::Failed(_)) {
             "failed-recording"
         } else {
             "recording"
         };
-        body.id((scroll_id, index))
-            .pb(px(19.))
-            .when(input.reached_full_scale, |body| {
-                body.child(
-                    div()
-                        .debug_selector(|| "clipping-warning".into())
-                        .flex_none()
-                        .whitespace_normal()
-                        .text_color(rgb(THEME.plot.reference))
-                        .child(format!(
-                            "{} · Possible input clipping",
-                            input.channel.description
-                        )),
-                )
-            })
-            .when_some(error, |body, message| {
-                body.child(
-                    div()
-                        .id("analysis-error")
-                        .role(gpui::Role::Alert)
-                        .debug_selector(|| "analysis-error".into())
-                        .flex_none()
-                        .whitespace_normal()
-                        .py(px(4.))
-                        .text_color(rgb(THEME.plot.reference))
-                        .child(message),
-                )
-            })
-            .when(item.can_retry(), |body| {
-                body.child(
-                    action_button("retry-analysis", "Retry analysis")
-                        .disabled(self.project.busy())
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
-                )
-            })
-            .child(fields.table(
+        let recording_fields = fields
+            .table(
                 "Recording",
                 [
                     ("Actual rate", audio_toolkit_plots::format_hz(rate as f32)),
                     ("Host", recording.config().host.clone()),
                     ("Input device", streams.input.device_description.clone()),
                     ("Input channel", channel_label("Input", &input.channel)),
-                    ("Output device", streams.output.device_description.clone()),
-                    ("Output channel", channel_label("Output", &playback.output)),
                 ],
+            )
+            .when(input.reached_full_scale, |table| {
+                table.child(tooltip_label(
+                    "clipping-warning",
+                    div()
+                        .px(px(6.))
+                        .py(px(2.))
+                        .text_right()
+                        .whitespace_normal()
+                        .text_color(rgb(THEME.plot.reference))
+                        .child("⚠ Possible input clipping"),
+                    "This input reached full scale. Reduce the input gain and capture again.",
+                ))
+            })
+            .child(fields.field(
+                4,
+                "Output device",
+                streams.output.device_description.clone(),
             ))
+            .child(fields.field(
+                5,
+                "Output channel",
+                channel_label("Output", &playback.output),
+            ));
+        body.id((scroll_id, index))
+            .pb(px(19.))
+            .child(recording_fields)
             .child(fields.analysis(item))
             .child(fields.table(
                 "Stimulus",
@@ -121,29 +110,57 @@ struct InspectorFields {
 
 impl InspectorFields {
     fn analysis(&self, item: &SweepItem) -> Div {
-        let (heading, input, output) = match &item.analysis {
+        let (input, output) = match &item.analysis {
             Analysis::Complete(m) => (
-                "Analysis",
                 m.channel(ChannelRole::Measurement),
                 m.channel(ChannelRole::Reference),
             ),
-            _ => (
-                "Analysis setup",
-                &item.input().channel,
-                &item.recording.playback().output,
-            ),
+            _ => (&item.input().channel, &item.recording.playback().output),
         };
-        self.table(
-            heading,
-            [
-                (
-                    "Path",
-                    format!("{} → {}", output.description, input.description),
-                ),
-                ("Measurement", input.description.clone()),
-                ("Reference", "Generated sweep".into()),
-            ],
-        )
+        let table = match &item.analysis {
+            Analysis::Failed(error) => {
+                let short = matches!(error, AnalysisError::Truncated);
+                let header = self
+                    .header("Analysis")
+                    .justify_between()
+                    .when(self.stacked, |s| s.flex_col().items_start())
+                    .child(div().text_color(rgb(THEME.plot.reference)).child(if short {
+                        "Short tail"
+                    } else {
+                        "Failed"
+                    }));
+                let mut table = details_table(header);
+                if short {
+                    let tail = item.recording.playback().sweep.settings().tail;
+                    table = table.child(self.field(
+                        0,
+                        "Recorded tail",
+                        format!("{} ms", tail.as_millis()),
+                    ));
+                }
+                table.child(
+                    div()
+                        .id("analysis-error")
+                        .role(gpui::Role::Alert)
+                        .debug_selector(|| "analysis-error".into())
+                        .whitespace_normal()
+                        .px(px(6.))
+                        .py(px(4.))
+                        .text_color(rgb(THEME.colors.label))
+                        .child(item.failure_message(error)),
+                )
+            }
+            Analysis::Pending => details_table(self.header("Analysis setup")),
+            Analysis::Complete(_) => details_table(self.header("Analysis")),
+        };
+        table.children(self.rows([
+            (
+                "Path",
+                format!("{} → {}", output.description, input.description),
+            ),
+            ("Measurement", input.description.clone()),
+            ("Reference", "Generated sweep".into()),
+        ]))
     }
 
     fn stream(&self, title: &'static str, info: &StreamInfo, samples: usize) -> Div {
@@ -172,43 +189,57 @@ impl InspectorFields {
         title: &'static str,
         rows: impl IntoIterator<Item = (&'static str, String)>,
     ) -> Div {
-        let header = details_header()
+        details_table(self.header(title)).children(self.rows(rows))
+    }
+
+    fn header(&self, title: &'static str) -> Div {
+        details_header()
             .px(px(6.))
             .when(self.stacked, |s| {
                 s.h_auto().min_h(px(21.)).whitespace_normal()
             })
-            .child(title);
-        details_table(header).children(rows.into_iter().enumerate().map(|(i, (label, value))| {
-            details_row(i)
-                .px(px(6.))
-                .when_else(
-                    self.stacked,
-                    |s| s.flex_col().items_start().py(px(3.)).whitespace_normal(),
-                    |s| s.gap(px(5.)),
-                )
-                .h_auto()
-                .min_h(px(19.))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(rgb(THEME.colors.label))
-                        .when(self.stacked, |s| {
-                            s.w_full().text_color(rgb(THEME.colors.muted))
-                        })
-                        .debug_selector(move || label.into())
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .when_else(
-                            self.stacked,
-                            |s| s.w_full().font_weight(THEME.font.bold),
-                            |s| s.flex_1().min_w_0().text_right(),
-                        )
-                        .whitespace_normal()
-                        .child(value.clone())
-                        .debug_selector(move || value),
-                )
-        }))
+            .child(title)
+    }
+
+    fn rows<'a>(
+        &'a self,
+        rows: impl IntoIterator<Item = (&'static str, String)> + 'a,
+    ) -> impl Iterator<Item = Div> + 'a {
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, (label, value))| self.field(i, label, value))
+    }
+
+    fn field(&self, i: usize, label: &'static str, value: String) -> Div {
+        details_row(i)
+            .px(px(6.))
+            .when_else(
+                self.stacked,
+                |s| s.flex_col().items_start().py(px(3.)).whitespace_normal(),
+                |s| s.gap(px(5.)),
+            )
+            .h_auto()
+            .min_h(px(19.))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(rgb(THEME.colors.label))
+                    .when(self.stacked, |s| {
+                        s.w_full().text_color(rgb(THEME.colors.muted))
+                    })
+                    .debug_selector(move || label.into())
+                    .child(label),
+            )
+            .child(
+                div()
+                    .when_else(
+                        self.stacked,
+                        |s| s.w_full().font_weight(THEME.font.bold),
+                        |s| s.flex_1().min_w_0().text_right(),
+                    )
+                    .whitespace_normal()
+                    .child(value.clone())
+                    .debug_selector(move || value),
+            )
     }
 }

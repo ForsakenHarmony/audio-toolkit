@@ -30,7 +30,9 @@ Click **Measurements** or use Left and Right in the tree to collapse and expand 
 
 Changing the project rate affects future sweeps. Earlier recordings keep their samples and show a rate beside their name only when it differs from the project rate. In a narrow **Project** tile, **Sweep 1** appears as **#1**. Hover over the purple dot to see the differing rate.
 
-If analysis fails, check **Inspector** for the reason. When available, **Retry analysis** analyzes the same samples again without playing audio. If **Inspector** is hidden, look for the action in the status bar. You can select another sweep while analysis runs. The result stays with the original row.
+If analysis fails, select the sweep in **Project**. Click its miniature waveform to view the recorded input and duration. The waveform is scaled to its own peak. Check **Recording** in **Inspector** for possible input clipping and **Analysis** for the failure reason.
+
+**Retry analysis** appears beside the waveform only when another attempt can help. If **Project** is hidden or **Measurements** is collapsed, the action moves to the status bar. It reuses the same samples without playing audio. You can select another sweep while analysis runs. The result stays with the original row.
 
 To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
 

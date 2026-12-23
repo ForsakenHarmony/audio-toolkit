@@ -182,3 +182,22 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     assert_eq!(restored.inputs()[0].samples, samples);
     assert!(restored.inputs()[0].reached_full_scale);
 }
+
+#[test]
+fn unchanged_analysis_cannot_repair_invalid_samples_or_a_missing_channel() {
+    for error in [
+        AnalysisError::NonFinite,
+        AnalysisError::NonFinitePlayback,
+        AnalysisError::MissingInput(1),
+    ] {
+        let mut project = Project::default();
+        let result = project.start().unwrap().run(|_| {});
+        let recording = project.captured(result).unwrap();
+        project.analyzed(Err(error));
+
+        assert!(project.retry().is_none());
+        let item = project.selected().unwrap();
+        assert!(item.error().is_some());
+        assert!(Arc::ptr_eq(&recording, &item.recording));
+    }
+}

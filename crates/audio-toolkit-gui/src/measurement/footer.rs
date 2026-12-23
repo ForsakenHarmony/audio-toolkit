@@ -6,7 +6,12 @@ use audio_toolkit_ui::tooltip_label;
 use gpui::{div, prelude::*, px, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn footer(&self, inspector_visible: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn footer(
+        &self,
+        inspector_visible: bool,
+        project_visible: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
         let fake = matches!(self.project.setup.devices, Devices::Fake(_));
@@ -14,10 +19,14 @@ impl MeasurementWorkspace {
         let fallback = self
             .project
             .selected()
-            .filter(|_| !inspector_visible && !self.project.busy() && capture_error.is_none());
-        let error = capture_error
-            .map(str::to_owned)
-            .or_else(|| fallback.and_then(|item| item.error()));
+            .filter(|_| !self.project.busy() && capture_error.is_none());
+        let retry = (!project_visible || self.measurements_collapsed)
+            && fallback.is_some_and(|item| item.can_retry());
+        let error = capture_error.map(str::to_owned).or_else(|| {
+            fallback
+                .filter(|_| !inspector_visible || retry)
+                .and_then(|item| item.error())
+        });
         // Keep Stop in place when closing a tile changes the active pane's name.
         let label = div()
             .when(self.project.can_stop(), |label| label.min_w(px(76.)))
@@ -67,7 +76,7 @@ impl MeasurementWorkspace {
                         .truncate(),
                 )
             })
-            .when(fallback.is_some_and(|item| item.can_retry()), |row| {
+            .when(retry, |row| {
                 row.child(
                     audio_toolkit_ui::button("retry-analysis", "Retry analysis")
                         .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),

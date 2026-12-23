@@ -109,14 +109,7 @@ impl SweepAnalysis {
             return Err(AnalysisError::Truncated);
         }
 
-        // Only delays through the end of the tail have a complete return.
-        // Leave a full recording of padding beyond that interval so negative
-        // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
-        let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
-        if fft_len > self.max_fft_points {
-            return Err(AnalysisError::FftLimit { required: fft_len });
-        }
-
+        // A larger FFT budget can help only if the samples are usable.
         if input.samples.iter().any(|sample| !sample.is_finite()) {
             return Err(AnalysisError::NonFinite);
         }
@@ -124,6 +117,14 @@ impl SweepAnalysis {
         let playback = &source.playback().samples;
         if playback.iter().any(|sample| !sample.is_finite()) {
             return Err(AnalysisError::NonFinitePlayback);
+        }
+
+        // Only delays through the end of the tail have a complete return.
+        // Leave a full recording of padding beyond that interval so negative
+        // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
+        let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
+        if fft_len > self.max_fft_points {
+            return Err(AnalysisError::FftLimit { required: fft_len });
         }
 
         let (transfer_function, impulse) =

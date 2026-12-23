@@ -1,3 +1,7 @@
+mod preview;
+mod recovery;
+mod waveform;
+
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::AnalysisError;
@@ -39,7 +43,9 @@ impl MeasurementWorkspace {
             selection_tree(
                 "Measurements",
                 rect.h,
-                self.project.selection(),
+                self.project
+                    .selection()
+                    .map(|i| (i, matches!(sweeps[i].analysis, Analysis::Failed(_)))),
                 rows,
                 Self::select_sweep,
                 |this, cx| {
@@ -133,6 +139,14 @@ impl MeasurementWorkspace {
                 })
                 .child(status),
         );
-        tree_row(index.is_multiple_of(2), selected).child(row)
+        let row = tree_row(index.is_multiple_of(2), selected).child(row);
+        if selected {
+            if let Analysis::Failed(error) = &item.analysis {
+                return div()
+                    .child(row)
+                    .child(self.recovery_row(index, item, error, compact, cx));
+            }
+        }
+        row
     }
 }

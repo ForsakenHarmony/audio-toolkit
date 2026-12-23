@@ -142,3 +142,17 @@ fn non_finite_playback_is_distinct_from_a_bad_response() {
     assert_eq!(error, AnalysisError::NonFinitePlayback);
     assert!(source.playback().samples[1000].is_nan());
 }
+
+#[test]
+fn a_small_fft_budget_does_not_hide_unusable_recorded_samples() {
+    let (config, streams, playback, mut input) = recording_parts(None);
+    input.samples[1000] = f32::NAN;
+    let source =
+        Arc::new(SweepRecording::from_samples(config, streams, playback, vec![input]).unwrap());
+    let mut analysis = SweepAnalysis::new(3);
+    analysis.max_fft_points = 1;
+
+    let error = analysis.analyze(&source).unwrap_err();
+
+    assert_eq!(error, AnalysisError::NonFinite);
+}

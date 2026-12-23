@@ -92,17 +92,20 @@ pub fn tree_branch(content: Div) -> Div {
         .pl(px(1.))
 }
 
-/// One tab stop for a group of selectable rows. A collapsed group has no rows.
+/// The selection pairs the row index with whether its detail row is visible.
+/// When details appear, scroll them into view along with the selected item.
+/// A collapsed group has no rows.
 pub fn selection_tree<T: 'static>(
     label: &'static str,
     height: f32,
-    selected: Option<usize>,
+    selection: Option<(usize, bool)>,
     rows: Option<Vec<Div>>,
     select: impl Fn(&mut T, usize, &mut Context<T>) + 'static,
     toggle: impl Fn(&mut T, &mut Context<T>) + Copy + 'static,
     cx: &mut Context<T>,
 ) -> impl IntoElement {
     let expanded = rows.is_some();
+    let selected = selection.map(|(i, _)| i);
     let rows = rows.unwrap_or_default();
     let count = rows.len();
     let folder = tree_folder("folder", label, expanded)
@@ -144,6 +147,7 @@ pub fn selection_tree<T: 'static>(
             Some(0)
         },
         height,
+        has_detail: expanded && selection.is_some_and(|(_, detail)| detail),
     }
 }
 
@@ -152,17 +156,19 @@ struct SelectionTree {
     tree: Stateful<Div>,
     height: f32,
     selected: Option<usize>,
+    has_detail: bool,
 }
 
 impl RenderOnce for SelectionTree {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Copies of the tree share selection but can have different viewport sizes.
         let state = window.use_state(cx, |_, _| {
-            (ScrollHandle::new(), std::cell::Cell::new((None, 0.)))
+            (ScrollHandle::new(), std::cell::Cell::new((None, 0., false)))
         });
         let (scroll, previous) = state.read(cx);
-        let (selection, height) = previous.replace((self.selected, self.height));
-        if selection != self.selected || self.height < height {
+        let (selection, height, detail) =
+            previous.replace((self.selected, self.height, self.has_detail));
+        if selection != self.selected || self.height < height || (self.has_detail && !detail) {
             if let Some(index) = self.selected {
                 scroll.scroll_to_item(index);
             }

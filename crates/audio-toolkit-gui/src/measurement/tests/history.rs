@@ -254,18 +254,25 @@ fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
         finish_capture(&cx);
     }
 
+    let recovery = ui.debug_bounds("sweep-recovery").unwrap();
+    assert!(recovery.bottom() <= ui.debug_bounds("pane-project").unwrap().bottom());
+
     click(&mut ui, "actions-project");
     click(&mut ui, "Duplicate below");
 
     let tree = ui.debug_bounds("pane-project").unwrap();
     let last = ui.debug_bounds("sweep-10").unwrap();
+    assert!(ui.debug_bounds("sweep-recovery").unwrap().bottom() <= tree.bottom());
     assert!(last.bottom() <= tree.bottom());
     assert!(last.top() > tree.top());
 
     // Duplicate selectors report the lower tile. Click the last visible row
     // of the original tile to check which sweep is actually at its bottom.
     let upper_bottom = tree.top() - px(GUTTER);
-    let upper_row = gpui::point(last.center().x, upper_bottom - last.size.height * 0.5);
+    let upper_row = gpui::point(
+        last.center().x,
+        upper_bottom - (tree.bottom() - last.center().y),
+    );
     ui.simulate_click(upper_row, Default::default());
 
     assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
@@ -304,4 +311,65 @@ fn the_footer_does_not_offer_analysis_retry_for_a_new_capture_error() {
     click(&mut ui, "sweep-1");
 
     assert!(ui.debug_bounds("retry-analysis").is_some());
+}
+
+#[test]
+fn only_the_selected_failed_sweep_has_a_single_preview_row() {
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        click(&mut ui, "tail");
+        ui.simulate_keystrokes("home enter");
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+
+        let sweep = ui.debug_bounds("sweep-2").unwrap();
+        let recovery = ui.debug_bounds("sweep-recovery").unwrap();
+        assert_eq!(recovery.top(), sweep.bottom());
+        assert_eq!(recovery.size.height, sweep.size.height);
+        assert!(ui.debug_bounds("retry-analysis").is_none());
+        click(&mut ui, "sweep-2");
+        assert!(ui.debug_bounds("recording-preview").is_none());
+
+        ui.simulate_keystrokes("tab enter");
+        assert!(ui.debug_bounds("recording-preview").is_some());
+        ui.simulate_keystrokes("escape");
+        assert!(ui.debug_bounds("recording-preview").is_none());
+        click(&mut ui, "preview-trigger");
+        click(&mut ui, "close-preview");
+        assert!(ui.debug_bounds("recording-preview").is_none());
+        click(&mut ui, "preview-trigger");
+        click(&mut ui, "sweep-1");
+
+        assert!(ui.debug_bounds("recording-preview").is_none());
+        assert!(ui.debug_bounds("sweep-recovery").is_none());
+        assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    }
+}
+
+#[test]
+fn collapsing_the_project_group_moves_retry_to_the_footer() {
+    let (mut cx, window, mut ui) = setup();
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.project.capture_with_analysis_failure();
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let tree = ui.debug_bounds("pane-project").unwrap();
+    let retry = ui.debug_bounds("retry-analysis").unwrap();
+    assert!(tree.contains(&retry.center()));
+
+    click(&mut ui, "Measurements");
+
+    assert!(ui.debug_bounds("sweep-recovery").is_none());
+    assert!(ui.debug_bounds("retry-analysis").unwrap().top() > tree.bottom());
+    click(&mut ui, "retry-analysis");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("retry-analysis").is_none());
 }
