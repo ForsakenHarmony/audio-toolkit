@@ -27,6 +27,16 @@ pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
         .when(lit, |button| {
             button
                 .cursor_pointer()
+                .capture_key_down(|event, window, cx| {
+                    // A key held from an earlier sweep must not arm this light.
+                    if event.is_held
+                        && !event.keystroke.modifiers.modified()
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                })
                 .aria_description(WARNING)
                 .tooltip(tooltip("clip", WARNING))
                 .rounded(px(THEME.radius.group))

@@ -169,8 +169,8 @@ fn clip_survives_silence_and_can_be_acknowledged_and_rearmed() {
     assert!(!lit(&mut ui));
 }
 
-fn press_enter(ui: &mut VisualTestContext) -> gpui::Keystroke {
-    let keystroke = gpui::Keystroke::parse("enter").unwrap();
+fn press_key(ui: &mut VisualTestContext, key: &'static str) -> gpui::Keystroke {
+    let keystroke = gpui::Keystroke::parse(key).unwrap();
     ui.simulate_event(KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,
@@ -196,7 +196,7 @@ fn clip_has_a_warning_tooltip_and_can_be_cleared_by_keyboard() {
     ui.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
     click(&mut ui, "meter-1");
     ui.simulate_keystrokes("tab");
-    let keystroke = press_enter(&mut ui);
+    let keystroke = press_key(&mut ui, "enter");
     ui.simulate_event(gpui::KeyUpEvent { keystroke });
     assert!(ui.debug_bounds("clip-lit-1").is_none());
 }
@@ -291,26 +291,33 @@ fn a_clip_press_cannot_carry_over_to_a_new_sweep_after_redraw() {
 
 #[test]
 fn a_new_sweep_keeps_clip_focus_but_discards_the_held_key() {
-    let (mut cx, window, mut ui) = lit_meters();
-    ui.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    click(&mut ui, "meter-1");
-    ui.update(|window, cx| window.focus_next(cx));
-    let keystroke = press_enter(&mut ui);
+    for key in ["enter", "space"] {
+        let (mut cx, window, mut ui) = lit_meters();
+        ui.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        click(&mut ui, "meter-1");
+        ui.update(|window, cx| window.focus_next(cx));
+        let keystroke = press_key(&mut ui, key);
 
-    window
-        .update(&mut cx, |meters, _, cx| meters.reset(cx))
-        .unwrap();
-    cx.run_until_parked();
-    window
-        .update(&mut cx, |meters, _, cx| hit_both_inputs(meters, cx))
-        .unwrap();
-    cx.run_until_parked();
-    ui.simulate_event(gpui::KeyUpEvent { keystroke });
+        window
+            .update(&mut cx, |meters, _, cx| meters.reset(cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(&mut cx, |meters, _, cx| hit_both_inputs(meters, cx))
+            .unwrap();
+        cx.run_until_parked();
+        ui.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        ui.simulate_event(gpui::KeyUpEvent { keystroke });
 
-    assert!(ui.debug_bounds("clip-lit-1").is_some());
-    let keystroke = press_enter(&mut ui);
-    ui.simulate_event(gpui::KeyUpEvent { keystroke });
-    assert!(ui.debug_bounds("clip-lit-1").is_none());
-    assert!(ui.debug_bounds("clip-lit-2").is_some());
+        assert!(ui.debug_bounds("clip-lit-1").is_some());
+        let keystroke = press_key(&mut ui, key);
+        ui.simulate_event(gpui::KeyUpEvent { keystroke });
+        assert!(ui.debug_bounds("clip-lit-1").is_none());
+        assert!(ui.debug_bounds("clip-lit-2").is_some());
+    }
 }
