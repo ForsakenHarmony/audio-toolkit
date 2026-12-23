@@ -1,9 +1,17 @@
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::tooltip;
-use gpui::{div, prelude::*, px, rgb, ElementId};
+use gpui::{div, prelude::*, px, rgb, rgba, ElementId, StyleRefinement};
 use gpui_base::Button;
 
 const WARNING: &str = "The input reached full scale. Reduce the input gain to avoid distortion.";
+
+fn clear_action(style: StyleRefinement) -> StyleRefinement {
+    style
+        .bg(rgb(THEME.meter.clip))
+        .border_2()
+        .border_color(rgb(THEME.colors.base))
+        .text_color(rgb(THEME.colors.base))
+}
 
 /// A small light with a full row-height target for acknowledgment.
 pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
@@ -21,12 +29,16 @@ pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
                 .cursor_pointer()
                 .aria_description(WARNING)
                 .tooltip(tooltip("clip", WARNING))
-                .rounded(px(THEME.radius.control))
-                .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                .focus_visible(|s| s.border_1().border_color(rgb(THEME.colors.accent)))
+                .rounded(px(THEME.radius.group))
+                .text_color(rgba(0))
+                .text_size(px(13.))
+                .font_weight(THEME.font.bold)
+                .hover(clear_action)
+                .focus_visible(clear_action)
         })
         .child(
             div()
+                .absolute()
                 .size(px(8.))
                 .rounded(px(THEME.radius.small))
                 .bg(rgb(if lit {
@@ -35,4 +47,5 @@ pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
                     THEME.colors.base
                 })),
         )
+        .when(lit, |button| button.child("×"))
 }

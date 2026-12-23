@@ -35,6 +35,10 @@ pub fn level_bar(db: f32, hold: Option<f32>) -> Div {
                         }
                         paint(width * position(low), width * position(db.min(high)), color);
                     }
+                    if db > -60. {
+                        let end = width * position(db);
+                        paint((end - px(1.)).max(px(0.)), end, THEME.meter.tip);
+                    }
                     if let Some(peak) = hold.filter(|&value| value > -60.) {
                         let marker = px(2.).min(width);
                         let start = (width * position(peak)).min(width - marker);

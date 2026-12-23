@@ -81,6 +81,7 @@ pub static THEME: Theme = Theme {
         clip: 0xff565c,
         warning: 0xedbb4c,
         signal: 0x76d997,
+        tip: 0xd3f7de,
     },
     plot: PlotColors {
         cursor_rgba: 0xe5e5e5aa,

@@ -81,6 +81,7 @@ pub struct Opacity {
 }
 
 pub struct MeterColors {
+    pub tip: u32,
     pub clip: u32,
     pub warning: u32,
     pub signal: u32,

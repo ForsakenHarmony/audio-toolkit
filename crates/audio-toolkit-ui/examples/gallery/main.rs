@@ -54,7 +54,7 @@ impl Gallery {
         Self {
             focus,
             count: 0,
-            meters: meters::Example::new(window, cx),
+            meters: meters::Example::new(cx),
             dropdown: None,
             inputs: inputs::Inputs::new(cx),
             sliders: sliders::Sliders::default(),

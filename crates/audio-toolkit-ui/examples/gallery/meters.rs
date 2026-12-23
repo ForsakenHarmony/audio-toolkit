@@ -2,7 +2,7 @@ use super::{hint, section, Gallery};
 use audio_toolkit_audio_ui::LevelMeters;
 use audio_toolkit_ui::{button, row};
 use audio_toolkit_units::SamplePeak;
-use gpui::{div, prelude::*, px, Context, Div, Entity, Window};
+use gpui::{div, prelude::*, px, Context, Div, Entity};
 
 pub(super) struct Example {
     view: Entity<LevelMeters>,
@@ -10,8 +10,8 @@ pub(super) struct Example {
 }
 
 impl Example {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
-        let view = cx.new(|cx| LevelMeters::new(&[0, 1], window, cx));
+    pub(super) fn new(cx: &mut Context<Gallery>) -> Self {
+        let view = cx.new(|cx| LevelMeters::new(&[0, 1], cx));
         let mut example = Self { view, hits: 0 };
         example.new_sweep(cx);
         example

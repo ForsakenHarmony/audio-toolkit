@@ -168,7 +168,7 @@ fn clip_survives_silence_and_can_be_acknowledged_and_rearmed() {
 }
 
 #[test]
-fn meter_readings_follow_focus_and_hover_and_clip_is_keyboard_accessible() {
+fn clip_has_a_warning_tooltip_and_can_be_cleared_by_keyboard() {
     let (cx, _window, mut ui) = setup();
     click(&mut ui, "meter-hit");
 
@@ -181,12 +181,6 @@ fn meter_readings_follow_focus_and_hover_and_clip_is_keyboard_accessible() {
     cx.run_until_parked();
 
     assert!(ui.debug_bounds("clip-details").is_some());
-    assert!(ui.debug_bounds("In 1 0.0 dBFS · Clip").is_some());
-
-    let other = ui.debug_bounds("level-bar-2").unwrap();
-    ui.simulate_mouse_move(other.center(), None, Default::default());
-    assert!(ui.debug_bounds("In 2 0.0 dBFS").is_some());
-
     ui.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
     click(&mut ui, "meter-1");
     ui.simulate_keystrokes("tab");
@@ -198,22 +192,58 @@ fn meter_readings_follow_focus_and_hover_and_clip_is_keyboard_accessible() {
     });
     ui.simulate_event(gpui::KeyUpEvent { keystroke });
     assert!(ui.debug_bounds("clip-lit-1").is_none());
-    assert!(ui.debug_bounds("In 1 0.0 dBFS").is_some());
-
-    let output = ui.debug_bounds("level-bar-0").unwrap();
-    ui.simulate_mouse_move(output.center(), None, Default::default());
-    assert!(ui.debug_bounds("Out −30.0 dBFS").is_some());
-    ui.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
-    assert!(ui.debug_bounds("In 1 0.0 dBFS").is_some());
 }
 
 #[test]
-fn a_meter_shows_its_reading_on_pointer_entry_without_a_move_event() {
-    let (_cx, _window, mut ui) = setup();
-    let out = ui.debug_bounds("level-bar-0").unwrap().center();
+fn meter_readings_are_accessible_without_a_heading_row() {
+    let (cx, _window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
+    cx.run_until_parked();
+    click(&mut ui, "meter-hit");
 
-    ui.simulate_mouse_down(out, gpui::MouseButton::Left, Default::default());
-    ui.simulate_mouse_up(out, gpui::MouseButton::Left, Default::default());
+    let out = ui.debug_bounds("meter-0").unwrap();
+    ui.simulate_mouse_move(out.center(), None, Default::default());
+    let meters = ui.debug_bounds("level-meters").unwrap();
+    let tree = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
 
-    assert!(ui.debug_bounds("Out −30.0 dBFS").is_some());
+    assert_eq!(out.top() - meters.top(), px(3.));
+    assert!(tree.contains("Out −30.0 dBFS"));
+    assert!(tree.contains("In 1 0.0 dBFS · Clip"));
+    assert!(tree.contains("In 2 0.0 dBFS"));
+}
+
+#[test]
+fn acknowledging_the_previous_frame_cannot_clear_a_new_sweeps_hit() {
+    let (cx, _window, mut ui) = setup();
+    click(&mut ui, "meter-hit");
+    let reset = ui.debug_bounds("meter-reset").unwrap().center();
+    let hit = ui.debug_bounds("meter-hit").unwrap().center();
+    let light = ui.debug_bounds("clip-lit-1").unwrap().center();
+
+    // Dispatch all three clicks before GPUI can replace the old light's handler.
+    ui.update(|window, cx| {
+        for position in [reset, hit, light] {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    button: gpui::MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    button: gpui::MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        }
+    });
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
 }
