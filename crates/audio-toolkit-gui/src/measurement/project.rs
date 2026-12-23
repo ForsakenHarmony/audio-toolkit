@@ -1,6 +1,7 @@
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_theme::THEME;
+use audio_toolkit_tiling::Rect;
 use audio_toolkit_ui::{
     selection_tree, tooltip_label, tree_header, tree_item, tree_row, tree_value,
 };
@@ -16,7 +17,9 @@ impl MeasurementWorkspace {
         cx.notify();
     }
 
-    pub(super) fn project_tree(&self, height: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn project_tree(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
+        // Leave room for the sweep number even with both a rate and an input warning.
+        let compact = rect.w < 230.;
         let sweeps = self.project.sweeps();
         let tree = if sweeps.is_empty() {
             div()
@@ -28,12 +31,12 @@ impl MeasurementWorkspace {
             let rows = sweeps
                 .iter()
                 .enumerate()
-                .map(|(index, item)| self.sweep_row(index, item, cx))
+                .map(|(index, item)| self.sweep_row(index, item, compact, cx))
                 .collect::<Vec<_>>();
             selection_tree(
                 "sweeps",
                 "Project sweeps",
-                height,
+                rect.h,
                 self.project.selection(),
                 rows,
                 Self::select_sweep,
@@ -45,11 +48,21 @@ impl MeasurementWorkspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(tree_header().child("Name").child("Peak"))
+            .child(
+                tree_header()
+                    .child(if compact { "ID" } else { "Name" })
+                    .child("Peak"),
+            )
             .child(tree)
     }
 
-    fn sweep_row(&self, index: usize, item: &SweepItem, cx: &mut Context<Self>) -> Div {
+    fn sweep_row(
+        &self,
+        index: usize,
+        item: &SweepItem,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let number = index + 1;
         let name = sweep_name(index);
         let selected = self.project.selection() == Some(index);
@@ -71,6 +84,7 @@ impl MeasurementWorkspace {
             selected,
         )
         .debug_selector(move || format!("sweep-{number}"))
+        .when(compact, |row| row.gap(px(3.)))
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
         .child(
             div()
@@ -79,14 +93,30 @@ impl MeasurementWorkspace {
                 .flex_none()
                 .bg(rgb(THEME.colors.signal)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(name))
+        .child(if compact {
+            let id = format!("#{number}");
+            div()
+                .flex_grow(1.)
+                .flex_shrink_0()
+                .child(id.clone())
+                .debug_selector(move || id)
+        } else {
+            div().flex_1().min_w_0().truncate().child(name)
+        })
         .when(rate != self.project.setup.rate_hz(), |row| {
-            row.child(
-                div()
-                    .debug_selector(move || format!("rate-mismatch-{number}"))
-                    .text_color(rgb(THEME.colors.accent))
-                    .child(format!("{} kHz", rate as f64 / 1000.)),
-            )
+            let rate = format!("{} kHz", rate as f64 / 1000.);
+            let marker = div()
+                .debug_selector(move || format!("rate-mismatch-{number}"))
+                .text_color(rgb(THEME.colors.accent));
+            row.child(if compact {
+                marker.child(tooltip_label(
+                    "recorded-rate",
+                    "●",
+                    format!("Recorded at {rate}"),
+                ))
+            } else {
+                marker.child(rate)
+            })
         })
         .when(input.reached_full_scale, |row| {
             row.child(tooltip_label(
@@ -97,6 +127,7 @@ impl MeasurementWorkspace {
         })
         .child(
             tree_value(60.)
+                .when(compact, |s| s.flex_shrink(1.).min_w_0().truncate())
                 .when(matches!(item.analysis, Analysis::Failed(_)), |s| {
                     s.text_color(rgb(THEME.plot.reference))
                 })

@@ -117,6 +117,46 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
 }
 
 #[test]
+fn narrow_project_copies_keep_sweep_numbers_visible_after_a_rate_change() {
+    let (cx, window, mut ui) = setup();
+    for _ in 0..2 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
+
+    click(&mut ui, "actions-project");
+    click(&mut ui, "Duplicate to right");
+
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        let first = ui.debug_bounds("#1").expect("first sweep number");
+        let second = ui.debug_bounds("#2").expect("second sweep number");
+        let rate = ui.debug_bounds("rate-mismatch-1").unwrap();
+        assert!(first.size.width > px(0.) && first.right() <= rate.left());
+        assert!(second.top() >= first.bottom());
+
+        ui.simulate_mouse_move(rate.center(), None, Default::default());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("recorded-rate-details").is_some());
+
+        ui.simulate_click(first.center(), Default::default());
+        assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+        let tile = ui.debug_bounds("pane-project").unwrap();
+        let left_number = second.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
+        ui.simulate_click(left_number, Default::default());
+        assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+    }
+}
+
+#[test]
 fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
     let (cx, _, mut ui) = setup();
     click(&mut ui, "tail");

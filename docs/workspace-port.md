@@ -23,7 +23,9 @@ Click the device name in **Capture** or the title bar to open [Audio setup](audi
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.
 3. When analysis finishes, inspect both traces together. Click the Magnitude plot to unpin the cursor, move across the trace to inspect it and click again to pin it. Choose a time range in the Impulse header to zoom. **Full** shows the full recorded tail. When no sweep is running, press **Esc** to restore a maximized tile.
 
-Each completed [recording](../GLOSSARY.md#capturing-measurements) gets one row in **Project** and stays in memory until the project closes. Select a sweep to see its traces and inspect its recording settings, channel roles and warnings in **Inspector**. Changing the project rate affects future sweeps. Earlier recordings keep their samples and show a rate beside their name only when it differs from the project rate.
+Each completed [recording](../GLOSSARY.md#capturing-measurements) gets one row in **Project** and stays in memory until the project closes. Select a sweep to see its traces and inspect its recording settings, channel roles and warnings in **Inspector**.
+
+Changing the project rate affects future sweeps. Earlier recordings keep their samples and show a rate beside their name only when it differs from the project rate. In a narrow **Project** tile, **Sweep 1** appears as **#1**. Hover over the purple dot to see the differing rate.
 
 If analysis fails, check **Inspector** for the reason. When available, **Retry analysis** analyzes the same samples again without playing audio. If **Inspector** is hidden, look for the action in the status bar. You can select another sweep while analysis runs. The result stays with the original row.
 

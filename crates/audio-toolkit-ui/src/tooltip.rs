@@ -1,24 +1,31 @@
 use audio_toolkit_theme::{root_style, THEME};
-use gpui::{div, prelude::*, px, rgb, Context, Window};
+use gpui::{div, prelude::*, px, rgb, Context, SharedString, Window};
 
 /// Show the same explanation on hover and to assistive technology.
 pub fn tooltip_label(
     id: &'static str,
     label: impl IntoElement,
-    description: &'static str,
+    description: impl Into<SharedString>,
 ) -> impl IntoElement {
+    let description = description.into();
     div()
         .id(id)
         .debug_selector(move || id.into())
         .role(gpui::Role::Label)
-        .aria_description(description)
+        .aria_description(description.clone())
         .child(label)
-        .tooltip(move |_, cx| cx.new(|_| Tooltip { id, description }).into())
+        .tooltip(move |_, cx| {
+            cx.new(|_| Tooltip {
+                id,
+                description: description.clone(),
+            })
+            .into()
+        })
 }
 
 struct Tooltip {
     id: &'static str,
-    description: &'static str,
+    description: SharedString,
 }
 
 impl Render for Tooltip {
@@ -33,6 +40,6 @@ impl Render for Tooltip {
             .px(px(8.))
             .py(px(5.))
             .w(px(230.))
-            .child(self.description)
+            .child(self.description.clone())
     }
 }
