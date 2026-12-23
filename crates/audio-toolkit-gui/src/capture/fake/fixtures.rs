@@ -6,11 +6,15 @@ impl crate::capture::Project {
         job.backend.connections[0].impulse = vec![40.];
         let source = self.captured(job.run(|_| {})).unwrap();
 
+        self.fail_analysis(&source);
+        source
+    }
+
+    pub fn fail_analysis(&mut self, source: &Arc<SweepRecording>) {
         let mut limited =
             audio_toolkit_analysis::SweepAnalysis::new(source.inputs()[0].channel.index);
         limited.max_fft_points = 1;
-        self.analyzed(limited.analyze(&source));
-        source
+        self.analyzed(limited.analyze(source));
     }
 }
 

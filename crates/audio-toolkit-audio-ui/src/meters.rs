@@ -2,7 +2,7 @@ use crate::{clip_light, level_bar, scale::compact_meter_scale};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
-use gpui::{div, prelude::*, px, rgb, Context, FocusHandle, Role, Window};
+use gpui::{div, prelude::*, px, rgb, Context, Role, Window};
 
 const VALUE_WIDTH: f32 = 61.;
 const CLIP_WIDTH: f32 = 15.;
@@ -12,8 +12,6 @@ struct Channel {
     peak: SamplePeak,
     full_scale_blocks: usize,
     acknowledged: usize,
-    focus: FocusHandle,
-    clip_focus: FocusHandle,
 }
 
 impl Channel {
@@ -44,7 +42,7 @@ pub struct LevelMeters {
 
 impl LevelMeters {
     /// Input device indices are zero-based, in recording order.
-    pub fn new(inputs: &[u16], cx: &mut Context<Self>) -> Self {
+    pub fn new(inputs: &[u16], _cx: &mut Context<Self>) -> Self {
         let labels = std::iter::once("Out".to_owned()).chain(
             inputs
                 .iter()
@@ -59,8 +57,6 @@ impl LevelMeters {
                     peak: SamplePeak::default(),
                     full_scale_blocks: 0,
                     acknowledged: 0,
-                    focus: cx.focus_handle().tab_stop(true),
-                    clip_focus: cx.focus_handle(),
                 }
             })
             .collect();
@@ -104,7 +100,17 @@ impl LevelMeters {
         }
     }
 
-    fn channel(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    fn channel(
+        &self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // Each visible copy shares the readings but has its own Tab stops.
+        let handles = window.use_keyed_state(("meter-focus", index), cx, |_, cx| {
+            (cx.focus_handle().tab_stop(true), cx.focus_handle())
+        });
+        let (focus, clip_focus) = handles.read(cx).clone();
         let channel = &self.channels[index];
         let lit = channel.lit();
         let value = channel.reading();
@@ -115,7 +121,7 @@ impl LevelMeters {
         row()
             .gap_0()
             .id(("meter", index))
-            .track_focus(&channel.focus)
+            .track_focus(&focus)
             .debug_selector(move || format!("meter-{index}"))
             .role(Role::Group)
             .aria_label(format!("{reading}{warning}"))
@@ -145,7 +151,7 @@ impl LevelMeters {
                         slot.child(
                             // The row identifies the channel. A new sweep must also drop pending presses.
                             clip_light(("clip", sweep), &channel.label, lit)
-                                .track_focus(&channel.clip_focus)
+                                .track_focus(&clip_focus)
                                 .ml(px(-1.))
                                 .debug_selector(move || {
                                     format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
@@ -157,7 +163,7 @@ impl LevelMeters {
                                     }
                                     let channel = &mut this.channels[index];
                                     channel.acknowledged = count;
-                                    channel.focus.focus(window, cx);
+                                    focus.focus(window, cx);
                                     cx.notify();
                                 })),
                         )
@@ -176,13 +182,15 @@ impl Render for LevelMeters {
             .child(form.heading("Levels"))
             .child(
                 form.group()
-                    .child(self.channel(0, cx))
+                    .child(self.channel(0, window, cx))
                     .child(
                         compact_meter_scale()
                             .ml(px(self.label_width))
                             .mr(px(VALUE_WIDTH + CLIP_WIDTH)),
                     )
-                    .children((1..self.channels.len()).map(|index| self.channel(index, cx))),
+                    .children(
+                        (1..self.channels.len()).map(|index| self.channel(index, window, cx)),
+                    ),
             )
     }
 }

@@ -114,9 +114,7 @@ fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_roundin
         let recording = window
             .update(&mut cx, |view, _, cx| {
                 let recording = view.project.captured(result).unwrap();
-                let mut analysis = audio_toolkit_analysis::SweepAnalysis::new(1);
-                analysis.max_fft_points = 1;
-                view.project.analyzed(analysis.analyze(&recording));
+                view.project.fail_analysis(&recording);
                 cx.notify();
                 recording
             })
@@ -164,7 +162,23 @@ fn a_hit_between_frames_stays_lit_until_the_next_sweep() {
     finish_capture(&cx);
 
     assert!(ui.debug_bounds("clip-lit-1").is_some());
-    assert!(ui.debug_bounds("clipping-warning").is_some());
+    let warning = ui.debug_bounds("clipping-warning").unwrap();
+    ui.simulate_mouse_move(warning.center(), None, Default::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("clipping-warning-details").is_some());
+
+    click(&mut ui, "output");
+    ui.simulate_keystrokes("end enter");
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+
     click(&mut ui, "capture-sweep");
     assert!(ui.debug_bounds("clip-clear-1").is_some());
     finish_capture(&cx);
@@ -190,4 +204,35 @@ fn start_interactive_sweep(
         .unwrap();
     cx.run_until_parked();
     job
+}
+
+#[test]
+fn duplicate_capture_tiles_have_independent_focus_and_share_acknowledgment() {
+    let (mut cx, window, mut ui) = setup();
+    window
+        .update(&mut cx, |view, _, _| {
+            view.project.next_input = FakeInput::I16Max
+        })
+        .unwrap();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("meter-tick--20").is_some());
+    click(&mut ui, "actions-capture");
+    click(&mut ui, "Duplicate to right");
+    assert!(ui.debug_bounds("meter-tick--20").is_none());
+    let right = ui.debug_bounds("meter-1").unwrap();
+    let tile = ui.debug_bounds("pane-capture").unwrap();
+    let left = right.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
+
+    ui.simulate_click(left, Default::default());
+    let first = ui.update(|window, cx| window.focused(cx).unwrap());
+    ui.simulate_keystrokes("shift-tab tab");
+    assert!(ui.update(|window, _| first.is_focused(window)));
+    ui.simulate_click(right.center(), Default::default());
+    let second = ui.update(|window, cx| window.focused(cx).unwrap());
+
+    assert_ne!(first, second);
+    click(&mut ui, "clip-lit-1");
+    assert!(ui.debug_bounds("clip-lit-1").is_none());
+    assert!(ui.debug_bounds("clipping-warning").is_some());
 }

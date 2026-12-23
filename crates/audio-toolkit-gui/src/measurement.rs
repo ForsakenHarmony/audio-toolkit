@@ -170,11 +170,7 @@ impl MeasurementWorkspace {
 
     fn update_levels(&mut self, cx: &mut Context<Self>) -> Option<Progress> {
         let setup = self.project.setup;
-        if setup.input != self.meter_setup.input
-            || setup.output != self.meter_setup.output
-            || setup.devices != self.meter_setup.devices
-            || setup.rate != self.meter_setup.rate
-        {
+        if !setup.same_input(self.meter_setup) {
             self.meter_setup = setup;
             self.meters = cx.new(|cx| LevelMeters::new(&[setup.input], cx));
         }

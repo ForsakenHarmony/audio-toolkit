@@ -45,15 +45,15 @@ impl Setup {
         let super::Devices::Fake(index) = self.devices else {
             return error.to_string();
         };
-        let operation = match error {
-            CaptureError::Backend(FakeError::BlockSize) | CaptureError::FrameCount { .. } => {
-                "Stream audio"
+        let (operation, reason) = match error {
+            CaptureError::Backend(cause @ FakeError::BlockSize) => {
+                ("Stream audio", cause.to_string())
             }
-            _ => "Prepare sweep",
-        };
-        let reason = match error {
-            CaptureError::Backend(cause) => cause.to_string(),
-            _ => error.to_string(),
+            CaptureError::Backend(cause @ FakeError::DelayTooLong) => {
+                ("Prepare sweep", cause.to_string())
+            }
+            CaptureError::FrameCount { .. } => ("Stream audio", error.to_string()),
+            _ => ("Prepare sweep", error.to_string()),
         };
         format!(
             "{operation} · {} · {} · Out {} → In {} · {reason}",

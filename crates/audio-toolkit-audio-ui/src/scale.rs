@@ -1,5 +1,5 @@
 use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, relative, rgb, Div};
+use gpui::{container_query, div, prelude::*, px, relative, rgb, Div};
 
 // Reserve half the meter for the upper 20 dB.
 pub(super) fn position(db: f32) -> f32 {
@@ -13,14 +13,26 @@ pub(super) fn position(db: f32) -> f32 {
 
 /// Shared horizontal scale between the playback and input rows.
 pub fn meter_scale() -> Div {
-    scale(false)
+    scale(&[-60, -40, -20, -12, -6, 0], false)
 }
 
 pub(super) fn compact_meter_scale() -> Div {
-    scale(true)
+    div()
+        .h(px(17.))
+        .flex_none()
+        .child(container_query(|size, _, _| {
+            let labels: &[i32] = if size.width >= px(90.) {
+                &[-60, -20, -6, 0]
+            } else if size.width >= px(38.) {
+                &[-60, 0]
+            } else {
+                &[]
+            };
+            scale(labels, true).w_full()
+        }))
 }
 
-fn scale(compact: bool) -> Div {
+fn scale(labels: &'static [i32], compact: bool) -> Div {
     div().h(px(17.)).flex_none().px(px(2.)).child(
         div()
             .relative()
@@ -31,11 +43,7 @@ fn scale(compact: bool) -> Div {
                 [-60, -50, -40, -30, -20, -16, -12, -9, -6, -3, 0].map(|db| {
                     let tick = || div().w(px(1.)).bg(rgb(THEME.colors.faint));
                     let mark = div().absolute().left(relative(position(db as f32)));
-                    let label = if compact {
-                        matches!(db, -60 | -20 | -6 | 0)
-                    } else {
-                        matches!(db, -60 | -40 | -20 | -12 | -6 | 0)
-                    };
+                    let label = labels.contains(&db);
                     if !label && !compact {
                         return mark.top(px(6.)).child(tick().h(px(5.)));
                     }
@@ -63,6 +71,7 @@ fn scale(compact: bool) -> Div {
                             .line_height(px(11.))
                             .when(db == 0, |v| v.text_right())
                             .when(db != 0 && db != -60, |v| v.text_center())
+                            .debug_selector(move || format!("meter-tick-{db}"))
                             .child(db.to_string()),
                     )
                 }),

@@ -170,11 +170,14 @@ fn stop_during_preparation_playback_or_tail_closes_the_stream_before_retry() {
         let control = job.control();
         let during_audio = control.clone();
         let mut backend = input(move |_, frames| {
+            assert!(
+                stop_after != 0 || during_audio.progress() == Progress::Cancelled,
+                "exchange before retry despite cancellation during preparation"
+            );
             if let Progress::Recording {
                 frames: accepted, ..
             } = during_audio.progress()
             {
-                assert_ne!(stop_after, 0, "cancelled before the first exchange");
                 if accepted >= stop_after {
                     during_audio.stop();
                 }
@@ -214,7 +217,11 @@ fn observe_close<F>(
 fn setup_failure_releases_the_stream_without_playing_and_allows_retry() {
     let job = SweepCapture::new(settings());
     let control = job.control();
-    let mut backend = input(|_, frames| Ok(frames));
+    let setup = control.clone();
+    let mut backend = input(move |_, frames| {
+        assert_eq!(setup.progress(), Progress::Failed, "exchange before retry");
+        Ok(frames)
+    });
     backend.on_prepare = Box::new(|streams| streams.input.rate_hz = 44_100);
     let closed = observe_close(&mut backend, &control);
 
