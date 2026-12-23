@@ -10,6 +10,12 @@ pub struct Form {
 }
 
 impl Form {
+    pub const COMPACT_HEIGHT: f32 = 690.;
+
+    pub fn for_window(window: &gpui::Window) -> Self {
+        Self::new(window.viewport_size().height <= px(Self::COMPACT_HEIGHT))
+    }
+
     pub fn new(compact: bool) -> Self {
         if compact {
             Self {

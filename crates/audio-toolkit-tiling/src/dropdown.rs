@@ -1,0 +1,35 @@
+use crate::{Host, TileId};
+use audio_toolkit_ui::{Dropdown, OpenDropdown};
+use gpui::{Context, Div, IntoElement};
+
+/// One open dropdown per workspace, scoped to the tile that owns its trigger.
+pub trait DropdownHost: Host {
+    fn open_dropdown(&self) -> Option<(TileId, OpenDropdown)>;
+    fn set_dropdown(&mut self, menu: Option<(TileId, OpenDropdown)>);
+
+    /// Keep focus on the trigger while moving through the options. Commit only
+    /// on a click, Enter or Space, so Escape always restores the prior value.
+    fn dropdown(
+        &self,
+        tile: TileId,
+        dropdown: Dropdown,
+        trigger: Div,
+        cx: &mut Context<Self>,
+        choose: impl Fn(&mut Self, usize, &mut Context<Self>) + Copy + 'static,
+    ) -> impl IntoElement {
+        dropdown.render(
+            trigger,
+            self.open_dropdown()
+                .filter(|(id, _)| *id == tile)
+                .map(|(_, menu)| menu),
+            cx,
+            move |this, menu| {
+                this.set_dropdown(menu.map(|menu| (tile, menu)));
+                if menu.is_some() {
+                    this.tiling_mut().focus(tile);
+                }
+            },
+            choose,
+        )
+    }
+}

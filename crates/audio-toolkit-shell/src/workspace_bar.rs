@@ -55,7 +55,7 @@ pub trait WorkspaceHost: Host {
         self.dismiss_menu();
     }
 
-    fn device_label(&self) -> Option<&'static str> {
+    fn device_label(&self) -> Option<gpui::SharedString> {
         None
     }
 
@@ -154,7 +154,7 @@ pub trait WorkspaceHost: Host {
                         .text_size(px(THEME.font.compact))
                         .text_color(rgb(THEME.colors.text))
                         .bg(rgb(THEME.colors.raised))
-                        .child(label.unwrap_or("No audio device"))
+                        .child(label.unwrap_or_else(|| "No audio device".into()))
                 })
                 .child(
                     Menu::Settings

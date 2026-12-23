@@ -7,11 +7,28 @@ use gpui::{div, prelude::*, px, rgb, svg, Context, Div, IntoElement};
 
 const DOWN: &[u8] = include_bytes!("../assets/icons/pane-down.svg");
 
+pub const COMPACT_WIDTH: f32 = 180.;
+
 pub fn row() -> Div {
     div().flex().items_center().h(px(18.)).whitespace_nowrap()
 }
 
+pub fn badge(label: impl IntoElement) -> Div {
+    div()
+        .flex_1()
+        .text_right()
+        .pr(px(6.))
+        .text_color(rgb(THEME.colors.muted))
+        .min_w_0()
+        .truncate()
+        .child(label)
+}
+
 pub fn setting(value: &'static str) -> Div {
+    compact_setting(value).px(px(3.))
+}
+
+pub fn compact_setting(value: &'static str) -> Div {
     row()
         .gap(px(4.))
         .rounded(px(THEME.radius.control))
@@ -123,11 +140,7 @@ pub(crate) trait Header: Host {
                     }
                 }),
             );
-        let head = if rect.w <= 180. {
-            head.child(div().flex_1())
-        } else {
-            self.header_controls(head, tile, rect, cx)
-        };
-        head.child(self.tile_actions(tile, rect, viewport, cx))
+        self.header_controls(head, tile, rect, cx)
+            .child(self.tile_actions(tile, rect, viewport, cx))
     }
 }

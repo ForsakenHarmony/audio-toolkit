@@ -1,3 +1,4 @@
+use audio_toolkit_tiling::DropdownHost;
 mod legend;
 use crate::{
     inspector::swatch,
@@ -5,12 +6,15 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_tiling::header::{row, setting};
+use audio_toolkit_tiling::header::{badge, compact_setting, row, setting, COMPACT_WIDTH};
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl AudioToolkitApp {
     pub(crate) fn header(&self, head: Div, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> Div {
+        if rect.w <= COMPACT_WIDTH {
+            return head.child(div().flex_1());
+        }
         let pane = tile.pane;
         let id = tile.id;
         let c = &self.comparison;
@@ -25,35 +29,26 @@ impl AudioToolkitApp {
                     _ => 2,
                 };
                 let age = self.history.age();
-                let badge = if age > 0. {
+                let status = if age > 0. {
                     format!("−{age:.1} s")
                 } else if self.transport.stopped() {
                     "Held".into()
                 } else {
                     "Live".into()
                 };
-                head.child(
-                    div()
-                        .flex_1()
-                        .text_right()
-                        .pr(px(6.))
-                        .text_color(rgb(THEME.colors.muted))
-                        .min_w_0()
-                        .truncate()
-                        .child(badge),
-                )
-                .when(rect.w > 330., |s| s.child("Input spectrum · dBFS"))
-                .child(self.dropdown(
-                    id,
-                    Dropdown::new("banding", "Spectrum banding", LABELS, selected),
-                    setting(LABELS[selected]).ml(px(7.)).px(px(3.)),
-                    cx,
-                    move |this, index, _| {
-                        this.workspace
-                            .tiling_mut()
-                            .edit_settings(id, |t| t.banding = [3, 6, 12][index])
-                    },
-                ))
+                head.child(badge(status))
+                    .when(rect.w > 330., |s| s.child("Input spectrum · dBFS"))
+                    .child(self.dropdown(
+                        id,
+                        Dropdown::new("banding", "Spectrum banding", LABELS, selected),
+                        setting(LABELS[selected]).ml(px(7.)),
+                        cx,
+                        move |this, index, _| {
+                            this.workspace
+                                .tiling_mut()
+                                .edit_settings(id, |t| t.banding = [3, 6, 12][index])
+                        },
+                    ))
             }
             Pane::History => {
                 const LABELS: &[&str] = &["5 s", "10 s", "20 s"];
@@ -105,7 +100,7 @@ impl AudioToolkitApp {
                             LABELS,
                             selected,
                         ),
-                        setting(LABELS[selected]).ml(px(10.)),
+                        compact_setting(LABELS[selected]).ml(px(10.)),
                         cx,
                         |this, index, _| this.history.zoom([5., 10., 20.][index]),
                     ))
@@ -136,7 +131,7 @@ impl AudioToolkitApp {
                     s.child(self.dropdown(
                         id,
                         Dropdown::new("duration", "Impulse time range", LABELS, selected),
-                        setting(LABELS[selected]),
+                        compact_setting(LABELS[selected]),
                         cx,
                         move |this, index, _| {
                             this.workspace
@@ -147,7 +142,7 @@ impl AudioToolkitApp {
                 })
             }
             _ => {
-                let badge = match pane {
+                let status = match pane {
                     Pane::Project => format!("{} shown", c.visible().count()),
                     Pane::Inspector if c.a() == 0 && self.transport.stopped() => "Held".into(),
                     Pane::Inspector => if c.a() == 0 {
@@ -161,16 +156,7 @@ impl AudioToolkitApp {
                     Pane::Live => "Demo".into(),
                     _ => String::new(),
                 };
-                head.child(
-                    div()
-                        .flex_1()
-                        .text_right()
-                        .pr(px(6.))
-                        .text_color(rgb(THEME.colors.value))
-                        .min_w_0()
-                        .truncate()
-                        .child(badge),
-                )
+                head.child(badge(status).text_color(rgb(THEME.colors.value)))
             }
         }
     }

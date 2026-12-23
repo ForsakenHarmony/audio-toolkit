@@ -6,6 +6,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
+use audio_toolkit_tiling::DropdownHost;
 use audio_toolkit_tiling::Pane as _;
 use audio_toolkit_ui::Dropdown;
 use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div};
@@ -140,7 +141,7 @@ impl AudioToolkitApp {
                 s.child(self.dropdown(
                     tile.id,
                     scale,
-                    setting(scale.value()).px(px(3.)),
+                    setting(scale.value()),
                     cx,
                     move |this, index, _| {
                         this.workspace.tiling_mut().edit_settings(tile.id, |tile| {

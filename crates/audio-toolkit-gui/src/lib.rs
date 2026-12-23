@@ -1,4 +1,5 @@
-//! The Measurement workspace starts without a project, device or simulation.
+//! Measurement starts with an empty, unsaved project and fake audio.
+mod capture;
 mod measurement;
 
 pub fn open_main_window(cx: &mut gpui::App) {

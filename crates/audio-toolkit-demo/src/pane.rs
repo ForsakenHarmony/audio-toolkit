@@ -1,29 +1,22 @@
 use crate::{
-    comparison::frequency_at,
     layout::{Pane, Rect, Tile},
     plots, AudioToolkitApp,
 };
-use gpui::{div, prelude::*, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Window};
+use gpui::{prelude::*, Context, Div, Window};
 
 impl AudioToolkitApp {
     pub(crate) fn cursor_surface(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
-        let at = move |x: gpui::Pixels| frequency_at(rect.x_fraction(x.into()));
-        div()
-            .cursor(gpui::CursorStyle::Crosshair)
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                if !this.comparison.pinned && !event.dragging() {
-                    this.edit(cx, |c| c.cursor_hz = at(event.position.x));
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.edit(cx, |c| {
-                        c.cursor_hz = at(event.position.x);
-                        c.pinned = !c.pinned;
-                    });
-                }),
-            )
+        audio_toolkit_plots::cursor_surface(
+            self.comparison.pinned,
+            move |x| rect.x_fraction(x.into()),
+            cx,
+            |this, hz, pinned, cx| {
+                this.edit(cx, |c| {
+                    c.cursor_hz = hz;
+                    c.pinned = pinned;
+                });
+            },
+        )
     }
 
     pub(crate) fn pane(

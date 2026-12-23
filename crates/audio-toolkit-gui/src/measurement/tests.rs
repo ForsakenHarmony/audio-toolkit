@@ -1,5 +1,5 @@
 use super::*;
-use audio_toolkit_tiling::{GUTTER, TILE_HEADER_HEIGHT};
+use audio_toolkit_tiling::{Layout, Preset, GUTTER};
 use gpui::{px, size, TestAppContext, VisualTestContext, WindowHandle};
 
 fn setup() -> (
@@ -21,63 +21,82 @@ fn click(ui: &mut VisualTestContext, selector: &'static str) {
     ui.simulate_click(point, Default::default());
 }
 
-#[test]
-fn one_empty_tile_fits_between_the_title_bar_and_footer() {
-    let (cx, window, mut ui) = setup();
+fn single_tile() -> (
+    TestAppContext,
+    WindowHandle<MeasurementWorkspace>,
+    VisualTestContext,
+) {
+    let (mut cx, window, ui) = setup();
+    window
+        .update(&mut cx, |this, _, cx| {
+            let id = TileId(0);
+            let layout = Layout::new(Preset::leaf(id, View::Magnitude), id);
+            this.workspace = Workspace::new(None, [("Measurement", layout)]);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    (cx, window, ui)
+}
 
+#[test]
+fn capture_and_plots_fit_between_the_title_bar_and_footer() {
+    let (cx, window, mut ui) = setup();
     for (w, h) in [(1000., 610.), (1100., 700.), (1440., 900.)] {
         cx.simulate_window_resize(window.into(), size(px(w), px(h)));
         cx.run_until_parked();
-        ui.simulate_keystrokes("c space");
-
-        let tile = ui.debug_bounds("pane-measurements").unwrap();
-        let body = ui.debug_bounds("empty-measurement").unwrap();
-        assert_eq!(tile.top(), px(shell::TITLE_BAR_HEIGHT));
-        assert_eq!(tile.bottom(), px(h - shell::FOOTER_HEIGHT));
-        assert_eq!(tile.size.width, px(w - 2. * GUTTER));
-        assert_eq!(body.top(), tile.top() + px(TILE_HEADER_HEIGHT));
-        assert_eq!(body.bottom(), tile.bottom());
-        assert!(ui.debug_bounds("settings").unwrap().bottom() <= tile.top());
-        assert!(ui.debug_bounds("layout-Reset").unwrap().top() >= tile.bottom());
-        assert!(ui.debug_bounds("capture").is_none());
+        let magnitude = ui.debug_bounds("pane-magnitude").unwrap();
+        let impulse = ui.debug_bounds("pane-impulse").unwrap();
+        let capture = ui.debug_bounds("pane-capture").unwrap();
+        assert_eq!(magnitude.top(), px(shell::TITLE_BAR_HEIGHT));
+        assert_eq!(capture.top(), magnitude.top());
+        assert_eq!(impulse.bottom(), px(h - shell::FOOTER_HEIGHT));
+        assert_eq!(capture.bottom(), impulse.bottom());
+        assert_eq!(magnitude.right() + px(GUTTER), capture.left());
+        assert_eq!(impulse.top(), magnitude.bottom() + px(GUTTER));
+        assert!(ui.debug_bounds("capture-sweep").unwrap().bottom() <= capture.bottom());
+        assert!(ui.debug_bounds("settings").unwrap().bottom() <= capture.top());
+        assert!(ui.debug_bounds("layout-Reset").unwrap().top() >= capture.bottom());
         assert!(ui.debug_bounds("add-layout").is_some());
     }
 }
 
 #[test]
 fn tile_actions_and_footer_edit_the_same_layout() {
-    let (_cx, _window, mut ui) = setup();
-    let full = ui.debug_bounds("pane-measurements").unwrap().size;
+    let (_cx, _window, mut ui) = single_tile();
+    let full = ui.debug_bounds("pane-magnitude").unwrap().size;
 
-    click(&mut ui, "actions-measurements");
+    click(&mut ui, "actions-magnitude");
     assert!(ui.debug_bounds("Maximize tile").is_none());
     click(&mut ui, "Duplicate to right");
-    assert!(ui.debug_bounds("pane-measurements").unwrap().size.width < full.width);
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
 
-    click(&mut ui, "actions-measurements");
+    click(&mut ui, "actions-magnitude");
     click(&mut ui, "Maximize tile");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
     ui.simulate_keystrokes("escape");
-    assert!(ui.debug_bounds("pane-measurements").unwrap().size.width < full.width);
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
 
     click(&mut ui, "layout-Reset");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
     click(&mut ui, "layout-Undo");
-    assert!(ui.debug_bounds("pane-measurements").unwrap().size.width < full.width);
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
     ui.simulate_keystrokes("ctrl-z");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
 }
 
 #[test]
-fn closing_the_last_tile_offers_only_measurements() {
-    let (_cx, _window, mut ui) = setup();
+fn closing_the_last_tile_offers_the_measurement_views() {
+    let (_cx, _window, mut ui) = single_tile();
 
-    click(&mut ui, "actions-measurements");
+    click(&mut ui, "actions-magnitude");
     click(&mut ui, "Close tile");
 
     assert!(ui.debug_bounds("empty-measurement").is_none());
     assert!(ui.debug_bounds("add-transport").is_none());
-    click(&mut ui, "add-measurements");
+    assert!(ui.debug_bounds("add-capture").is_some());
+    assert!(ui.debug_bounds("add-impulse").is_some());
+    click(&mut ui, "add-magnitude");
     assert!(ui.debug_bounds("empty-measurement").is_some());
 }
 
@@ -107,9 +126,9 @@ fn settings_only_offer_relevant_shortcuts_and_resize_dismisses_the_menu() {
 fn a_single_tile_can_be_copied_but_has_nowhere_to_move() {
     use gpui::{Modifiers, MouseButton};
 
-    let (cx, window, mut ui) = setup();
-    let grip = ui.debug_bounds("grip-measurements").unwrap().center();
-    let pane = ui.debug_bounds("pane-measurements").unwrap();
+    let (cx, window, mut ui) = single_tile();
+    let grip = ui.debug_bounds("grip-magnitude").unwrap().center();
+    let pane = ui.debug_bounds("pane-magnitude").unwrap();
     let edge = gpui::point(pane.left() + px(8.), pane.center().y);
 
     ui.simulate_mouse_down(grip, MouseButton::Left, Modifiers::default());
@@ -126,19 +145,19 @@ fn a_single_tile_can_be_copied_but_has_nowhere_to_move() {
     ui.simulate_mouse_move(edge, MouseButton::Left, copy);
     ui.simulate_mouse_up(edge, MouseButton::Left, copy);
 
-    assert!(ui.debug_bounds("pane-measurements").unwrap().size.width < pane.size.width);
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < pane.size.width);
     click(&mut ui, "layout-Undo");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap(), pane);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), pane);
 }
 
 #[test]
-fn the_only_tile_type_is_selectable_without_an_undo_step() {
+fn choosing_the_current_view_skips_an_undo_step() {
     let (cx, window, mut ui) = setup();
 
-    click(&mut ui, "name-measurements");
-    click(&mut ui, "pick-measurements");
+    click(&mut ui, "name-magnitude");
+    click(&mut ui, "pick-magnitude");
 
-    assert!(ui.debug_bounds("pick-measurements").is_none());
+    assert!(ui.debug_bounds("pick-magnitude").is_none());
     assert!(ui.debug_bounds("empty-measurement").is_some());
     assert!(!cx.read(|cx| window.read(cx).unwrap().tiling().can_undo()));
 }
@@ -176,34 +195,34 @@ fn project_name_is_optional_and_shared_across_layouts() {
 
 #[test]
 fn layout_copies_keep_independent_tiles_undo_and_reset() {
-    let (_cx, _window, mut ui) = setup();
-    let full = ui.debug_bounds("pane-measurements").unwrap().size;
-    click(&mut ui, "actions-measurements");
+    let (_cx, _window, mut ui) = single_tile();
+    let full = ui.debug_bounds("pane-magnitude").unwrap().size;
+    click(&mut ui, "actions-magnitude");
     click(&mut ui, "Duplicate to right");
-    let split = ui.debug_bounds("pane-measurements").unwrap().size;
+    let split = ui.debug_bounds("pane-magnitude").unwrap().size;
 
     click(&mut ui, "add-layout");
     ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("layout-1").is_none());
     click(&mut ui, "add-layout");
     ui.simulate_keystrokes("s p l i t enter");
-    click(&mut ui, "actions-measurements");
+    click(&mut ui, "actions-magnitude");
     click(&mut ui, "Close tile");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
 
     click(&mut ui, "layout-0");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, split);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, split);
     ui.simulate_keystrokes("ctrl-z");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
     ui.simulate_keystrokes("right");
     click(&mut ui, "project-menu");
     click(&mut ui, "Reset layout");
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, split);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, split);
 
     click(&mut ui, "project-menu");
     click(&mut ui, "Remove layout");
     assert!(ui.debug_bounds("layout-1").is_none());
-    assert_eq!(ui.debug_bounds("pane-measurements").unwrap().size, full);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
 }
 
 #[test]
@@ -223,4 +242,411 @@ fn holding_tab_in_either_direction_stays_on_the_layout_bar() {
 
         assert!(ui.update(|window, _| tabs.is_focused(window)));
     }
+}
+
+#[test]
+fn empty_project_accepts_channel_and_level_changes() {
+    let (cx, window, mut ui) = setup();
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Idle"
+    );
+    assert!(ui.debug_bounds("empty-measurement").is_some());
+
+    click(&mut ui, "input");
+    ui.simulate_keystrokes("end enter");
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup.input),
+        1
+    );
+
+    click(&mut ui, "peak");
+    for (key, expected) in [("home", -60.), ("end", -6.)] {
+        ui.simulate_keystrokes(key);
+
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.setup.sweep.peak_dbfs),
+            expected
+        );
+    }
+}
+
+#[test]
+fn c_starts_one_fake_sweep_and_escape_stops_it_before_restoring_a_tile() {
+    let (cx, window, mut ui) = setup();
+    let capture = ui.debug_bounds("capture-sweep").unwrap();
+
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    assert_eq!(ui.debug_bounds("stop-sweep").unwrap(), capture);
+    assert!(ui.debug_bounds("capture-sweep").is_none());
+    click(&mut ui, "stop-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("capture-activity").is_none());
+
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Maximize tile");
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    ui.simulate_keystrokes("escape");
+    finish_capture(&cx);
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+    assert!(ui.debug_bounds("pane-capture").is_none());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("capture-sweep").is_some());
+}
+
+#[test]
+fn double_clicking_the_sweep_button_never_triggers_the_opposite_action() {
+    let (cx, window, mut ui) = setup();
+    let position = ui.debug_bounds("capture-sweep").unwrap().center();
+    let second_click = |ui: &mut VisualTestContext| {
+        ui.simulate_event(gpui::MouseDownEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        ui.simulate_event(gpui::MouseUpEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+    };
+
+    click(&mut ui, "capture-sweep");
+    second_click(&mut ui);
+    assert!(ui.debug_bounds("stop-sweep").is_some());
+
+    click(&mut ui, "stop-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("capture-sweep").is_some());
+    second_click(&mut ui);
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+}
+
+#[test]
+fn capture_ignores_repeats_modifiers_menus_and_typing() {
+    let (cx, window, mut ui) = setup();
+    ui.simulate_event(KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("c").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    ui.simulate_keystrokes("ctrl-c cmd-c shift-c");
+    click(&mut ui, "settings");
+    ui.simulate_keystrokes("c escape");
+    click(&mut ui, "input");
+    ui.simulate_keystrokes("c escape");
+    click(&mut ui, "add-layout");
+    ui.simulate_keystrokes("c enter");
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Idle"
+    );
+    ui.simulate_keystrokes("c");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("magnitude").is_some());
+    assert!(ui.debug_bounds("impulse").is_some());
+}
+
+#[test]
+fn hiding_capture_during_a_sweep_preserves_progress_and_stop() {
+    let (mut cx, window, mut ui) = setup();
+    let job = window
+        .update(&mut cx, |view, _, cx| {
+            let job = view.project.start().unwrap();
+            cx.notify();
+            job
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let stop = ui.debug_bounds("stop").unwrap().center();
+    let ui = std::cell::RefCell::new(ui);
+
+    let result = job.run(|_| {
+        let mut ui = ui.borrow_mut();
+        if ui.debug_bounds("pane-capture").is_some() {
+            click(&mut ui, "actions-capture");
+            click(&mut ui, "Close tile");
+            assert!(ui.debug_bounds("pane-capture").is_none());
+            assert!(ui.debug_bounds("Playing and recording · 0%").is_some());
+            return;
+        }
+
+        ui.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        if ui.debug_bounds("Playing and recording · 0%").is_some() {
+            return;
+        }
+        assert!(ui.debug_bounds("Playing and recording · 1%").is_some());
+        assert_eq!(ui.debug_bounds("stop").unwrap().center(), stop);
+        click(&mut ui, "stop");
+    });
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            assert!(view.project.captured(result).is_none());
+            cx.notify();
+        })
+        .unwrap();
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+}
+
+fn finish_capture(cx: &TestAppContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+}
+
+#[test]
+fn keyboard_focus_can_reach_stop_without_a_capture_tile() {
+    let (cx, window, mut ui) = single_tile();
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("stop").is_some());
+
+    // Reset and Stop are the last two focusable controls in this layout.
+    ui.simulate_keystrokes("shift-tab shift-tab enter");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    finish_capture(&cx);
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+    ui.simulate_keystrokes("c");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    ui.simulate_keystrokes("escape");
+    finish_capture(&cx);
+}
+
+#[test]
+fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
+    let (cx, window, mut ui) = setup();
+    assert!(ui.debug_bounds("Idle").is_none());
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    click(&mut ui, "capture-sweep");
+    assert!(ui.debug_bounds("Preparing").is_some());
+    let activity = ui.debug_bounds("capture-activity").unwrap();
+    assert_eq!(activity.center().x, px(500.));
+
+    click(&mut ui, "actions-capture");
+    click(&mut ui, "Close tile");
+    assert!(ui.debug_bounds("pane-capture").is_none());
+    assert_eq!(ui.debug_bounds("capture-activity").unwrap(), activity);
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("Cancelled").is_none());
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    assert!(ui.debug_bounds("stop").is_none());
+    assert!(ui.debug_bounds("magnitude").is_none());
+    assert!(ui.debug_bounds("impulse").is_none());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Cancelled"
+    );
+}
+
+#[test]
+fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
+    let (cx, window, mut ui) = setup();
+    let latest = || cx.read(|cx| window.read(cx).unwrap().project.latest.clone().unwrap());
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    let first = latest();
+
+    click(&mut ui, "capture-sweep");
+    let activity = ui.debug_bounds("capture-activity").unwrap();
+    let stop = ui.debug_bounds("stop").unwrap();
+    assert_eq!(activity.center().x, px(500.));
+    assert!(stop.right() < activity.left());
+    assert!(activity.right() < ui.debug_bounds("calibration").unwrap().left());
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    assert!(ui.debug_bounds("previous-magnitude").is_some());
+    assert!(ui.debug_bounds("previous-impulse").is_some());
+    assert!(std::sync::Arc::ptr_eq(&first, &latest()));
+
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(cx.read(|cx| window.read(cx).unwrap().project.failed()));
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    assert!(ui.debug_bounds("capture-error").is_some());
+    assert!(ui.debug_bounds("previous-magnitude").is_some());
+    assert!(ui.debug_bounds("previous-impulse").is_some());
+    assert!(std::sync::Arc::ptr_eq(&first, &latest()));
+
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("end enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("Complete").is_none());
+    assert!(ui.debug_bounds("capture-activity").is_none());
+    assert!(ui.debug_bounds("capture-error").is_none());
+    assert!(ui.debug_bounds("previous-magnitude").is_none());
+    assert!(ui.debug_bounds("previous-impulse").is_none());
+    assert!(!std::sync::Arc::ptr_eq(&first, &latest()));
+}
+
+#[test]
+fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            let panes = Preset::split(
+                "Narrow plot",
+                audio_toolkit_tiling::Axis::X,
+                [152., 204.],
+                |_, _| 152.,
+                [
+                    Preset::leaf(TileId(0), View::Magnitude),
+                    Preset::leaf(TileId(1), View::Capture),
+                ],
+            );
+            view.workspace = Workspace::new(None, [("Measurement", Layout::new(panes, TileId(0)))]);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+
+    let previous = ui.debug_bounds("previous-magnitude").unwrap();
+    let name = ui.debug_bounds("name-magnitude").unwrap();
+    let actions = ui.debug_bounds("actions-magnitude").unwrap();
+    assert!(previous.size.width >= px(48.));
+    assert!(previous.left() >= name.right());
+    assert!(previous.right() <= actions.left());
+    assert_eq!(previous.center().y, name.center().y);
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+}
+
+#[test]
+fn one_click_displays_both_traces_even_at_minimum_size() {
+    let (cx, window, mut ui) = setup();
+    assert!(ui.debug_bounds("calibration").is_none());
+
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Complete"
+    );
+    for (trace, tile) in [("impulse", "pane-impulse"), ("magnitude", "pane-magnitude")] {
+        let bounds = ui.debug_bounds(trace).unwrap();
+        assert!(bounds.size.height > px(150.));
+        assert_eq!(bounds, ui.debug_bounds(tile).unwrap());
+    }
+    let calibration = ui.debug_bounds("calibration").unwrap();
+    assert!(calibration.top() >= ui.debug_bounds("pane-impulse").unwrap().bottom());
+    ui.simulate_mouse_move(calibration.center(), None, Default::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("calibration-details").is_some());
+}
+
+#[test]
+fn plot_ranges_are_local_to_each_layout_and_undoable() {
+    let (cx, window, mut ui) = setup();
+    let range = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .active()
+                .unwrap()
+                .settings
+                .range_db
+        })
+    };
+
+    click(&mut ui, "add-layout");
+    ui.simulate_keystrokes("b enter");
+    click(&mut ui, "range");
+    ui.simulate_keystrokes("end enter");
+
+    assert_eq!(range(), 24.);
+    click(&mut ui, "layout-0");
+    assert_eq!(range(), 18.);
+    click(&mut ui, "layout-1");
+    assert_eq!(range(), 24.);
+    click(&mut ui, "layout-Undo");
+    assert_eq!(range(), 18.);
+}
+
+#[test]
+fn the_magnitude_cursor_tracks_the_pointer_until_pinned() {
+    let (cx, window, mut ui) = setup();
+    let plot = ui.debug_bounds("pane-magnitude").unwrap();
+    let target = gpui::point(
+        plot.left() + plot.size.width * audio_toolkit_plots::frequency_x(500.),
+        plot.center().y,
+    );
+    let frequency = || cx.read(|cx| window.read(cx).unwrap().cursor_hz);
+
+    ui.simulate_click(plot.center(), Default::default());
+    ui.simulate_mouse_move(target, None, Default::default());
+    assert!((frequency() - 500.).abs() < 5.);
+
+    ui.simulate_click(target, Default::default());
+    let pinned = frequency();
+    ui.simulate_mouse_move(plot.center(), None, Default::default());
+    assert_eq!(frequency(), pinned);
+}
+
+#[test]
+fn editing_capture_in_a_layout_copy_updates_the_shared_setup() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "add-layout");
+    ui.simulate_keystrokes("b enter");
+    click(&mut ui, "rate");
+    ui.simulate_keystrokes("end enter");
+
+    click(&mut ui, "layout-0");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    let rate = cx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project
+            .latest
+            .as_ref()
+            .unwrap()
+            .source()
+            .config()
+            .rate_hz
+    });
+    assert_eq!(rate, 44100);
+    assert!(ui.debug_bounds("magnitude").is_some());
+    click(&mut ui, "layout-1");
+    assert!(ui.debug_bounds("impulse").is_some());
 }

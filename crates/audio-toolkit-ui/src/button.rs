@@ -26,27 +26,30 @@ pub fn button(id: &'static str, label: &'static str) -> Button {
         .child(label)
 }
 
-/// A full-width action showing its keyboard shortcut.
-pub fn shortcut_button(id: &'static str, label: &'static str, key: &'static str) -> Button {
+/// A full-width action under a group of fields.
+pub fn action_button(id: &'static str, label: &'static str) -> Button {
     button(id, label)
-        .aria_keyshortcuts(key)
         .relative()
         .h(px(23.))
         .flex_none()
         .border_0()
         .bg(rgb(THEME.colors.hover))
-        .child(
-            div()
-                .absolute()
-                .right(px(6.))
-                .top(px(4.))
-                .px(px(4.))
-                .border_1()
-                .border_color(rgb(THEME.colors.outline))
-                .rounded(px(THEME.radius.control))
-                .text_size(px(THEME.font.small))
-                .line_height(px(THEME.font.caption_line))
-                .text_color(rgb(THEME.colors.label))
-                .child(key),
-        )
+}
+
+/// A full-width action showing its keyboard shortcut.
+pub fn shortcut_button(id: &'static str, label: &'static str, key: &'static str) -> Button {
+    action_button(id, label).aria_keyshortcuts(key).child(
+        div()
+            .absolute()
+            .right(px(6.))
+            .top(px(4.))
+            .px(px(4.))
+            .border_1()
+            .border_color(rgb(THEME.colors.outline))
+            .rounded(px(THEME.radius.control))
+            .text_size(px(THEME.font.small))
+            .line_height(px(THEME.font.caption_line))
+            .text_color(rgb(THEME.colors.label))
+            .child(key),
+    )
 }

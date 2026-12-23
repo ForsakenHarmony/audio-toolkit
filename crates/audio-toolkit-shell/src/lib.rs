@@ -9,7 +9,8 @@ mod workspace;
 mod workspace_bar;
 
 pub use footer::{
-    footer, layout_buttons, shortcut, status, ResetLayout, UndoLayout, FOOTER_HEIGHT,
+    centered_status, footer, footer_divider, layout_buttons, shortcut, shortcut_action, status,
+    ResetLayout, UndoLayout, FOOTER_HEIGHT,
 };
 use gpui::{prelude::*, Div};
 pub use keycap::keycap;

@@ -552,6 +552,8 @@ dependencies = [
 name = "audio-toolkit-gui"
 version = "0.1.0"
 dependencies = [
+ "audio-toolkit-measurement",
+ "audio-toolkit-plots",
  "audio-toolkit-shell",
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
