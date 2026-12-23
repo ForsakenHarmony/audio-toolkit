@@ -89,7 +89,7 @@ impl MeasurementWorkspace {
             selected,
         )
         .debug_selector(move || format!("sweep-{number}"))
-        .when(compact, |row| row.gap(px(3.)))
+        .when(compact, |row| row.pl(px(3.)).pr(px(4.)).gap(px(1.)))
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
         .child(div().w(px(4.)).h(px(12.)).flex_none().bg(rgb(item.color)))
         .child(if compact {

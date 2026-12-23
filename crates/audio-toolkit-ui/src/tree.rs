@@ -106,6 +106,7 @@ pub fn selection_tree<T: 'static>(
     let rows = rows.unwrap_or_default();
     let count = rows.len();
     let folder = tree_folder("folder", label, expanded)
+        .when(!expanded, |folder| folder.aria_active_descendant())
         .debug_selector(move || label.into())
         .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)));
     let tree = div()
