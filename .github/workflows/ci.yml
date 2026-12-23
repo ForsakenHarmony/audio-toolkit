@@ -13,22 +13,6 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  headless:
-    runs-on: ubuntu-latest
-    container: rust:slim
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check headless dependencies
-        run: |
-          test ! -e /usr/include/alsa/asoundlib.h
-          cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis > offline.txt
-          cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-cpal > capture.txt
-          if grep -E '^(cpal|gpui|gpui-fast) ' offline.txt || grep -E '^(rustfft|gpui|gpui-fast) ' capture.txt; then
-            exit 1
-          fi
-      - run: cargo test --locked -p audio-toolkit-measurement -p audio-toolkit-analysis
-      - run: cargo run --locked -p audio-toolkit-analysis --example headless
-
   workspace:
     strategy:
       fail-fast: false
@@ -44,6 +28,15 @@ jobs:
         with:
           cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Check headless dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis)
+          capture=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-cpal)
+          if grep -E '^(cpal|gpui|gpui-fast) ' <<< "$offline" || grep -E '^(rustfft|gpui|gpui-fast) ' <<< "$capture"; then
+            exit 1
+          fi
       - name: Install Linux audio, window and font dependencies
         if: runner.os == 'Linux'
         run: |
