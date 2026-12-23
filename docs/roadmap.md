@@ -63,7 +63,7 @@ Measure one loudspeaker, inspect its uncalibrated relative response and see warn
 
 - Keep each completed recording in memory until the project closes. Analyze it against the generated sweep to produce one measurement with impulse and magnitude traces.
 - Label timing as uncalibrated. The delay can include computer and interface latency.
-- Show one tree item per completed sweep. Its Inspector shows the recording, metadata and warnings. If analysis fails, **Retry analysis** uses the same samples and updates the same item without replaying the sweep.
+- Show one tree item per completed sweep. Its Inspector shows the recording, metadata and warnings. If analysis fails, let the user preview the recorded input. Offer **Retry analysis** only when a new attempt can succeed with the same samples. Update the same item without replaying the sweep.
 - If the response ran past the end of the recording, explain that the missing samples require a new sweep with a longer tail. Keep the original item and its warnings.
 
 ### Deferred

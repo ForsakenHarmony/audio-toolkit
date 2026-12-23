@@ -119,3 +119,18 @@ impl<F: Fn(Duration) + Copy> DuplexStream for Paced<FakeStream, F> {
         self.inner.has_pending_input(channel)
     }
 }
+
+#[cfg(test)]
+impl super::Project {
+    pub fn capture_with_analysis_failure(&mut self) -> Arc<SweepRecording> {
+        let mut job = self.start().unwrap();
+        job.backend.connections[0].impulse = vec![40.];
+        let source = self.captured(job.run(|_| {})).unwrap();
+
+        let mut limited =
+            audio_toolkit_analysis::SweepAnalysis::new(source.inputs()[0].channel.index);
+        limited.max_fft_points = 1;
+        self.analyzed(limited.analyze(&source));
+        source
+    }
+}

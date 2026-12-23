@@ -5,6 +5,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
+use audio_toolkit_ui::{tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value};
 use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
 
 #[derive(Default)]
@@ -51,16 +52,7 @@ impl AudioToolkitApp {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let header = row()
-            .pl(px(6.))
-            .pr(px(27.))
-            .justify_between()
-            .font_weight(THEME.font.bold)
-            .bg(rgb(THEME.colors.subtle))
-            .border_y_1()
-            .border_color(rgb(THEME.colors.base))
-            .child("Name")
-            .child("Peak");
+        let header = tree_header().pr(px(27.)).child("Name").child("Peak");
         let inputs = self.folder(
             Folder::Live,
             "Live inputs",
@@ -91,8 +83,7 @@ impl AudioToolkitApp {
             .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.tree.scroll)
+            .pr(px(7.))
             .child(self.folder(
                 Folder::Project,
                 self.workspace.project().unwrap_or("No project").to_owned(),
@@ -125,7 +116,10 @@ impl AudioToolkitApp {
             .flex_col()
             .size_full()
             .child(header)
-            .child(tree)
+            .child(audio_toolkit_ui::tracked_scrollable(
+                tree,
+                &self.tree.scroll,
+            ))
             .child(buttons)
     }
 
@@ -137,43 +131,17 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let collapsed = self.tree.collapsed.contains(&id);
-        let name = name.into();
+        let folder = tree_folder(("folder", id as usize), name, !collapsed).on_click(cx.listener(
+            move |this, _, _, cx| {
+                if !this.tree.collapsed.remove(&id) {
+                    this.tree.collapsed.insert(id);
+                }
+                cx.notify();
+            },
+        ));
         div()
-            .child(
-                row()
-                    .id(("folder", id as usize))
-                    .role(gpui::Role::TreeItem)
-                    .aria_label(name.clone())
-                    .aria_expanded(!collapsed)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(THEME.colors.hover)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.tree.collapsed.remove(&id) {
-                            this.tree.collapsed.insert(id);
-                        }
-                        cx.notify();
-                    }))
-                    .px(px(4.))
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .w(px(9.))
-                            .text_center()
-                            .text_color(rgb(THEME.colors.label))
-                            .text_size(px(THEME.font.small))
-                            .child(if collapsed { "▸" } else { "▾" }),
-                    )
-                    .child(div().min_w_0().truncate().child(name)),
-            )
-            .when(!collapsed, |el| {
-                el.child(
-                    content
-                        .ml(px(7.))
-                        .border_l_1()
-                        .border_color(rgb(THEME.colors.border))
-                        .pl(px(1.)),
-                )
-            })
+            .child(folder)
+            .when(!collapsed, |el| el.child(tree_branch(content)))
     }
 
     fn leaf(
@@ -201,18 +169,8 @@ impl AudioToolkitApp {
                     .child(if a { "A" } else { "B" })
             })
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
-        let file = row()
-            .id(("file", id))
-            .role(gpui::Role::TreeItem)
-            .aria_label(trace.name.to_string())
-            .aria_selected(a || b)
+        let file = tree_item(("file", id), trace.name.to_string(), a || b, a)
             .debug_selector(move || format!("trace-{id}"))
-            .cursor_pointer()
-            .flex_1()
-            .min_w_0()
-            .pl(px(4.))
-            .pr(px(5.))
-            .gap(px(5.))
             .when(!visible, |el| {
                 el.opacity(THEME.opacity.hidden_trace)
                     .group_hover("leaf", |s| s.opacity(1.))
@@ -223,13 +181,7 @@ impl AudioToolkitApp {
             .child(badge)
             .child(div().flex_1().truncate().child(trace.name.to_string()))
             .child(
-                div()
-                    .w(px(54.))
-                    .flex_none()
-                    .border_l_1()
-                    .border_color(rgb(THEME.colors.base))
-                    .text_size(px(THEME.font.compact))
-                    .text_right()
+                tree_value(54.)
                     .text_color(rgb(THEME.colors.label))
                     .child(format!("{:.2} ms", trace.arrival)),
             );
@@ -256,7 +208,7 @@ impl AudioToolkitApp {
                     .size(px(12.))
                     .text_color(rgb(THEME.colors.text)),
             );
-        row()
+        tree_row(alternate, a)
             .group("leaf")
             .on_mouse_down(
                 gpui::MouseButton::Right,
@@ -268,20 +220,6 @@ impl AudioToolkitApp {
                 }),
             )
             .pr(px(3.))
-            .when(alternate, |s| s.bg(rgb(THEME.colors.surface)))
-            .when(a, |s| {
-                s.bg(rgb(THEME.colors.highlight()))
-                    .text_color(rgb(THEME.colors.emphasis))
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .h_full()
-                            .w(px(2.))
-                            .bg(rgb(THEME.colors.accent)),
-                    )
-            })
-            .when(!a, |s| s.hover(|style| style.bg(rgb(THEME.colors.field))))
             .child(file)
             .child(eye)
     }

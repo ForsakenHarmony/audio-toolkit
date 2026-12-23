@@ -4,31 +4,42 @@
 //! GPUI listeners, so this crate has no dependency on the workspace or demo data.
 
 mod button;
+mod details;
 mod dropdown;
 mod empty_state;
 mod field;
 mod form;
 mod inline_editor;
 mod navigation;
+mod popover;
 mod popup_menu;
 mod scale;
+mod scroll;
 mod slider;
 mod swatch;
 mod switch;
 mod tooltip;
+mod tree;
 
 pub use button::{action_button, button, shortcut_button};
+pub use details::{details_header, details_row, details_table};
 pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
 pub use field::{caption_row, control_bounds, field, leader, row, slider_field};
 pub use form::{form_body, Form};
+pub use gpui_base::init;
 pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
 pub use navigation::Navigation;
+pub use popover::preview_popover;
 pub use popup_menu::{
     menu_chevron, menu_row, menu_surface, menu_trigger, MenuItem, MenuSpec, PopupMenu,
 };
 pub use scale::{Linear, Logarithmic, Scale};
+pub use scroll::{scrollable, tracked_scrollable};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
 pub use tooltip::{tooltip, tooltip_label};
+pub use tree::{
+    selection_tree, tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value,
+};

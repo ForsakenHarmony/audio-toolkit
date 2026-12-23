@@ -607,6 +607,7 @@ name = "audio-toolkit-gui"
 version = "0.1.0"
 dependencies = [
  "audio-toolkit-analysis",
+ "audio-toolkit-audio-ui",
  "audio-toolkit-cpal",
  "audio-toolkit-measurement",
  "audio-toolkit-plots",
@@ -648,6 +649,7 @@ dependencies = [
 name = "audio-toolkit-theme"
 version = "0.1.0"
 dependencies = [
+ "color",
  "gpui-fast",
 ]
 

@@ -1,0 +1,151 @@
+mod preview;
+mod recovery;
+mod waveform;
+
+use super::MeasurementWorkspace;
+use crate::capture::{Analysis, SweepItem};
+use audio_toolkit_analysis::AnalysisError;
+use audio_toolkit_theme::THEME;
+use audio_toolkit_tiling::{Rect, TileId};
+use audio_toolkit_ui::{
+    selection_tree, tooltip_label, tree_header, tree_item, tree_row, tree_value,
+};
+use gpui::{div, prelude::*, px, rgb, Context, Div};
+
+pub(super) fn sweep_name(index: usize) -> String {
+    format!("Sweep {}", index + 1)
+}
+
+impl MeasurementWorkspace {
+    fn select_sweep(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.project.select(index);
+        cx.notify();
+    }
+
+    pub(super) fn project_tree(&self, tile: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
+        // Leave room for the sweep number even with both a rate and an input warning.
+        let compact = rect.w < 230.;
+        let sweeps = self.project.sweeps();
+        let tree = if sweeps.is_empty() {
+            div()
+                .p(px(7.))
+                .text_color(rgb(THEME.colors.muted))
+                .child("No sweeps yet")
+                .into_any_element()
+        } else {
+            let rows = (!self.measurements_collapsed).then(|| {
+                sweeps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| self.sweep_row(tile, index, item, compact, cx))
+                    .collect::<Vec<_>>()
+            });
+            selection_tree(
+                "Measurements",
+                rect.h,
+                self.project
+                    .selection()
+                    .map(|i| (i, matches!(sweeps[i].analysis, Analysis::Failed(_)))),
+                rows,
+                Self::select_sweep,
+                |this, cx| {
+                    this.measurements_collapsed = !this.measurements_collapsed;
+                    cx.notify();
+                },
+                cx,
+            )
+            .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(
+                tree_header()
+                    .child(if compact { "ID" } else { "Name" })
+                    .child("Peak"),
+            )
+            .child(tree)
+    }
+
+    fn sweep_row(
+        &self,
+        tile: TileId,
+        index: usize,
+        item: &SweepItem,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let number = index + 1;
+        let name = sweep_name(index);
+        let selected = self.project.selection() == Some(index);
+        let input = item.input();
+        let rate = item.recording.streams().input.rate_hz;
+        let status = match &item.analysis {
+            Analysis::Pending => "Analyzing".into(),
+            Analysis::Failed(AnalysisError::Truncated) => "Short tail".into(),
+            Analysis::Failed(_) => "Failed".into(),
+            Analysis::Complete(m) => m.impulse_peak().map_or_else(
+                || "—".into(),
+                |peak| format!("{:.2} ms", peak.seconds * 1000.),
+            ),
+        };
+        let row = tree_item(
+            ("sweep", index),
+            format!("{name}, {status}"),
+            selected,
+            selected,
+        )
+        .debug_selector(move || format!("sweep-{number}"))
+        .when(compact, |row| row.pl(px(3.)).pr(px(4.)).gap(px(1.)))
+        .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
+        .child(div().w(px(4.)).h(px(12.)).flex_none().bg(rgb(item.color)))
+        .child(if compact {
+            let id = format!("#{number}");
+            div()
+                .flex_grow(1.)
+                .flex_shrink_0()
+                .child(id.clone())
+                .debug_selector(move || id)
+        } else {
+            div().flex_1().min_w_0().truncate().child(name)
+        })
+        .when(rate != self.project.setup.rate_hz(), |row| {
+            let rate = format!("{} kHz", rate as f64 / 1000.);
+            let marker = div()
+                .debug_selector(move || format!("rate-mismatch-{number}"))
+                .text_color(rgb(THEME.colors.accent));
+            row.child(if compact {
+                marker.child(tooltip_label(
+                    "recorded-rate",
+                    "●",
+                    format!("Recorded at {rate}"),
+                ))
+            } else {
+                marker.child(rate)
+            })
+        })
+        .when(input.reached_full_scale, |row| {
+            row.child(tooltip_label(
+                "input-warning",
+                div().text_color(rgb(THEME.plot.reference)).child("⚠"),
+                super::CLIPPING_TOOLTIP,
+            ))
+        })
+        .child(
+            tree_value(60.)
+                .when(compact, |s| s.flex_shrink(1.).min_w_0().truncate())
+                .when(matches!(item.analysis, Analysis::Failed(_)), |s| {
+                    s.text_color(rgb(THEME.plot.reference))
+                })
+                .child(status),
+        );
+        let row = tree_row(index.is_multiple_of(2), selected).child(row);
+        match &item.analysis {
+            Analysis::Failed(error) if selected => div()
+                .child(row)
+                .child(self.recovery_row(tile, index, item, error, compact, cx)),
+            _ => row,
+        }
+    }
+}

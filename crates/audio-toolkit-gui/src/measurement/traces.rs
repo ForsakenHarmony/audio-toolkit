@@ -9,10 +9,10 @@ use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn magnitude(&self, tile: Tile<View>, rect: Rect, cx: &mut Context<Self>) -> Div {
-        let result = self.project.latest.as_ref();
-        let rate = result.map_or_else(
+        let result = self.project.measurement();
+        let rate = self.project.selected().map_or_else(
             || self.project.setup.rate_hz(),
-            |m| m.source().config().rate_hz,
+            |item| item.recording.config().rate_hz,
         );
         let frequency = FrequencyPlot {
             cursor_hz: self.cursor_hz,
@@ -23,7 +23,7 @@ impl MeasurementWorkspace {
             .cloned()
             .into_iter()
             .map(|m| Trace {
-                color: THEME.colors.signal,
+                color: self.trace_color(),
                 sample: Box::new(move |hz| {
                     magnitude_at(m.transfer_function(), hz).map(|db| Sample {
                         value: db as f32,
@@ -59,12 +59,13 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn impulse(&self, tile: Tile<View>) -> Div {
-        let result = self.project.latest.clone();
+        let result = self.project.measurement().cloned();
         // A sweep with no usable excitation has a recording but no impulse samples.
-        let full = result
-            .as_ref()
-            .map_or(self.project.setup.sweep.tail, |m| {
-                m.source().playback().sweep.settings().tail
+        let full = self
+            .project
+            .selected()
+            .map_or(self.project.setup.sweep.tail, |item| {
+                item.recording.playback().sweep.settings().tail
             })
             .as_secs_f64();
         let duration = tile
@@ -78,13 +79,19 @@ impl MeasurementWorkspace {
             samples,
             duration as f32,
             move |i| result.as_ref().unwrap().impulse()[i].relative_amplitude as f32,
-            THEME.colors.signal,
+            self.trace_color(),
         );
 
         div()
             .size_full()
             .when(samples > 0, |s| s.debug_selector(|| "impulse".into()))
             .child(plot)
+    }
+
+    pub(super) fn trace_color(&self) -> u32 {
+        self.project
+            .selected()
+            .map_or(THEME.colors.signal, |item| item.color)
     }
 }
 

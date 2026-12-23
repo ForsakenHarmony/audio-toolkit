@@ -1,4 +1,5 @@
 //! Shared desktop styles for the workspace, controls and plots.
+pub mod palette;
 mod types;
 
 use gpui::{px, rgb, App, Div, FontFeatureTag, FontFeatures, FontWeight, Styled};

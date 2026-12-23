@@ -1,4 +1,5 @@
 mod devices;
+mod history;
 
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
@@ -491,12 +492,22 @@ fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
 }
 
 #[test]
-fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
+fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording() {
     let (cx, window, mut ui) = setup();
-    let latest = || cx.read(|cx| window.read(cx).unwrap().project.latest.clone().unwrap());
+    let selected = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project
+                .measurement()
+                .cloned()
+                .unwrap()
+        })
+    };
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
-    let first = latest();
+    let first = selected();
 
     click(&mut ui, "capture-sweep");
     let activity = ui.debug_bounds("capture-activity").unwrap();
@@ -507,20 +518,33 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
     click(&mut ui, "stop");
     finish_capture(&cx);
     assert!(ui.debug_bounds("capture-activity").is_none());
-    assert!(ui.debug_bounds("previous-magnitude").is_some());
-    assert!(ui.debug_bounds("previous-impulse").is_some());
-    assert!(std::sync::Arc::ptr_eq(&first, &latest()));
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+    assert!(std::sync::Arc::ptr_eq(&first, &selected()));
 
     click(&mut ui, "tail");
     ui.simulate_keystrokes("home enter");
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
-    assert!(cx.read(|cx| window.read(cx).unwrap().project.failed()));
+    assert!(cx.read(|cx| window
+        .read(cx)
+        .unwrap()
+        .project
+        .selected()
+        .unwrap()
+        .error()
+        .is_some()));
     assert!(ui.debug_bounds("capture-activity").is_none());
-    assert!(ui.debug_bounds("capture-error").is_some());
-    assert!(ui.debug_bounds("previous-magnitude").is_some());
-    assert!(ui.debug_bounds("previous-impulse").is_some());
-    assert!(std::sync::Arc::ptr_eq(&first, &latest()));
+    assert!(ui.debug_bounds("analysis-error").is_some());
+    assert!(ui.debug_bounds("calibration").is_some());
+    assert!(ui.debug_bounds("retry-analysis").is_none());
+    assert!(ui.debug_bounds("empty-measurement").is_none());
+    assert!(ui.debug_bounds("magnitude").is_none());
+    assert!(ui.debug_bounds("impulse").is_none());
+
+    click(&mut ui, "sweep-1");
+    assert!(std::sync::Arc::ptr_eq(&first, &selected()));
+    assert!(ui.debug_bounds("analysis-error").is_none());
 
     click(&mut ui, "tail");
     ui.simulate_keystrokes("end enter");
@@ -529,9 +553,14 @@ fn both_plots_identify_the_previous_sweep_until_a_new_one_succeeds() {
     assert!(ui.debug_bounds("Complete").is_none());
     assert!(ui.debug_bounds("capture-activity").is_none());
     assert!(ui.debug_bounds("capture-error").is_none());
-    assert!(ui.debug_bounds("previous-magnitude").is_none());
-    assert!(ui.debug_bounds("previous-impulse").is_none());
-    assert!(!std::sync::Arc::ptr_eq(&first, &latest()));
+    assert!(ui.debug_bounds("magnitude-sweep-3").is_some());
+    assert!(ui.debug_bounds("impulse-sweep-3").is_some());
+    assert!(!std::sync::Arc::ptr_eq(&first, &selected()));
+    assert!(ui.debug_bounds("sweep-3").is_some());
+    click(&mut ui, "sweep-2");
+    assert!(ui.debug_bounds("analysis-error").is_some());
+    assert!(ui.debug_bounds("calibration").is_some());
+    assert!(ui.debug_bounds("5 ms").is_some());
 }
 
 #[test]
@@ -559,7 +588,7 @@ fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
     cx.run_until_parked();
     click(&mut ui, "capture-sweep");
 
-    let previous = ui.debug_bounds("previous-magnitude").unwrap();
+    let previous = ui.debug_bounds("magnitude-sweep-1").unwrap();
     let name = ui.debug_bounds("name-magnitude").unwrap();
     let actions = ui.debug_bounds("actions-magnitude").unwrap();
     assert!(previous.size.width >= px(48.));
@@ -668,8 +697,7 @@ fn editing_capture_in_a_layout_copy_updates_the_shared_setup() {
             .read(cx)
             .unwrap()
             .project
-            .latest
-            .as_ref()
+            .measurement()
             .unwrap()
             .source()
             .config()

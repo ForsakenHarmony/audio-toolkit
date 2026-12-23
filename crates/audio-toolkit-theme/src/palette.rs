@@ -1,5 +1,5 @@
 //! Generate ordered and independent trace colors in the same OKLCH range.
-use audio_toolkit_theme::THEME;
+use crate::THEME;
 use color::{Oklab, Oklch, OpaqueColor, Srgb};
 
 const MIN_CONTRAST: f32 = 6.;
@@ -29,7 +29,7 @@ fn trace_luminance_floor() -> f32 {
 
 /// Keep the sweep in a quarter of the hue circle near the accent.
 /// On-axis is lightest. The far end stays clear of the cyan live signal.
-pub(super) fn sweep_color(position: f32) -> u32 {
+pub fn sweep_color(position: f32) -> u32 {
     let t = position.clamp(0., 1.);
     let (dark, light) = LIGHTNESS;
     let lightness = light + (dark - light) * t;
@@ -46,7 +46,7 @@ pub(super) fn sweep_color(position: f32) -> u32 {
 
 /// Each entry is an existing RGB color and whether its trace is visible.
 /// Hidden traces still reserve space for when the user shows them again.
-pub(super) fn distinct_color(traces: impl IntoIterator<Item = (u32, bool)>) -> u32 {
+pub fn distinct_color(traces: impl IntoIterator<Item = (u32, bool)>) -> u32 {
     let used: Vec<_> = traces
         .into_iter()
         .map(|(rgb, visible)| {
@@ -98,31 +98,5 @@ mod tests {
             assert!(lightness < previous);
             previous = lightness;
         }
-    }
-
-    #[test]
-    fn generated_colors_are_legible_and_separated_from_existing_traces() {
-        use crate::{comparison::Comparison, demo::ANGLES};
-        let mut comparison = Comparison::default();
-        for _ in 0..12 {
-            comparison.capture();
-        }
-        let lab = |id| srgb(comparison.trace_color(id)).convert::<Oklab>();
-        for id in 0..comparison.saved_ids().end {
-            assert!(
-                srgb(comparison.trace_color(id)).relative_luminance() >= trace_luminance_floor()
-            );
-            if ANGLES.contains(&id) {
-                continue;
-            }
-            for other in 0..id {
-                assert!(
-                    lab(id).difference(lab(other)) >= 0.06,
-                    "{id} too close to {other}"
-                );
-            }
-        }
-        let second_take = comparison.saved_ids().start + 1;
-        assert!(lab(second_take).difference(lab(ANGLES.start + 1)) > 0.15);
     }
 }

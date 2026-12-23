@@ -9,13 +9,14 @@ Measurement and the comparison demo share these controls. Names and layouts last
 - Click **+** to copy the current layout. Press **Esc** while naming the new copy to discard it. Double-click a tab or the project name to rename it. Press Enter or click away to save, or **Esc** to cancel.
 - Choose a view from a tile’s name. Several tiles can show the same view. Open **…** or right-click the header to maximize, duplicate or close a tile. Double-click the grip or header to maximize or restore it. If you close the last tile, choose a view to start again.
 - Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. **Esc** cancels a drag.
+- When a tile has more rows than fit, hover over it to widen the thin scrollbar on the right. Drag the thumb to scroll.
 - Drag a divider to resize the panes along that edge. It stops when a neighboring pane reaches its minimum size. Double-click to reset its position as far as the neighboring panes allow.
 - **Undo layout change** (Cmd/Ctrl+Z) reverses one change in the active tab, including closing a tile. After moving a tile and changing its magnitude range, undo once to restore the range and again to reverse the move.
 - **Reset layout** restores the active tab’s initial layout. For a copy, that’s the arrangement it had when created. The project menu offers **Remove layout** only for copies.
 
 ### Measurement
 
-Run `cargo run` from the repository root. Measurement opens with a Capture tile and empty Magnitude and Impulse plots. Choose **No project → New project…** to name the project.
+Run `cargo run` from the repository root. Measurement opens with **Project** and **Inspector** on the left, empty Magnitude and Impulse plots in the center and **Capture** on the right. Choose **No project → New project…** to name the project.
 
 Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Hardware selection checks compatibility only. Keep **Fake audio** selected to run a sweep.
 
@@ -23,9 +24,17 @@ Click the device name in **Capture** or the title bar to open [Audio setup](audi
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.
 3. When analysis finishes, inspect both traces together. Click the Magnitude plot to unpin the cursor, move across the trace to inspect it and click again to pin it. Choose a time range in the Impulse header to zoom. **Full** shows the full recorded tail. When no sweep is running, press **Esc** to restore a maximized tile.
 
-Each completed [recording](../GLOSSARY.md#capturing-measurements) stays in memory until the project closes, even if analysis fails.
+Each completed [recording](../GLOSSARY.md#capturing-measurements) gets a row under **Project → Measurements** and stays in memory until the project closes. Select a sweep to see its traces and inspect its recording settings, channel roles and warnings in **Inspector**. Its color matches the plot legends and traces and stays the same through retries.
 
-To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. Zooming cannot recover those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again.
+Click **Measurements** or use Left and Right in the tree to collapse and expand the group. Collapsing keeps the selected sweep on screen. Completing another capture reopens the group and selects the new sweep.
+
+Changing the project rate affects future sweeps. Earlier recordings keep their samples and show a rate beside their name only when it differs from the project rate. In a narrow **Project** tile, **Sweep 1** appears as **#1**. Hover over the purple dot to see the differing rate.
+
+If analysis fails, select the sweep in **Project**. Click its miniature waveform to view the recorded input and duration. The waveform is scaled to its own peak. Check **Recording** in **Inspector** for possible input clipping and **Analysis** for the failure reason.
+
+**Retry analysis** appears beside the waveform only when another attempt can help. If **Project** is hidden or **Measurements** is collapsed, the action moves to the status bar. It reuses the same samples without playing audio. You can select another sweep while analysis runs. The result stays with the original row.
+
+To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
 
 ### Comparison demo
 
@@ -65,7 +74,7 @@ Each tab owns a [tiling state](../crates/audio-toolkit-tiling/src/tiling.rs) wit
 
 The HTML reference and Rust demo use the same seeded responses. One demo take supplies the magnitude, phase and impulse traces. It contains no audio samples.
 
-The [demo palette](../crates/audio-toolkit-demo/src/comparison/colors/palette.rs) maps each angle’s position in the sweep to a narrow OKLCH hue range around the theme accent. Lightness decreases as the angle increases. Listening positions and saved takes use the same contrast and lightness limits. They aim for the largest OKLab distance from existing traces, giving visible traces priority when saving a take. Each take keeps its assigned color. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
+The [shared palette](../crates/audio-toolkit-theme/src/palette.rs) maps each angle’s position in the sweep to a narrow OKLCH hue range around the theme accent. Lightness decreases as the angle increases. Listening positions and saved takes use the same contrast and lightness limits. They aim for the largest OKLab distance from existing traces, giving visible traces priority when saving a take. Each take keeps its assigned color. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
 
 ## Visual checks
 

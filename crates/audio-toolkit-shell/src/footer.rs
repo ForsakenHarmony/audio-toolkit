@@ -3,7 +3,7 @@ use gpui::{div, prelude::*, px, rgb, Div};
 
 pub const FOOTER_HEIGHT: f32 = 22.;
 
-pub fn footer(active: &'static str) -> Div {
+pub fn footer(active: impl IntoElement) -> Div {
     div()
         .relative()
         .flex()

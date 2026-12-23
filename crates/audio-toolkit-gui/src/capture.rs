@@ -5,7 +5,7 @@ mod tests;
 
 use audio_toolkit_analysis::{AnalysisError, Measurement, SweepAnalysis};
 use audio_toolkit_measurement::{
-    CaptureControl, CaptureError, FakeError, Progress, SweepRecording,
+    CaptureControl, CaptureError, FakeError, Progress, RecordedInput, SweepRecording,
 };
 use std::sync::Arc;
 
@@ -15,9 +15,50 @@ pub use setup::{Devices, Hardware, Setup};
 pub struct Project {
     pub setup: Setup,
     state: State,
-    // Retain original recordings for the session, even when analysis fails.
-    recordings: Vec<Arc<SweepRecording>>,
-    pub latest: Option<Arc<Measurement>>,
+    sweeps: Vec<SweepItem>,
+    selection: Option<usize>,
+}
+
+pub struct SweepItem {
+    pub recording: Arc<SweepRecording>,
+    pub analysis: Analysis,
+    pub color: u32,
+}
+
+pub enum Analysis {
+    Pending,
+    Complete(Arc<Measurement>),
+    Failed(AnalysisError),
+}
+
+impl SweepItem {
+    pub fn input(&self) -> &RecordedInput {
+        &self.recording.inputs()[0]
+    }
+
+    pub fn can_retry(&self) -> bool {
+        // A retry uses the normal analysis budget. Only a stricter previous
+        // budget can change the outcome for these same samples.
+        matches!(self.analysis, Analysis::Failed(AnalysisError::FftLimit { required })
+            if required <= SweepAnalysis::new(self.input().channel.index).max_fft_points)
+    }
+
+    pub fn error(&self) -> Option<String> {
+        match &self.analysis {
+            Analysis::Failed(error) => Some(self.failure_message(error)),
+            _ => None,
+        }
+    }
+
+    pub fn failure_message(&self, error: &AnalysisError) -> String {
+        match error {
+            AnalysisError::Truncated =>
+                "The response outlasted the recording. Select a longer tail and choose Capture sweep again.".into(),
+            AnalysisError::FftLimit { required } if self.can_retry() =>
+                format!("Analysis needs a {required}-point FFT. Retry uses the default limit and the same recording without playback."),
+            _ => error.to_string(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -25,28 +66,60 @@ enum State {
     #[default]
     Idle,
     Capturing(CaptureControl),
-    Analyzing,
-    Complete,
+    Analyzing(usize),
     Cancelled,
     Failed(String),
 }
 
 impl Project {
-    pub fn failed(&self) -> bool {
-        matches!(self.state, State::Failed(_))
+    pub fn sweeps(&self) -> &[SweepItem] {
+        &self.sweeps
     }
 
-    pub fn showing_previous(&self) -> bool {
-        self.latest.is_some() && !matches!(self.state, State::Complete)
+    pub fn select(&mut self, index: usize) {
+        if index < self.sweeps.len() {
+            self.selection = Some(index);
+            if !self.busy() {
+                self.state = State::Idle;
+            }
+        }
+    }
+
+    pub fn selection(&self) -> Option<usize> {
+        self.selection
+    }
+
+    pub fn selected(&self) -> Option<&SweepItem> {
+        self.selection.map(|index| &self.sweeps[index])
+    }
+
+    pub fn measurement(&self) -> Option<&Arc<Measurement>> {
+        match &self.selected()?.analysis {
+            Analysis::Complete(measurement) => Some(measurement),
+            _ => None,
+        }
+    }
+
+    pub fn capture_error(&self) -> Option<&str> {
+        match &self.state {
+            State::Failed(reason) => Some(reason),
+            _ => None,
+        }
     }
 
     pub fn busy(&self) -> bool {
-        matches!(self.state, State::Capturing(_) | State::Analyzing)
+        matches!(self.state, State::Capturing(_) | State::Analyzing(_))
     }
 
     pub fn status(&self) -> String {
         match &self.state {
-            State::Idle => "Idle",
+            State::Idle => match self.selected() {
+                None => "Idle",
+                Some(item) => match item.error() {
+                    Some(error) => return format!("Failed · {error}"),
+                    None => "Complete",
+                },
+            },
             State::Capturing(control) => match control.progress() {
                 Progress::Ready | Progress::Preparing => "Preparing",
                 Progress::Recording { frames, total } => {
@@ -57,8 +130,7 @@ impl Project {
                 Progress::Cancelled => "Cancelled",
                 Progress::Failed => "Failed",
             },
-            State::Analyzing => "Analyzing",
-            State::Complete => "Complete",
+            State::Analyzing(_) => "Analyzing",
             State::Cancelled => "Cancelled",
             State::Failed(reason) => return format!("Failed · {reason}"),
         }
@@ -93,8 +165,18 @@ impl Project {
     ) -> Option<Arc<SweepRecording>> {
         match result {
             Ok(recording) => {
-                self.recordings.push(recording.clone());
-                self.state = State::Analyzing;
+                let index = self.sweeps.len();
+                // Every sweep has a visible swatch, including failed analyses.
+                let color = audio_toolkit_theme::palette::distinct_color(
+                    self.sweeps.iter().map(|item| (item.color, true)),
+                );
+                self.sweeps.push(SweepItem {
+                    recording: recording.clone(),
+                    analysis: Analysis::Pending,
+                    color,
+                });
+                self.selection = Some(index);
+                self.state = State::Analyzing(index);
                 Some(recording)
             }
             Err(error) => {
@@ -107,17 +189,30 @@ impl Project {
         }
     }
 
+    pub fn retry(&mut self) -> Option<Arc<SweepRecording>> {
+        if self.busy() {
+            return None;
+        }
+        let index = self.selection?;
+        let item = &mut self.sweeps[index];
+        if !item.can_retry() {
+            return None;
+        }
+        item.analysis = Analysis::Pending;
+        self.state = State::Analyzing(index);
+        Some(item.recording.clone())
+    }
+
     pub fn analyzed(&mut self, result: Result<Measurement, AnalysisError>) {
-        self.state = match result {
-            Ok(measurement) => {
-                self.latest = Some(Arc::new(measurement));
-                State::Complete
-            }
-            Err(AnalysisError::Truncated) => State::Failed(
-                "The response outlasted the recording. Select a longer tail and choose Capture sweep again.".into(),
-            ),
-            Err(error) => State::Failed(error.to_string()),
+        // A selection change while the worker runs must not redirect its result.
+        let State::Analyzing(index) = self.state else {
+            return;
         };
+        self.sweeps[index].analysis = match result {
+            Ok(measurement) => Analysis::Complete(Arc::new(measurement)),
+            Err(error) => Analysis::Failed(error),
+        };
+        self.state = State::Idle;
     }
 }
 

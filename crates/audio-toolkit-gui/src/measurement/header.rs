@@ -1,4 +1,5 @@
 use super::{traces::magnitude_at, MeasurementWorkspace, View};
+use crate::capture::Analysis;
 use audio_toolkit_analysis::{ChannelRole, Measurement};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
@@ -48,19 +49,20 @@ impl MeasurementWorkspace {
             .justify_center()
             .gap(px(6.))
             .text_color(rgb(THEME.colors.muted));
-        let legend = match &self.project.latest {
-            Some(m) => legend
-                .when(self.project.showing_previous(), |row| {
-                    row.debug_selector(move || format!("previous-{}", tile.pane.key()))
-                        .min_w(px(48.))
-                        .child(if width >= 540. {
-                            "Last successful sweep"
-                        } else {
-                            "Previous"
-                        })
-                })
-                .when(width >= 385., |row| {
-                    row.children(self.legend(m, magnitude, width))
+        let legend = match self.project.selection() {
+            Some(index) => legend
+                .debug_selector(move || format!("{}-sweep-{}", tile.pane.key(), index + 1))
+                .min_w(px(48.))
+                .child(super::project::sweep_name(index))
+                .when(width >= 350., |row| {
+                    match &self.project.sweeps()[index].analysis {
+                        Analysis::Complete(m) if width >= 385. => {
+                            row.children(self.legend(m, magnitude, width))
+                        }
+                        Analysis::Complete(_) => row,
+                        Analysis::Failed(_) => row.child("Analysis failed"),
+                        Analysis::Pending => row.child("Analyzing"),
+                    }
                 }),
             None if width >= 350. => legend
                 .debug_selector(|| "empty-measurement".into())
@@ -110,6 +112,7 @@ impl MeasurementWorkspace {
     }
 
     fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
+        let color = self.trace_color();
         let value = if magnitude {
             magnitude_at(m.transfer_function(), self.cursor_hz).map(|db| format!("{db:+.2} dB"))
         } else {
@@ -117,16 +120,13 @@ impl MeasurementWorkspace {
                 .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))
         };
         [
-            swatch(THEME.colors.signal, false),
+            swatch(color, false),
             div()
                 .min_w_0()
                 .truncate()
                 .text_color(rgb(THEME.colors.text))
                 .child(self.legend_name(m, width)),
-            div()
-                .flex_none()
-                .text_color(rgb(THEME.colors.signal))
-                .children(value),
+            div().flex_none().text_color(rgb(color)).children(value),
         ]
     }
 }

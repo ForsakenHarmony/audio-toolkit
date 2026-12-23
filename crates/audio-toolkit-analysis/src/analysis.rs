@@ -26,6 +26,7 @@ pub struct Measurement {
     response_position: usize,
     transfer_function: Vec<TransferPoint>,
     impulse: Vec<ImpulsePoint>,
+    peak_index: Option<usize>,
 }
 
 impl Measurement {
@@ -43,11 +44,7 @@ impl Measurement {
 
     /// Sample with the greatest absolute amplitude, which may be a reflection.
     pub fn impulse_peak(&self) -> Option<&ImpulsePoint> {
-        self.impulse.iter().max_by(|a, b| {
-            a.relative_amplitude
-                .abs()
-                .total_cmp(&b.relative_amplitude.abs())
-        })
+        self.peak_index.map(|index| &self.impulse[index])
     }
 
     /// The measurement channel supplies the recorded response. The reference
@@ -112,14 +109,7 @@ impl SweepAnalysis {
             return Err(AnalysisError::Truncated);
         }
 
-        // Only delays through the end of the tail have a complete return.
-        // Leave a full recording of padding beyond that interval so negative
-        // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
-        let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
-        if fft_len > self.max_fft_points {
-            return Err(AnalysisError::FftLimit { required: fft_len });
-        }
-
+        // A larger FFT budget can help only if the samples are usable.
         if input.samples.iter().any(|sample| !sample.is_finite()) {
             return Err(AnalysisError::NonFinite);
         }
@@ -129,10 +119,30 @@ impl SweepAnalysis {
             return Err(AnalysisError::NonFinitePlayback);
         }
 
+        // Only delays through the end of the tail have a complete return.
+        // Leave a full recording of padding beyond that interval so negative
+        // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
+        let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
+        if fft_len > self.max_fft_points {
+            return Err(AnalysisError::FftLimit { required: fft_len });
+        }
+
         let (transfer_function, impulse) =
             analyze_samples(sweep, playback, &input.samples, fft_len)?;
 
+        // The project tree displays this for every sweep on every repaint.
+        let peak_index = impulse
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| {
+                a.relative_amplitude
+                    .abs()
+                    .total_cmp(&b.relative_amplitude.abs())
+            })
+            .map(|(index, _)| index);
+
         Ok(Measurement {
+            peak_index,
             source: Arc::clone(source),
             response_position,
             impulse,

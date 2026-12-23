@@ -3,19 +3,40 @@ use crate::capture::Devices;
 use audio_toolkit_shell as shell;
 use audio_toolkit_tiling::Pane;
 use audio_toolkit_ui::tooltip_label;
-use gpui::{div, prelude::*, Context, Div};
+use gpui::{div, prelude::*, px, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn footer(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn footer(
+        &self,
+        inspector_visible: bool,
+        project_visible: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
         let fake = matches!(self.project.setup.devices, Devices::Fake(_));
-        shell::footer(active.map_or("No tiles", Pane::name))
+        let capture_error = self.project.capture_error();
+        let fallback = self
+            .project
+            .selected()
+            .filter(|_| !self.project.busy() && capture_error.is_none());
+        let retry = (!project_visible || self.measurements_collapsed)
+            && fallback.is_some_and(|item| item.can_retry());
+        let error = capture_error.map(str::to_owned).or_else(|| {
+            fallback
+                .filter(|_| !inspector_visible || retry)
+                .and_then(|item| item.error())
+        });
+        // Keep Stop in place when closing a tile changes the active pane's name.
+        let label = div()
+            .when(self.project.can_stop(), |label| label.min_w(px(76.)))
+            .child(active.map_or("No tiles", Pane::name));
+        shell::footer(label)
             .when(
                 self.show_shortcuts
                     && active.is_some()
                     && !self.project.busy()
-                    && !self.project.failed(),
+                    && error.is_none(),
                 |row| {
                     row.when(layout.maximized().is_some(), |row| {
                         row.child(shell::shortcut("Esc", "Restore tile"))
@@ -45,9 +66,9 @@ impl MeasurementWorkspace {
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx))),
                 )
             })
-            .when(self.project.failed(), |row| {
+            .when_some(error, |row, message| {
                 row.child(
-                    shell::status(self.project.status())
+                    shell::status(format!("Failed · {message}"))
                         .id("capture-error")
                         .debug_selector(|| "capture-error".into())
                         .role(gpui::Role::Alert)
@@ -55,8 +76,14 @@ impl MeasurementWorkspace {
                         .truncate(),
                 )
             })
+            .when(retry, |row| {
+                row.child(
+                    audio_toolkit_ui::button("retry-analysis", "Retry analysis")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
+                )
+            })
             .child(div().flex_1())
-            .when(self.project.latest.is_some(), |row| {
+            .when(!self.project.sweeps().is_empty(), |row| {
                 row.child(tooltip_label(
                     "calibration",
                     "Level & timing uncalibrated",

@@ -3,7 +3,8 @@ use audio_toolkit_ui::tooltip;
 use gpui::{canvas, div, prelude::*, px, rgb, rgba, ElementId, PathBuilder};
 use gpui_base::Button;
 
-const WARNING: &str = "The input reached full scale. Reduce the input gain to avoid distortion.";
+pub const CLIPPING_TOOLTIP: &str =
+    "The input reached full scale. Reduce the input gain to avoid distortion.";
 
 /// A small light with a full row-height target for acknowledgment.
 pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
@@ -29,8 +30,8 @@ pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
                         cx.stop_propagation();
                     }
                 })
-                .aria_description(WARNING)
-                .tooltip(tooltip("clip", WARNING))
+                .aria_description(CLIPPING_TOOLTIP)
+                .tooltip(tooltip("clip", CLIPPING_TOOLTIP))
                 .text_color(rgba(0))
                 .hover(|s| s.text_color(rgb(THEME.colors.base)))
                 .focus_visible(|s| s.text_color(rgb(THEME.colors.base)))

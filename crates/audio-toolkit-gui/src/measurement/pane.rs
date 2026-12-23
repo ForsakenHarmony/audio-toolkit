@@ -10,6 +10,8 @@ pub(crate) enum View {
     Magnitude,
     Impulse,
     Capture,
+    Project,
+    Inspector,
 }
 
 pub(super) fn layout() -> Layout<View> {
@@ -29,7 +31,21 @@ pub(super) fn layout() -> Layout<View> {
         |viewport, bounds| bounds.w - (viewport.width * 0.2).clamp(249., 310.),
         [response, leaf(Capture)],
     );
-    Layout::new(controls, TileId(Magnitude as usize))
+    let history = Preset::split(
+        "History",
+        Axis::Y,
+        [90., 190.],
+        |_, bounds| bounds.h * 0.32,
+        [leaf(Project), leaf(Inspector)],
+    );
+    let workspace = Preset::split(
+        "Project",
+        Axis::X,
+        [205., 560.],
+        |viewport, _| (viewport.width * 0.20).clamp(242., 300.),
+        [history, controls],
+    );
+    Layout::new(workspace, TileId(Magnitude as usize))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -49,13 +65,21 @@ impl Default for PlotSettings {
 
 impl Pane for View {
     type Settings = PlotSettings;
-    const ALL: &'static [Self] = &[Self::Magnitude, Self::Impulse, Self::Capture];
+    const ALL: &'static [Self] = &[
+        Self::Magnitude,
+        Self::Impulse,
+        Self::Capture,
+        Self::Project,
+        Self::Inspector,
+    ];
 
     fn name(self) -> &'static str {
         match self {
             Self::Magnitude => "Magnitude",
             Self::Impulse => "Impulse",
             Self::Capture => "Capture",
+            Self::Project => "Project",
+            Self::Inspector => "Inspector",
         }
     }
 
@@ -64,11 +88,13 @@ impl Pane for View {
             Self::Magnitude => "magnitude",
             Self::Impulse => "impulse",
             Self::Capture => "capture",
+            Self::Project => "project",
+            Self::Inspector => "inspector",
         }
     }
 
     fn extend_under_header(self) -> bool {
-        self != Self::Capture
+        matches!(self, Self::Magnitude | Self::Impulse)
     }
 }
 
@@ -131,6 +157,8 @@ impl Host for MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         match tile.pane {
+            View::Project => frame.child(self.project_tree(tile.id, rect, cx)),
+            View::Inspector => frame.child(self.inspector(rect.w)),
             View::Capture => frame.child(self.panel(tile.id, window, cx)),
             View::Magnitude => frame.child(self.magnitude(tile, rect, cx)),
             View::Impulse => frame.child(self.impulse(tile)),
@@ -150,6 +178,15 @@ impl Host for MeasurementWorkspace {
                 "{:.3} s",
                 self.project.setup.duration_seconds()
             ))),
+            View::Project => head.child(header::badge(match self.project.sweeps().len() {
+                1 => "1 sweep".to_owned(),
+                count => format!("{count} sweeps"),
+            })),
+            View::Inspector => head.child(header::badge(
+                self.project
+                    .selection()
+                    .map_or_else(String::new, super::project::sweep_name),
+            )),
             _ => self.plot_header(head, tile, rect.w, cx),
         }
     }
