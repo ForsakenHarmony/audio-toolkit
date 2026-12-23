@@ -1,6 +1,6 @@
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::tooltip;
-use gpui::{div, prelude::*, px, rgb, rgba, ElementId};
+use gpui::{canvas, div, prelude::*, px, rgb, rgba, ElementId, PathBuilder};
 use gpui_base::Button;
 
 const WARNING: &str = "The input reached full scale. Reduce the input gain to avoid distortion.";
@@ -32,23 +32,40 @@ pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
                 .aria_description(WARNING)
                 .tooltip(tooltip("clip", WARNING))
                 .text_color(rgba(0))
-                .text_size(px(THEME.font.small))
-                .font_weight(THEME.font.bold)
                 .hover(|s| s.text_color(rgb(THEME.colors.base)))
                 .focus_visible(|s| s.text_color(rgb(THEME.colors.base)))
         })
         .child(
             div()
-                .absolute()
                 .size(px(8.))
                 .rounded(px(THEME.radius.small))
                 .bg(rgb(if lit {
                     THEME.meter.clip
                 } else {
                     THEME.colors.base
-                })),
+                }))
+                .when(lit, |light| light.child(clear_mark())),
         )
-        .when(lit, |button| {
-            button.child(div().relative().bottom(px(1.)).child("×"))
-        })
+}
+
+fn clear_mark() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |bounds, (), window, _| {
+            let color = window.text_style().color;
+            if color.a == 0. {
+                return;
+            }
+            let inset = bounds.inset(px(2.));
+            let mut cross = PathBuilder::stroke(px(1.4));
+            cross.move_to(inset.origin);
+            cross.line_to(inset.bottom_right());
+            cross.move_to(inset.top_right());
+            cross.line_to(inset.bottom_left());
+            if let Ok(path) = cross.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .size_full()
 }
