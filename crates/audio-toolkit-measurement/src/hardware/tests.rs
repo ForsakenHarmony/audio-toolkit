@@ -36,6 +36,10 @@ fn unavailable_host_fails_without_falling_back_to_default() {
     }
 }
 
+fn verified() -> CpalBackend {
+    CpalBackend::with_verified_core_audio_uid("usb".into())
+}
+
 fn host() -> Host {
     let layout = |format| {
         SupportedStreamConfigRange::new(
@@ -51,20 +55,34 @@ fn host() -> Host {
         vec![Device {
             id: "usb".into(),
             name: "USB interface".into(),
-            interface: InterfaceType::Usb,
+            interface: InterfaceType::Unknown,
             input: Ok(vec![layout(SampleFormat::I32)]),
             output: Ok(vec![layout(SampleFormat::F32)]),
         }],
     )
 }
 
+const RATE: u32 = 1_000;
+const FRAMES: usize = 6_200; // 100 ms lead-in, five seconds, 1100 ms tail.
+const PREFILL: usize = 1_024;
+const OUTPUT_FRAMES: usize = PREFILL + FRAMES;
+const OUTPUT_SAMPLES: usize = OUTPUT_FRAMES.div_ceil(256) * 256 * 2;
+
+#[derive(Default, Clone, Copy)]
+enum Scenario {
+    #[default]
+    Loopback,
+    Stop,
+    LatePlayback,
+    StartFailure,
+}
+
 #[derive(Default)]
 struct Driver {
     control: Option<CaptureControl>,
-    stop_on_start: bool,
-    delayed: bool,
+    scenario: Scenario,
     closed: Rc<RefCell<Vec<Progress>>>,
-    playback: Option<std::thread::JoinHandle<Vec<f32>>>,
+    playback: Rc<RefCell<Option<std::thread::JoinHandle<Vec<f32>>>>>,
 }
 
 struct Handle {
@@ -84,7 +102,12 @@ impl Drop for Handle {
 
 impl StreamTrait for Handle {
     fn play(&self) -> Result<(), cpal::Error> {
-        self.start.borrow_mut().take().unwrap()();
+        let start = self
+            .start
+            .borrow_mut()
+            .take()
+            .ok_or(cpal::ErrorKind::DeviceNotAvailable)?;
+        start();
         Ok(())
     }
     fn pause(&self) -> Result<(), cpal::Error> {
@@ -108,38 +131,55 @@ impl DuplexBackend for Driver {
         required: RequiredChannels,
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
-        let mut adc = None;
-        CpalBackend::default()
+        let ready = Rc::new(RefCell::new(None));
+        verified()
             .open(&host(), config, required, |_, layout, format, callbacks| {
-                assert_eq!(layout.sample_rate, 300);
+                assert_eq!(layout.sample_rate, RATE);
                 assert_eq!(layout.channels, 2);
                 assert_eq!(layout.buffer_size, BufferSize::Fixed(256));
+                let ready = ready.clone();
                 let start: Box<dyn FnOnce()> = match callbacks {
                     Callbacks::Input(mut input) => {
                         assert_eq!(format, SampleFormat::I32);
-                        if self.stop_on_start || self.delayed {
-                            let stop = self.stop_on_start.then(|| control.clone());
-                            Box::new(move || {
-                                if let Some(control) = stop {
-                                    control.stop();
-                                }
-                                input.capture(&[0_i32; 5260], Duration::ZERO);
-                            })
-                        } else {
-                            adc = Some(input);
-                            Box::new(|| {})
+                        let scenario = self.scenario;
+                        let playback = self.playback.clone();
+                        let control = control.clone();
+                        if matches!(scenario, Scenario::StartFailure) {
+                            return Ok(Handle {
+                                start: RefCell::new(None),
+                                closed: self.closed.clone(),
+                                control,
+                            });
                         }
+                        Box::new(move || {
+                            let output = ready
+                                .borrow_mut()
+                                .take()
+                                .expect("output must start before capture");
+                            match scenario {
+                                Scenario::Loopback => {
+                                    *playback.borrow_mut() =
+                                        Some(std::thread::spawn(move || loopback(input, output)));
+                                }
+                                Scenario::Stop => control.stop(),
+                                Scenario::LatePlayback => {
+                                    input.capture(&[0_i32; FRAMES * 2], Duration::ZERO)
+                                }
+                                Scenario::StartFailure => unreachable!(),
+                            }
+                        })
                     }
-                    Callbacks::Output(_) if self.stop_on_start || self.delayed => Box::new(|| {}),
-                    Callbacks::Output(output) => {
+                    Callbacks::Output(mut output) => {
                         assert_eq!(format, SampleFormat::F32);
-                        let input = adc.take().unwrap();
-                        let (send, receive) = std::sync::mpsc::channel();
-                        self.playback = Some(std::thread::spawn(move || {
-                            receive.recv_timeout(Duration::from_secs(2)).unwrap();
-                            loopback(input, output)
-                        }));
-                        Box::new(move || send.send(()).unwrap())
+                        Box::new(move || {
+                            // A long startup cannot consume prefill or the sweep.
+                            for _ in 0..20 {
+                                let mut silence = [99_f32; 512];
+                                output.render(&mut silence, Duration::ZERO);
+                                assert_eq!(silence, [0.; 512]);
+                            }
+                            *ready.borrow_mut() = Some(output);
+                        })
                     }
                 };
                 Ok(Handle {
@@ -154,13 +194,13 @@ impl DuplexBackend for Driver {
 
 fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> {
     // The input device starts 32 frames before playback.
-    let mut data = vec![99.; 7400];
+    let mut data = vec![99.; OUTPUT_SAMPLES];
     input.capture(&[0_i32; 64], Duration::from_secs(8));
     for (i, chunk) in data.chunks_mut(512).enumerate() {
         // Let the coordinator submit the next block before
         // the simulated device consumes the previous one.
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while output.queued_frames() < (3654 - i * 256).min(256) {
+        while output.queued_frames() < (OUTPUT_FRAMES - i * 256).min(256) {
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
@@ -185,13 +225,13 @@ fn sweep() -> SweepCapture {
     };
     SweepCapture::new(SweepCaptureSettings {
         stream: DuplexConfig {
-            rate_hz: 300,
+            rate_hz: RATE,
             ..request()
         },
         output: channel.clone(),
         inputs: vec![channel],
         sweep: SweepSettings {
-            tail: Duration::from_millis(3667),
+            tail: Duration::from_millis(1100),
             ..SweepSettings::default()
         },
     })
@@ -206,12 +246,12 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
     };
 
     let recording = job.run(&mut driver).unwrap();
-    let output = driver.playback.unwrap().join().unwrap();
+    let output = driver.playback.borrow_mut().take().unwrap().join().unwrap();
 
     assert_eq!(*driver.closed.borrow(), [Progress::Finishing; 2]);
     assert_eq!(recording.inputs().len(), 1);
     let samples = &recording.inputs()[0].samples;
-    assert_eq!(samples.len(), 2630);
+    assert_eq!(samples.len(), FRAMES);
     assert!(samples[..1056].iter().all(|&sample| sample == 0.));
     assert!(samples[1056..]
         .iter()
@@ -220,7 +260,7 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
     assert!(!recording.inputs()[0].reached_full_scale);
     let streams = recording.streams();
     assert_eq!(streams.input.device_description, "USB interface");
-    assert_eq!(streams.input.rate_hz, 300);
+    assert_eq!(streams.input.rate_hz, RATE);
     assert_eq!(streams.input.format, "i32");
     assert_eq!(streams.output.buffer_frames, Some(256));
     assert_eq!(
@@ -231,9 +271,9 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
         streams.output.first_sample_time,
         Some(Duration::from_secs(4))
     );
-    assert_eq!(streams.minimum_round_trip_frames, Some(1024));
-    let mut expected = vec![0.; 7400];
-    for (frame, sample) in expected[2048..]
+    assert_eq!(streams.minimum_round_trip_frames, Some(1056));
+    let mut expected = vec![0.; OUTPUT_SAMPLES];
+    for (frame, sample) in expected[2 * PREFILL..]
         .as_chunks_mut::<2>()
         .0
         .iter_mut()
@@ -249,7 +289,7 @@ fn stop_during_capture_closes_both_streams_without_draining() {
     let job = sweep();
     let mut driver = Driver {
         control: Some(job.control()),
-        stop_on_start: true,
+        scenario: Scenario::Stop,
         ..Driver::default()
     };
 
@@ -283,8 +323,6 @@ fn rechecks_the_route_before_opening_either_stream() {
         Failure::Route(RouteError::Rate("Input", 192_000))
     ));
 
-    snapshot.devices[0].interface = InterfaceType::Unknown;
-
     let unverified = rejected(&snapshot, &request());
 
     assert!(matches!(unverified, Failure::Unverified));
@@ -304,8 +342,11 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
     let closed = Rc::new(RefCell::new(Vec::new()));
     let control = sweep().control();
 
-    let result = CpalBackend::default().open(&host(), &request(), STEREO, |_, _, _, callbacks| {
-        match callbacks {
+    let result = verified().open(
+        &host(),
+        &request(),
+        STEREO,
+        |_, _, _, callbacks| match callbacks {
             Callbacks::Input(_) => Ok(Handle {
                 start: RefCell::new(None),
                 closed: closed.clone(),
@@ -315,8 +356,8 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
                 "open output",
                 cpal::ErrorKind::DeviceBusy.into(),
             )),
-        }
-    });
+        },
+    );
 
     assert_eq!(*closed.borrow(), [Progress::Ready]);
     let Err(error) = result else {
@@ -334,7 +375,7 @@ fn acquisition_cannot_succeed_if_the_sweep_has_not_reached_playback() {
     let job = sweep();
     let mut driver = Driver {
         control: Some(job.control()),
-        delayed: true,
+        scenario: Scenario::LatePlayback,
         ..Driver::default()
     };
 
@@ -358,7 +399,7 @@ fn prefill_rounds_up_to_cover_ten_milliseconds() {
     };
     let control = sweep().control();
 
-    let stream = CpalBackend::default()
+    let stream = verified()
         .open(&host(), &config, STEREO, |_, _, _, _| {
             Ok(Handle {
                 start: RefCell::new(None),
@@ -369,4 +410,41 @@ fn prefill_rounds_up_to_cover_ten_milliseconds() {
         .unwrap();
 
     assert_eq!(stream.streams().minimum_round_trip_frames, Some(1103));
+}
+
+#[test]
+fn confirmation_for_a_different_core_audio_uid_cannot_authorize_playback() {
+    let backend = CpalBackend::with_verified_core_audio_uid("another-device".into());
+
+    let result = backend.open(
+        &host(),
+        &request(),
+        STEREO,
+        |_, _, _, _| -> Result<Handle, _> { panic!("opened unverified device") },
+    );
+
+    assert!(matches!(
+        result,
+        Err(CpalError {
+            failure: Failure::Unverified,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn failed_input_start_releases_both_handles_and_reports_the_driver_error() {
+    let job = sweep();
+    let mut driver = Driver {
+        control: Some(job.control()),
+        scenario: Scenario::StartFailure,
+        ..Driver::default()
+    };
+
+    let result = job.run(&mut driver);
+
+    assert_eq!(driver.closed.borrow().len(), 2);
+    assert!(matches!(result, Err(CaptureError::Backend(CpalError {
+        failure: Failure::Native("start input", e), ..
+    })) if e.kind() == cpal::ErrorKind::DeviceNotAvailable));
 }

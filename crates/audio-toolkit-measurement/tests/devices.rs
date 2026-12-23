@@ -281,3 +281,38 @@ fn named_and_numeric_alsa_card_ids_may_describe_the_same_interface() {
         assert!(error.to_string().contains("numeric"), "{error}");
     }
 }
+
+#[test]
+fn route_prefers_high_resolution_pcm_over_the_first_alsa_format() {
+    let id = "hw:CARD=1,DEV=0";
+    let mut device = device(id);
+    let layouts = [SampleFormat::U8, SampleFormat::I16, SampleFormat::I32].map(|format| {
+        SupportedStreamConfigRange::new(2, 48_000, 48_000, *stereo().buffer_size(), format)
+    });
+    device.input = Ok(layouts.to_vec());
+    device.output = Ok(layouts[..2].to_vec());
+    let host = Host::new("ALSA", vec![device]);
+
+    let route = host.route(id, id, 48_000, CHANNELS).unwrap();
+
+    assert_eq!(route.input.sample_format(), SampleFormat::I32);
+    assert_eq!(route.output.sample_format(), SampleFormat::I16);
+}
+
+#[test]
+fn eight_bit_output_cannot_play_the_quietest_sweep() {
+    for format in [SampleFormat::I8, SampleFormat::U8] {
+        let caps = Ok(vec![SupportedStreamConfigRange::new(
+            2,
+            48_000,
+            48_000,
+            *stereo().buffer_size(),
+            format,
+        )]);
+        let host = with_caps("Output", caps);
+
+        let result = host.route("uid", "uid", 48_000, CHANNELS);
+
+        assert!(matches!(result, Err(RouteError::Capabilities("Output", _))));
+    }
+}

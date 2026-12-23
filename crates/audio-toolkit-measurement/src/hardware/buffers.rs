@@ -17,9 +17,16 @@ struct Window {
     output_end: usize,
 }
 
+pub(super) struct PlaybackStart {
+    pub timestamp: Duration,
+    pub captured_frames: usize,
+}
+
 pub(super) struct Status {
     pub capture: OnceLock<Duration>,
-    pub playback: OnceLock<Duration>,
+    pub playback: OnceLock<PlaybackStart>,
+    captured: AtomicUsize,
+    output_ready: AtomicBool,
     failed: AtomicBool,
     error: OnceLock<Failure>,
     window: OnceLock<Window>,
@@ -41,7 +48,7 @@ pub(super) struct Worker {
     input: Consumer<(f32, bool)>,
     output: Producer<f32>,
     control: Option<CaptureControl>,
-    prefill: usize,
+    pub prefill: usize,
     received: usize,
 }
 
@@ -49,7 +56,6 @@ pub(super) struct Input {
     pub status: Arc<Status>,
     channels: usize,
     samples: Producer<(f32, bool)>,
-    captured: usize,
 }
 
 pub(super) struct Output {
@@ -62,6 +68,8 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
     let status = Arc::new(Status {
         capture: OnceLock::new(),
         playback: OnceLock::new(),
+        captured: AtomicUsize::new(0),
+        output_ready: AtomicBool::new(false),
         failed: AtomicBool::new(false),
         error: OnceLock::new(),
         window: OnceLock::new(),
@@ -84,7 +92,6 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
             status: status.clone(),
             channels: inputs,
             samples: send,
-            captured: 0,
         },
         Output {
             status,
@@ -102,14 +109,17 @@ impl Input {
         }
         let mut frames = data.len() / self.channels;
         if let Some(window) = self.status.window.get() {
-            frames = frames.min(window.input_end - self.captured);
+            let captured = self.status.captured.load(Ordering::Relaxed);
+            frames = frames.min(window.input_end - captured);
             if frames == 0 {
                 return;
             }
             // Check here, while the final input callback is running. By the
             // time the worker reads the block playback may have caught up.
-            self.captured += frames;
-            if self.captured == window.input_end
+            self.status
+                .captured
+                .store(captured + frames, Ordering::Release);
+            if captured + frames == window.input_end
                 && self.status.rendered.load(Ordering::Acquire) < window.stimulus_end
             {
                 self.status.fail(Failure::LatePlayback);
@@ -143,13 +153,27 @@ impl Output {
             return;
         }
         // Never start the reference timeline before the ADC has supplied audio.
-        if self.status.capture.get().is_none() || self.status.failed.load(Ordering::Acquire) {
+        if self.status.capture.get().is_none() {
+            self.status.output_ready.store(true, Ordering::Release);
             return;
         }
-        self.status.playback.get_or_init(|| timestamp);
+        if self.status.failed.load(Ordering::Acquire) {
+            return;
+        }
+        self.status.playback.get_or_init(|| PlaybackStart {
+            timestamp,
+            captured_frames: self.status.captured.load(Ordering::Acquire),
+        });
         let rendered = self.status.rendered.load(Ordering::Relaxed);
         let mut frames = data.len() / self.channels;
         if let Some(window) = self.status.window.get() {
+            // Samples already captured cannot contain output we have yet to
+            // submit, even if a large callback empties the queue in one go.
+            let captured = self.status.captured.load(Ordering::Acquire);
+            if window.stimulus_end.saturating_sub(rendered) > window.input_end - captured {
+                self.status.fail(Failure::LatePlayback);
+                return;
+            }
             frames = frames.min(window.output_end - rendered);
         }
         let Ok(chunk) = self.samples.read_chunk(frames * self.channels) else {
@@ -173,6 +197,12 @@ impl Worker {
             stimulus_end: self.prefill + frames - tail,
             output_end: self.prefill + frames,
         });
+    }
+
+    pub fn wait_for_output_start(&self) -> Result<(), Failure> {
+        self.wait("output startup", |worker| {
+            worker.status.output_ready.load(Ordering::Acquire)
+        })
     }
 
     pub fn send(&mut self, data: &[f32]) -> Result<(), Failure> {
@@ -330,14 +360,14 @@ mod tests {
     #[test]
     fn final_output_can_cross_the_end_before_the_last_input_arrives() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
-        worker.configure(4, 2, &CaptureControl::new());
-        worker.send(&[0.25, 0.5, 0., 0.]).unwrap();
+        worker.configure(5, 3, &CaptureControl::new());
+        worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16], Duration::ZERO);
         let mut native = [99_f32; 8];
 
         output.render(&mut native, Duration::ZERO);
-        input.capture(&[0_i16; 3], Duration::ZERO);
-        let result = worker.receive(&mut InputBlock::new(&mut [0.; 4], &mut [false]));
+        input.capture(&[0_i16; 4], Duration::ZERO);
+        let result = worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]));
 
         result.unwrap();
         assert_eq!(native, [0., 0., 0.25, 0.5, 0., 0., 0., 0.]);
@@ -347,16 +377,16 @@ mod tests {
     fn stop_interrupts_the_wait_for_a_stalled_output_tail() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
         let control = CaptureControl::new();
-        worker.configure(4, 2, &control);
-        worker.send(&[0.25, 0.5, 0., 0.]).unwrap();
+        worker.configure(5, 3, &control);
+        worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
         input.capture(&[0_i16], Duration::ZERO);
         output.render(&mut [0_f32; 4], Duration::ZERO);
-        input.capture(&[0_i16; 3], Duration::ZERO);
+        input.capture(&[0_i16; 4], Duration::ZERO);
 
         let waiting = std::thread::spawn(move || {
-            worker.receive(&mut InputBlock::new(&mut [0.; 4], &mut [false]))
+            worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]))
         });
-        // Wait until the worker has consumed all four input samples.
+        // Wait until the worker has consumed all five input samples.
         let deadline = Instant::now() + Duration::from_secs(2);
         while input.samples.slots() != input.samples.buffer().capacity() {
             assert!(Instant::now() < deadline);
@@ -388,5 +418,21 @@ mod tests {
         publisher.join().unwrap();
 
         assert!(matches!(result, Err(Failure::Native(_, e)) if e.kind() == cpal::ErrorKind::Xrun));
+    }
+
+    #[test]
+    fn late_playback_cannot_catch_up_by_requesting_one_large_block() {
+        let (mut worker, mut input, mut output) = buffers(1, 1, 2);
+        worker.configure(6, 3, &CaptureControl::new());
+        worker.send(&[0.5, 0.5, 0.5, 0., 0., 0.]).unwrap();
+        input.capture(&[0_i16; 5], Duration::ZERO);
+
+        let mut native = [99_f32; 8];
+        output.render(&mut native, Duration::ZERO);
+        input.capture(&[0_i16], Duration::ZERO);
+        let result = worker.receive(&mut InputBlock::new(&mut [0.; 6], &mut [false]));
+
+        assert!(matches!(result, Err(Failure::LatePlayback)));
+        assert_eq!(native, [0.; 8]);
     }
 }

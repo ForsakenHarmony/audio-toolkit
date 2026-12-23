@@ -39,7 +39,7 @@ pub enum Failure {
     ShortTransfer(&'static str),
     #[error("input overrun")]
     Overrun,
-    #[error("input ended before the sweep reached the output callback")]
+    #[error("recording window cannot cover the remaining sweep playback")]
     LatePlayback,
     #[error("capture stopped while waiting for audio")]
     Stopped,
@@ -260,12 +260,15 @@ impl CpalStream {
 
         self.worker.send(output)?;
         if !self.started {
-            self.input
-                .play()
-                .map_err(|e| Failure::Native("start input", e))?;
+            // Warm up the output device in silence. Starting input first can
+            // fill the queues while a slow driver is starting playback.
             self.output
                 .play()
                 .map_err(|e| Failure::Native("start output", e))?;
+            self.worker.wait_for_output_start()?;
+            self.input
+                .play()
+                .map_err(|e| Failure::Native("start input", e))?;
             self.started = true;
         }
         self.worker.receive(input)?;
@@ -275,7 +278,10 @@ impl CpalStream {
 
     fn update_times(&mut self) {
         self.info.input.first_sample_time = self.worker.status.capture.get().copied();
-        self.info.output.first_sample_time = self.worker.status.playback.get().copied();
+        if let Some(start) = self.worker.status.playback.get() {
+            self.info.output.first_sample_time = Some(start.timestamp);
+            self.info.minimum_round_trip_frames = Some(self.worker.prefill + start.captured_frames);
+        }
     }
 
     fn error(&self, failure: Failure) -> CpalError {

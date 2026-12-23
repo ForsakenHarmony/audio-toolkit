@@ -26,9 +26,9 @@ pub(super) fn resolve(
     let mut snapshot = Host::new(host_id.name(), vec![]);
     let mut handles = HashMap::new();
     for device in devices {
-        let id = device
-            .id()
-            .map_err(|e| Failure::Native("identify device", e))?;
+        // An unrelated device can disappear during enumeration. A missing
+        // selected ID will still fail the route check below.
+        let Ok(id) = device.id() else { continue };
         let input = id.id() == config.input_device;
         let output = id.id() == config.output_device;
         if !input && !output {

@@ -104,6 +104,16 @@ impl Host {
             _ => return Err(RouteError::Ambiguous(self.name.clone())),
         }
 
+        let input_layout = select(&input.input, "Input", rate_hz, channels.highest_input)?;
+        let output_layout = select(&output.output, "Output", rate_hz, channels.highest_output)?;
+        // At −60 dBFS every sample truncates to silence in eight-bit PCM.
+        if output_layout.sample_format().bits_per_sample() < 16 {
+            return Err(RouteError::Capabilities(
+                "Output",
+                "sweep playback needs at least 16-bit PCM".into(),
+            ));
+        }
+
         Ok(Route {
             check_physical_routing: self.name == "CoreAudio"
                 && input.interface == InterfaceType::Unknown,
@@ -114,8 +124,8 @@ impl Host {
                 output_device: output.id.clone(),
                 rate_hz,
             },
-            input: select(&input.input, "Input", rate_hz, channels.highest_input)?,
-            output: select(&output.output, "Output", rate_hz, channels.highest_output)?,
+            input: input_layout,
+            output: output_layout,
         })
     }
 }
@@ -173,12 +183,26 @@ fn select(
     if matching.peek().is_none() {
         return Err(RouteError::Channel(direction, u32::from(index) + 1, rate));
     }
-    matching.find(known_buffer).ok_or_else(|| {
-        RouteError::Capabilities(
-            direction,
-            "missing or invalid buffer limits for this channel and rate".into(),
-        )
-    })
+    // ALSA can enumerate 8-bit PCM first. Prefer precision for quiet sweeps,
+    // then the narrowest layout that includes the requested channel.
+    matching
+        .filter(known_buffer)
+        .min_by_key(|layout| {
+            use std::cmp::Reverse;
+            let format = layout.sample_format();
+            (
+                Reverse(format.bits_per_sample().min(32)),
+                Reverse(format.is_float()),
+                layout.channels(),
+                format.sample_size(),
+            )
+        })
+        .ok_or_else(|| {
+            RouteError::Capabilities(
+                direction,
+                "missing or invalid buffer limits for this channel and rate".into(),
+            )
+        })
 }
 
 // CPAL enumerates physical PCMs in this form, alongside arbitrary plugin hints.
