@@ -4,7 +4,7 @@
 
 Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. Measurement starts empty. The separate demo runs on simulated data.
 
-The project uses `jj` for version control. Keep workspace state and interactions in `audio-toolkit-gui`, headless capture and analysis in `audio-toolkit-measurement`, and the simulated comparison workspace in `audio-toolkit-demo`. Keep reusable rendering and controls in their respective libraries.
+The project uses `jj` for version control. Keep Measurement workspace state and commands in `audio-toolkit-gui`, headless capture and analysis in `audio-toolkit-measurement`, and the simulated comparison workspace in `audio-toolkit-demo`.
 
 ## Build & Run
 
@@ -38,7 +38,11 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 ## GPUI Framework Notes
 
-For now, use `audio-toolkit-demo` as the reference for new UI features. Check the closest example for layout, styling and interactions. Reuse shared components or extract them from the demo into the appropriate library. Keep simulated data and demo-specific commands in the demo.
+Use `audio-toolkit-demo` as the reference for new UI features. Check the closest example for layout, styling and interactions. Reuse existing shared components. If a control you need lives only in the demo, extract it into a shared crate and use it in both apps. Keep simulated data and demo-specific commands in the demo.
+
+Follow [ADR-0001](docs/adr/0001-share-desktop-components-with-the-demo.md). `audio-toolkit-gui` and `audio-toolkit-demo` choose what to show, where it goes and which commands run. Shared components own their styling, keyboard and pointer behavior, focus and accessibility. If both apps would need the same padding, hover state or keyboard handling, put it in the component.
+
+Put reusable controls and tooltips in `audio-toolkit-ui`, title bar and footer elements in `audio-toolkit-shell`, tile header controls in `audio-toolkit-tiling` and plot rendering in `audio-toolkit-plots`. For example, Measurement decides when **Stop** appears and what it cancels. The shell renders the footer shortcut, makes it reachable by Tab and styles its focus state.
 
 For GPUI work, keep render code declarative and stateful view logic inside entity-backed types. Prefer `Render` for stateful views and `RenderOnce` for stateless reusable pieces. Call `cx.notify()` after state changes that should repaint, and use `cx.listener(...)` when element callbacks need to reach entity methods.
 
