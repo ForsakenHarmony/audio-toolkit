@@ -14,7 +14,7 @@ mod sweep;
 
 pub use backend::*;
 pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
-pub use control::{CaptureControl, Progress};
+pub use control::{CaptureControl, CaptureProgress, InputLevel, Progress};
 pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
 pub use input_block::{float_reaches_full_scale, InputBlock};
 pub use recording::*;

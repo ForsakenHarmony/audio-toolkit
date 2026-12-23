@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/audio-toolkit-audio-ui",
+    "crates/audio-toolkit-units",
     "crates/audio-toolkit",
     "crates/audio-toolkit-gui",
     "crates/audio-toolkit-analysis",
@@ -22,6 +24,8 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+audio-toolkit-audio-ui = { path = "crates/audio-toolkit-audio-ui" }
+audio-toolkit-units = { path = "crates/audio-toolkit-units" }
 audio-toolkit-cpal = { path = "crates/audio-toolkit-cpal" }
 audio-toolkit-analysis = { path = "crates/audio-toolkit-analysis" }
 audio-toolkit-measurement = { path = "crates/audio-toolkit-measurement" }

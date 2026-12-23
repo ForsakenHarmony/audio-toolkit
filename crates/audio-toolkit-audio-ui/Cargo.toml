@@ -1,0 +1,13 @@
+[package]
+name = "audio-toolkit-audio-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+audio-toolkit-theme.workspace = true
+audio-toolkit-ui.workspace = true
+audio-toolkit-units.workspace = true
+gpui.workspace = true
+gpui-base = { version = "1", default-features = false, features = ["gpui-fast"] }

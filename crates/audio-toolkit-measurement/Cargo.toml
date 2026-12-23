@@ -6,4 +6,5 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+audio-toolkit-units.workspace = true
 thiserror = "2"

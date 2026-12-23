@@ -1,3 +1,4 @@
+use audio_toolkit_units::SamplePeak;
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -55,8 +56,8 @@ pub struct SweepCapture {
 impl SweepCapture {
     pub fn new(settings: SweepCaptureSettings) -> Self {
         Self {
+            control: CaptureControl::new(settings.inputs.len()),
             settings,
-            control: CaptureControl::new(),
         }
     }
 
@@ -169,12 +170,12 @@ fn record_blocks<S: DuplexStream>(
     let mut input_samples = vec![0.; block_frames * input_channels];
     let mut full_scale = vec![false; input_channels];
 
-    for (block, playback_block) in playback.chunks_mut(block_frames).enumerate() {
-        let frames = block * block_frames;
-        if !control.advance(Progress::Recording { frames, total }) {
-            return Err(CaptureError::Cancelled);
-        }
+    let mut frames = 0;
+    if !control.advance(Progress::Recording { frames, total }) {
+        return Err(CaptureError::Cancelled);
+    }
 
+    for playback_block in playback.chunks_mut(block_frames) {
         generator.render(playback_block);
 
         let frame_count = playback_block.len();
@@ -199,11 +200,19 @@ fn record_blocks<S: DuplexStream>(
         }
 
         inputs.append(&input);
+        frames += frame_count;
+        if !control.publish_block(
+            Progress::Recording { frames, total },
+            SamplePeak::measure(playback_block),
+            &inputs.levels,
+        ) {
+            return Err(CaptureError::Cancelled);
+        }
     }
 
+    stream.drain_output().map_err(CaptureError::Backend)?;
     if !control.advance(Progress::Finishing) {
         return Err(CaptureError::Cancelled);
     }
-
     Ok(())
 }

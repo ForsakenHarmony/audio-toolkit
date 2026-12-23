@@ -1,4 +1,4 @@
-use crate::devices::Device;
+use crate::{devices::Device, sample::InputSample};
 use audio_toolkit_measurement::{
     CaptureControl, CaptureError, Channel, Progress, SweepCapture, SweepCaptureSettings,
     SweepSettings,
@@ -42,6 +42,10 @@ fn verified() -> CpalBackend {
 }
 
 fn host() -> Host {
+    host_with_input(SampleFormat::I32)
+}
+
+fn host_with_input(format: SampleFormat) -> Host {
     let layout = |format| {
         SupportedStreamConfigRange::new(
             2,
@@ -57,7 +61,7 @@ fn host() -> Host {
             id: "usb".into(),
             name: "USB interface".into(),
             interface: InterfaceType::Unknown,
-            input: Ok(vec![layout(SampleFormat::I32)]),
+            input: Ok(vec![layout(format)]),
             output: Ok(vec![layout(SampleFormat::F32)]),
         }],
     )
@@ -77,13 +81,15 @@ const OUTPUT_SAMPLES: usize = OUTPUT_FRAMES.div_ceil(256) * 256 * 2;
 enum Scenario {
     #[default]
     Loopback,
+    StopDuringDrain,
     Stop,
     LatePlayback,
     StartFailure,
 }
 
 #[derive(Default)]
-struct Driver {
+struct Driver<T> {
+    last_sample: Option<T>,
     control: Option<CaptureControl>,
     scenario: Scenario,
     closed: Rc<RefCell<Vec<Progress>>>,
@@ -126,7 +132,10 @@ impl StreamTrait for Handle {
     }
 }
 
-impl DuplexBackend for Driver {
+impl<T> DuplexBackend for Driver<T>
+where
+    T: InputSample + cpal::SizedSample + cpal::FromSample<f32> + Send + 'static,
+{
     type Error = CpalError;
     type Stream = CpalStream;
 
@@ -137,15 +146,17 @@ impl DuplexBackend for Driver {
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
         let ready = Rc::new(RefCell::new(None));
+        let host = host_with_input(T::FORMAT);
         verified()
-            .open(&host(), config, required, |_, layout, format, callbacks| {
+            .open(&host, config, required, |_, layout, format, callbacks| {
                 assert_eq!(layout.sample_rate, RATE);
                 assert_eq!(layout.channels, 2);
                 assert_eq!(layout.buffer_size, BufferSize::Fixed(256));
                 let ready = ready.clone();
                 let start: Box<dyn FnOnce()> = match callbacks {
                     Callbacks::Input(mut input) => {
-                        assert_eq!(format, SampleFormat::I32);
+                        assert_eq!(format, T::FORMAT);
+                        let last_sample = self.last_sample;
                         let scenario = self.scenario;
                         let playback = self.playback.clone();
                         let control = control.clone();
@@ -162,13 +173,16 @@ impl DuplexBackend for Driver {
                                 .take()
                                 .expect("output must start before capture");
                             match scenario {
-                                Scenario::Loopback => {
-                                    *playback.borrow_mut() =
-                                        Some(std::thread::spawn(move || loopback(input, output)));
+                                Scenario::Loopback | Scenario::StopDuringDrain => {
+                                    let stop = matches!(scenario, Scenario::StopDuringDrain)
+                                        .then_some(control);
+                                    *playback.borrow_mut() = Some(std::thread::spawn(move || {
+                                        loopback(input, output, last_sample, stop)
+                                    }));
                                 }
                                 Scenario::Stop => control.stop(),
                                 Scenario::LatePlayback => {
-                                    input.capture(&[0_i32; FRAMES * 2], input_at(0))
+                                    input.capture(&[T::EQUILIBRIUM; FRAMES * 2], input_at(0))
                                 }
                                 Scenario::StartFailure => unreachable!(),
                             }
@@ -213,10 +227,15 @@ pub(super) fn output_at(ms: u64) -> cpal::OutputStreamTimestamp {
     }
 }
 
-fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> {
+fn loopback<T: InputSample + cpal::Sample + cpal::FromSample<f32>>(
+    mut input: buffers::Input,
+    mut output: buffers::Output,
+    last_sample: Option<T>,
+    stop_during_drain: Option<CaptureControl>,
+) -> Vec<f32> {
     // At 1 kHz each frame is one millisecond. The DAC holds another ten frames.
     let mut data = vec![99.; OUTPUT_SAMPLES];
-    input.capture(&[0_i32; INPUT_START_FRAMES * 2], input_at(8000));
+    input.capture(&[T::EQUILIBRIUM; INPUT_START_FRAMES * 2], input_at(8000));
     let mut captured = INPUT_START_FRAMES;
     for (i, chunk) in data.chunks_mut(512).enumerate() {
         // Let the coordinator submit the next block before
@@ -231,18 +250,33 @@ fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> 
         time.callback = callback.callback;
         output.render(chunk, time);
         if i == 0 {
-            input.capture(&[0_i32; DEVICE_DELAY * 2], callback);
+            input.capture(&[T::EQUILIBRIUM; DEVICE_DELAY * 2], callback);
             captured += DEVICE_DELAY;
         }
-        let native: Vec<_> = chunk
+        let mut native: Vec<_> = chunk
             .iter()
             .skip(1)
             .step_by(2)
-            .flat_map(|sample| [i32::MIN, (sample * 2_147_483_648.) as i32])
+            .flat_map(|&sample| [T::from_sample(-1_f32), T::from_sample(sample)])
             .collect();
+        if let Some(sample) = last_sample {
+            if (captured..captured + native.len() / 2).contains(&(FRAMES - 1)) {
+                native[(FRAMES - captured) * 2 - 1] = sample;
+            }
+        }
         for part in native.chunks(374) {
             input.capture(part, input_at(8000 + captured as u64));
             captured += part.len() / 2;
+        }
+        if let Some(control) = stop_during_drain.as_ref().filter(|_| captured >= FRAMES) {
+            // Stall the DAC with silence still queued until the last input is visible.
+            while matches!(control.progress(), Progress::Recording { frames, total } if frames < total)
+            {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            control.stop();
+            break;
         }
     }
     data
@@ -272,7 +306,7 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
     let job = sweep();
     let mut driver = Driver {
         control: Some(job.control()),
-        ..Driver::default()
+        ..Driver::<i32>::default()
     };
 
     let recording = job.run(&mut driver).unwrap();
@@ -315,12 +349,89 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
 }
 
 #[test]
+fn progress_keeps_native_flags_on_the_last_frame_of_the_selected_input() {
+    fn check<T>(sample: T, expected: f32, hit: bool)
+    where
+        T: InputSample + cpal::SizedSample + cpal::FromSample<f32> + Default + Send + 'static,
+    {
+        let job = sweep();
+        let control = job.control();
+        assert_eq!(control.snapshot().inputs[0].full_scale_blocks, 0);
+        let mut driver = Driver {
+            control: Some(control.clone()),
+            last_sample: Some(sample),
+            ..Driver::default()
+        };
+
+        let recording = job.run(&mut driver).unwrap();
+        driver.playback.borrow_mut().take().unwrap().join().unwrap();
+        let update = control.snapshot();
+
+        // The unused input is at negative full scale throughout loopback.
+        assert_eq!(update.inputs.len(), 1);
+        assert_eq!(update.inputs[0].peak.amplitude(), expected.abs());
+        assert_eq!(update.inputs[0].full_scale_blocks, usize::from(hit));
+        if expected.abs() < 1. {
+            assert!(update.inputs[0].peak.dbfs() < 0.);
+        }
+        assert_eq!(recording.inputs()[0].reached_full_scale, hit);
+        assert_eq!(*recording.inputs()[0].samples.last().unwrap(), expected);
+    }
+
+    for (sample, expected, hit) in [
+        (i16::MIN, -1., true),
+        (i16::MIN + 1, -32767. / 32768., false),
+        (i16::MAX - 1, 32766. / 32768., false),
+        (i16::MAX, 32767. / 32768., true),
+    ] {
+        check(sample, expected, hit);
+        check((i32::from(sample) + 32768) as u16, expected, hit);
+    }
+    for (sample, hit) in [
+        (i32::MIN, true),
+        (i32::MIN + 1, false),
+        (i32::MAX - 1, false),
+        (i32::MAX, true),
+    ] {
+        check(sample, sample.signum() as f32, hit);
+    }
+    for sign in [-1., 1.] {
+        for (magnitude, hit) in [(1_f32.next_down(), false), (1., true), (1.25, true)] {
+            let sample = sign * magnitude;
+            check(sample, sample, hit);
+        }
+    }
+}
+
+#[test]
+fn stop_during_output_drain_keeps_the_final_input_hit_but_discards_the_recording() {
+    let job = sweep();
+    let control = job.control();
+    let mut driver = Driver {
+        control: Some(control.clone()),
+        scenario: Scenario::StopDuringDrain,
+        last_sample: Some(i16::MAX),
+        ..Driver::default()
+    };
+
+    let result = job.run(&mut driver);
+    driver.playback.borrow_mut().take().unwrap().join().unwrap();
+    let update = control.snapshot();
+
+    assert!(matches!(result, Err(CaptureError::Cancelled)));
+    assert_eq!(*driver.closed.borrow(), [Progress::Stopping; 2]);
+    assert_eq!(update.progress, Progress::Cancelled);
+    assert_eq!(update.inputs[0].full_scale_blocks, 1);
+    assert_eq!(update.inputs[0].peak.amplitude(), 32767. / 32768.);
+}
+
+#[test]
 fn stop_during_capture_closes_both_streams_without_draining() {
     let job = sweep();
     let mut driver = Driver {
         control: Some(job.control()),
         scenario: Scenario::Stop,
-        ..Driver::default()
+        ..Driver::<i32>::default()
     };
 
     let result = job.run(&mut driver);
@@ -436,7 +547,7 @@ fn acquisition_cannot_succeed_if_the_sweep_has_not_reached_playback() {
     let mut driver = Driver {
         control: Some(job.control()),
         scenario: Scenario::LatePlayback,
-        ..Driver::default()
+        ..Driver::<i32>::default()
     };
 
     let result = job.run(&mut driver);
@@ -498,7 +609,7 @@ fn failed_input_start_releases_both_handles_and_reports_the_driver_error() {
     let mut driver = Driver {
         control: Some(job.control()),
         scenario: Scenario::StartFailure,
-        ..Driver::default()
+        ..Driver::<i32>::default()
     };
 
     let result = job.run(&mut driver);

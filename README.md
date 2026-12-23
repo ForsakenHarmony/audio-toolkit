@@ -27,6 +27,8 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Coordinates sweep capture, stores recordings and provides deterministic fake audio. |
 | [audio-toolkit-cpal](crates/audio-toolkit-cpal/src/lib.rs) | Discovers devices, checks routes and runs CPAL streams. |
 | [audio-toolkit-analysis](crates/audio-toolkit-analysis/src/lib.rs) | Computes impulse and transfer functions from recordings. |
+| [audio-toolkit-units](crates/audio-toolkit-units/src/lib.rs) | Measures sample peaks and converts them to dBFS without GPUI. |
+| [audio-toolkit-audio-ui](crates/audio-toolkit-audio-ui/src/lib.rs) | Draws level meters and handles Clip acknowledgment. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Supplies layout presets, pane content, comparison commands and simulated data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Manages layout tabs and provides native window integration, the project menu and the footer. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
@@ -41,6 +43,8 @@ The demo supplies pane types, settings and presets to the tiling library. Tiling
 Fake capture and offline analysis build without GPUI, CPAL or ALSA development packages. Run `cargo run -p audio-toolkit-analysis --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-analysis/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
 
 A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect at block boundaries, including the one after the final block. Once the coordinator enters `Progress::Finishing`, Stop leaves the recording intact. The caller owns threading, command delivery and storage.
+
+Use `CaptureControl::snapshot()` to read progress and the latest complete block’s playback and input peaks together. Each input’s `full_scale_blocks` counts blocks that reached full scale during this sweep. A slow reader can detect a hit even after the level falls. Acknowledging the meter leaves the recording’s warning intact.
 
 The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`.
 

@@ -66,7 +66,6 @@ pub(super) struct Worker {
     output: Producer<f32>,
     control: Option<CaptureControl>,
     pub prefill: usize,
-    received: usize,
     wait_timeout: Duration,
 }
 
@@ -119,7 +118,6 @@ pub(super) fn buffers(
             output,
             control: None,
             prefill,
-            received: 0,
             wait_timeout: Duration::from_secs(1).max(drain),
         },
         Input {
@@ -319,18 +317,16 @@ impl Worker {
         })?;
         let chunk = self.input.read_chunk(block.samples.len()).unwrap();
         block.copy_converted(chunk.into_iter());
-
-        self.received += block.samples.len() / block.full_scale.len();
-        if let Some(window) = self.status.window.get() {
-            if self.received == window.input_end {
-                // Only silent tail may still be queued. Keep Stop effective
-                // until the coordinator enters Progress::Finishing.
-                self.wait("output", |worker| {
-                    worker.status.rendered.load(Ordering::Acquire) == window.output_end
-                })?;
-            }
-        }
         Ok(())
+    }
+
+    pub fn drain_output(&self) -> Result<(), Failure> {
+        let Some(window) = self.status.window.get() else {
+            return Ok(());
+        };
+        self.wait("output", |worker| {
+            worker.status.rendered.load(Ordering::Acquire) == window.output_end
+        })
     }
 
     fn wait(&self, direction: &'static str, ready: impl Fn(&Self) -> bool) -> Result<(), Failure> {
@@ -491,6 +487,7 @@ mod tests {
         let result = worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]));
 
         result.unwrap();
+        worker.drain_output().unwrap();
         assert_eq!(native, [0., 0., 0.25, 0.5, 0., 0., 0., 0.]);
     }
 
@@ -504,18 +501,13 @@ mod tests {
         output.render(&mut [0_f32; 4], output_at(0));
         input.capture(&[0_i16; 4], input_at(0));
 
-        let waiting = std::thread::spawn(move || {
-            worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]))
-        });
-        // Wait until the worker has consumed all five input samples.
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while input.samples.slots() != input.samples.buffer().capacity() {
-            assert!(Instant::now() < deadline);
-            std::thread::yield_now();
-        }
+        worker
+            .receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]))
+            .unwrap();
+
         control.stop();
 
-        assert!(matches!(waiting.join().unwrap(), Err(Failure::Stopped)));
+        assert!(matches!(worker.drain_output(), Err(Failure::Stopped)));
     }
 
     #[test]
@@ -613,6 +605,7 @@ mod tests {
 
                 assert!(result.is_ok(), "{rate} Hz, callback {i}: {result:?}");
             }
+            worker.drain_output().unwrap();
         }
     }
 

@@ -28,6 +28,8 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `crates/audio-toolkit-measurement/`: sweep capture, recordings, backend contracts and deterministic fake audio.
 - `crates/audio-toolkit-cpal/`: device discovery, routing, native sample conversion and CPAL streams.
 - `crates/audio-toolkit-analysis/`: offline sweep analysis, impulse and transfer functions.
+- `crates/audio-toolkit-units/`: sample peaks and dBFS conversion, independent of GPUI.
+- `crates/audio-toolkit-audio-ui/`: shared audio controls, including level meters and Clip indicators.
 - `crates/audio-toolkit-demo/`: simulated comparison workspace and layout presets.
 - `crates/audio-toolkit-shell/`: native window setup, standard actions, title bar and footer.
 - `crates/audio-toolkit-plots/`: plot rendering and interaction.
@@ -39,7 +41,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.
 - `design/`: `.pen` design files; edit them with Pencil tools, not normal text readers.
 
-Keep the three audio crates independent of GPUI. CPAL and analysis each depend on measurement and remain independent of each other.
+Keep measurement, units, CPAL and analysis independent of GPUI. CPAL and analysis each depend on measurement and remain independent of each other.
 
 ## GPUI Framework Notes
 
@@ -49,7 +51,7 @@ Follow [ADR-0001](docs/adr/0001-share-desktop-components-with-the-demo.md). `aud
 
 For example, Measurement decides when **Stop** appears and when Escape cancels a sweep. The shell renders the footer shortcut, makes it reachable by Tab and styles its focus state.
 
-Keep `audio-toolkit-ui` independent of audio concepts. [ADR-0002](docs/adr/0002-separate-audio-units-from-display-scales.md) assigns meters, gain and delay controls, readouts and trace legends to `audio-toolkit-audio-ui`. Introduce that crate with the first real level meter. Until then, share generic pieces such as color swatches in `audio-toolkit-ui` and let each app supply its audio-specific content and formatting.
+Keep `audio-toolkit-ui` independent of audio concepts. [ADR-0002](docs/adr/0002-separate-audio-units-from-display-scales.md) assigns meters, gain and delay controls, readouts and trace legends to `audio-toolkit-audio-ui`. Keep audio quantities and conversions in `audio-toolkit-units` and display scales in `audio-toolkit-audio-ui`.
 
 For GPUI work, keep render code declarative and stateful view logic inside entity-backed types. Prefer `Render` for stateful views and `RenderOnce` for stateless reusable pieces. Call `cx.notify()` after state changes that should repaint, and use `cx.listener(...)` when element callbacks need to reach entity methods.
 

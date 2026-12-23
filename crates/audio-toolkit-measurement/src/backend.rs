@@ -140,6 +140,12 @@ pub trait DuplexStream {
         input: &mut InputBlock<'_>,
     ) -> Result<usize, Self::Error>;
 
+    /// Finish queued playback after the coordinator accepts the last input block.
+    /// Buffered backends must bound this wait and honor Stop until it finishes.
+    fn drain_output(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     /// True only when the backend knows more signal remains in flight.
     /// False cannot rule out a late acoustic return on real hardware.
     fn has_pending_input(&self, _channel: u16) -> bool {
