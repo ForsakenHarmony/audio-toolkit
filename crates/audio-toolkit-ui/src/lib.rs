@@ -14,6 +14,7 @@ mod popup_menu;
 mod scale;
 mod slider;
 mod switch;
+mod tooltip;
 
 pub use button::{action_button, button, shortcut_button};
 pub use dropdown::{Dropdown, OpenDropdown};
@@ -26,3 +27,4 @@ pub use popup_menu::{menu_trigger, MenuItem, MenuSpec, PopupMenu};
 pub use scale::{Linear, Logarithmic, Scale};
 pub use slider::{Slider, SliderDrag};
 pub use switch::switch;
+pub use tooltip::tooltip_label;

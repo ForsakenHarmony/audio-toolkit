@@ -78,7 +78,7 @@ impl MeasurementWorkspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let form = Form::new(window.viewport_size().height <= px(690.));
+        let form = Form::for_window(window);
         let setup = self.project.setup;
         let sweep = setup.sweep;
         let level = format!("{:.0} dBFS", sweep.peak_dbfs);

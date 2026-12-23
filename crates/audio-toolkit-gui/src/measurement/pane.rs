@@ -1,10 +1,9 @@
 use super::MeasurementWorkspace;
-use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
-    Axis, Host, Layout, MenuTrigger, OpenMenu, Pane, Preset, Rect, Tile, TileId, Tiling,
+    header, Axis, Host, Layout, MenuTrigger, OpenMenu, Pane, Preset, Rect, Tile, TileId, Tiling,
 };
 use audio_toolkit_ui::{MenuSpec, OpenDropdown};
-use gpui::{div, prelude::*, px, rgb, Context, Div, FocusHandle, Stateful, Window};
+use gpui::{div, prelude::*, Context, Div, FocusHandle, Stateful, Window};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum View {
@@ -146,17 +145,11 @@ impl Host for MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> Div {
         match tile.pane {
-            View::Capture if rect.w <= audio_toolkit_tiling::header::COMPACT_WIDTH => {
-                head.child(div().flex_1())
-            }
-            View::Capture => head.child(
-                div()
-                    .flex_1()
-                    .text_right()
-                    .pr(px(6.))
-                    .text_color(rgb(THEME.colors.muted))
-                    .child(format!("{:.3} s", self.project.setup.duration_seconds())),
-            ),
+            View::Capture if rect.w <= header::COMPACT_WIDTH => head.child(div().flex_1()),
+            View::Capture => head.child(header::badge(format!(
+                "{:.3} s",
+                self.project.setup.duration_seconds()
+            ))),
             _ => self.plot_header(head, tile, rect.w, cx),
         }
     }

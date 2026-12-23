@@ -10,12 +10,12 @@ mod transfer;
 mod transport;
 
 use audio_toolkit_ui::{button, leader, row, Form};
-use gpui::{px, Window};
+use gpui::Window;
 
 pub(crate) use delay::DelayEdit;
 pub(crate) use drag::Drag;
 pub(crate) use transport::Transport;
 
 fn form(window: &Window) -> Form {
-    Form::new(window.viewport_size().height <= px(crate::metrics::COMPACT_HEIGHT))
+    Form::for_window(window)
 }

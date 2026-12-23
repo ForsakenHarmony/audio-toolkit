@@ -71,7 +71,7 @@ impl MeasurementWorkspace {
             head.child(self.dropdown(
                 tile.id,
                 scale,
-                setting(scale.value()).px(px(3.)),
+                setting(scale.value()),
                 cx,
                 move |this, index, _| {
                     this.tiling_mut().edit_settings(tile.id, |s| {

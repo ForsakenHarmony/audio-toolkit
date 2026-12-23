@@ -1,18 +1,14 @@
-mod calibration;
-
 use super::{MeasurementWorkspace, View};
 use audio_toolkit_shell as shell;
-use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::Pane;
-use calibration::CalibrationDetails;
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use audio_toolkit_ui::tooltip_label;
+use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn footer(&self, cx: &mut Context<Self>) -> Div {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
         shell::footer(active.map_or("No tiles", Pane::name))
-            .relative()
             .when(
                 self.show_shortcuts
                     && active.is_some()
@@ -43,19 +39,7 @@ impl MeasurementWorkspace {
             )
             .when(self.project.can_stop(), |row| {
                 row.child(
-                    div()
-                        .id("stop")
-                        .debug_selector(|| "stop".into())
-                        .role(gpui::Role::Button)
-                        .aria_label("Stop sweep")
-                        .aria_keyshortcuts("Escape")
-                        .focusable()
-                        .tab_stop(true)
-                        .rounded(px(THEME.radius.control))
-                        .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
-                        .cursor_pointer()
-                        .hover(|s| s.text_color(rgb(THEME.colors.text)))
-                        .child(shell::shortcut("Esc", "Stop sweep"))
+                    shell::shortcut_action("stop", "Escape", "Stop sweep")
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx))),
                 )
             })
@@ -71,37 +55,17 @@ impl MeasurementWorkspace {
             })
             .child(div().flex_1())
             .when(self.project.latest.is_some(), |row| {
-                row.child(
-                    div()
-                        .id("calibration")
-                        .debug_selector(|| "calibration".into())
-                        .role(gpui::Role::Label)
-                        .aria_description(CalibrationDetails::DESCRIPTION)
-                        .child("Level & timing uncalibrated")
-                        .tooltip(|_, cx| cx.new(|_| CalibrationDetails).into()),
-                )
+                row.child(tooltip_label(
+                    "calibration",
+                    "Level & timing uncalibrated",
+                    "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
+                ))
             })
             .child("Fake audio")
-            .child(div().w(px(1.)).h(px(13.)).bg(rgb(THEME.colors.border)))
+            .child(shell::footer_divider())
             .children(shell::layout_buttons(self.workspace.tiling().can_undo()))
             .when(self.project.busy(), |row| {
-                let status = self.project.status();
-                row.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div().debug_selector(|| "capture-activity".into()).child(
-                                shell::status(status.clone())
-                                    .id("capture-status")
-                                    .role(gpui::Role::Status)
-                                    .debug_selector(move || status),
-                            ),
-                        ),
-                )
+                row.child(shell::centered_status("capture-activity", self.project.status()))
             })
     }
 }

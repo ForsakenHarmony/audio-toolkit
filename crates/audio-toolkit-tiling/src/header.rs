@@ -13,7 +13,22 @@ pub fn row() -> Div {
     div().flex().items_center().h(px(18.)).whitespace_nowrap()
 }
 
+pub fn badge(label: impl IntoElement) -> Div {
+    div()
+        .flex_1()
+        .text_right()
+        .pr(px(6.))
+        .text_color(rgb(THEME.colors.muted))
+        .min_w_0()
+        .truncate()
+        .child(label)
+}
+
 pub fn setting(value: &'static str) -> Div {
+    compact_setting(value).px(px(3.))
+}
+
+pub fn compact_setting(value: &'static str) -> Div {
     row()
         .gap(px(4.))
         .rounded(px(THEME.radius.control))

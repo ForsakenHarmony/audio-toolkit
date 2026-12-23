@@ -1,6 +1,5 @@
 use audio_toolkit_shell::{self as shell, shortcut};
-use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, Context, IntoElement, Pixels};
+use gpui::{div, prelude::*, px, Context, IntoElement, Pixels};
 
 use super::menus::show_hints;
 use crate::AudioToolkitApp;
@@ -41,6 +40,6 @@ pub(crate) fn footer(
         .child(div().flex_1().min_w_0().truncate().child(cursor_hint))
         .children(shell::layout_buttons(can_undo))
         .child("Simulated audio")
-        .child(div().w(px(1.)).h(px(13.)).bg(rgb(THEME.colors.border)))
+        .child(shell::footer_divider())
         .child(shell::status(status))
 }
