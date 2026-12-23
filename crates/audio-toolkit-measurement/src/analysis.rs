@@ -25,6 +25,7 @@ pub struct Measurement {
     response_position: usize,
     transfer_function: Vec<TransferPoint>,
     impulse: Vec<ImpulsePoint>,
+    peak_index: Option<usize>,
 }
 
 impl Measurement {
@@ -42,11 +43,7 @@ impl Measurement {
 
     /// Sample with the greatest absolute amplitude, which may be a reflection.
     pub fn impulse_peak(&self) -> Option<&ImpulsePoint> {
-        self.impulse.iter().max_by(|a, b| {
-            a.relative_amplitude
-                .abs()
-                .total_cmp(&b.relative_amplitude.abs())
-        })
+        self.peak_index.map(|index| &self.impulse[index])
     }
 
     /// The measurement channel supplies the recorded response. The reference
@@ -123,7 +120,19 @@ impl SweepAnalysis {
         let (transfer_function, impulse) =
             analyze_samples(sweep, &source.playback().samples, &input.samples, fft_len)?;
 
+        // The project tree displays this for every sweep on every repaint.
+        let peak_index = impulse
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| {
+                a.relative_amplitude
+                    .abs()
+                    .total_cmp(&b.relative_amplitude.abs())
+            })
+            .map(|(index, _)| index);
+
         Ok(Measurement {
+            peak_index,
             source: Arc::clone(source),
             response_position,
             impulse,

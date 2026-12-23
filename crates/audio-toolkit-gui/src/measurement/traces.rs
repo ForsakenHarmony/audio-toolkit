@@ -9,10 +9,10 @@ use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn magnitude(&self, tile: Tile<View>, rect: Rect, cx: &mut Context<Self>) -> Div {
-        let result = self.project.latest.as_ref();
-        let rate = result.map_or_else(
+        let result = self.project.measurement();
+        let rate = self.project.selected().map_or_else(
             || self.project.setup.rate_hz(),
-            |m| m.source().config().rate_hz,
+            |item| item.recording.config().rate_hz,
         );
         let frequency = FrequencyPlot {
             cursor_hz: self.cursor_hz,
@@ -53,12 +53,13 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn impulse(&self, tile: Tile<View>) -> Div {
-        let result = self.project.latest.clone();
+        let result = self.project.measurement().cloned();
         // A sweep with no usable excitation has a recording but no impulse samples.
-        let full = result
-            .as_ref()
-            .map_or(self.project.setup.sweep.tail, |m| {
-                m.source().playback().sweep.settings().tail
+        let full = self
+            .project
+            .selected()
+            .map_or(self.project.setup.sweep.tail, |item| {
+                item.recording.playback().sweep.settings().tail
             })
             .as_secs_f32();
         let duration = tile

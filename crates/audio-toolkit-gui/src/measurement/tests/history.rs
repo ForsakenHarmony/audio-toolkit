@@ -1,0 +1,117 @@
+use super::*;
+
+#[test]
+fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        let tree = ui.debug_bounds("pane-project").unwrap();
+        let inspector = ui.debug_bounds("pane-inspector").unwrap();
+        assert_eq!(tree.bottom() + px(GUTTER), inspector.top());
+        assert_eq!(
+            tree.right() + px(GUTTER),
+            ui.debug_bounds("pane-magnitude").unwrap().left()
+        );
+        assert!(ui.debug_bounds("sweep-1").is_none());
+
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        assert!(ui.debug_bounds("rate-mismatch-1").is_none());
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        click(&mut ui, "project-rate");
+        click(&mut ui, "project-rate-option-1");
+        ui.simulate_keystrokes("escape");
+        click(&mut ui, "input");
+        ui.simulate_keystrokes("end enter");
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+
+        assert!(ui.debug_bounds("rate-mismatch-1").is_some());
+        assert!(ui.debug_bounds("rate-mismatch-2").is_none());
+        assert!(ui.debug_bounds("44,100 Hz").is_some());
+        assert!(ui.debug_bounds("Output 1 → Input 2").is_some());
+        click(&mut ui, "sweep-1");
+        assert!(ui.debug_bounds("48,000 Hz").is_some());
+        assert!(ui.debug_bounds("Output 1 → Input 1").is_some());
+        assert!(ui.debug_bounds("Output 1 → Input 2").is_none());
+        assert!(ui.debug_bounds("impulse").is_some());
+        assert!(ui.debug_bounds("magnitude").is_some());
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            assert_eq!(
+                project.measurement().unwrap().source().config().rate_hz,
+                48_000
+            );
+            assert_eq!(project.setup.rate_hz(), 44_100);
+        });
+    }
+}
+
+#[test]
+fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
+    for hidden in [false, true] {
+        let (mut cx, window, mut ui) = setup();
+        if hidden {
+            cx.simulate_window_resize(window.into(), size(px(1440.), px(900.)));
+            cx.run_until_parked();
+            click(&mut ui, "actions-inspector");
+            click(&mut ui, "Close tile");
+        }
+        let source = window
+            .update(&mut cx, |view, _, cx| {
+                let mut job = view.project.start().unwrap();
+                job.set_return_gain(40.);
+                let source = view.project.captured(job.run(|_| {})).unwrap();
+                let mut limited = audio_toolkit_measurement::SweepAnalysis::new(0);
+                limited.max_fft_points = 1;
+                view.project.analyzed(limited.analyze(&source));
+                cx.notify();
+                source
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("input-warning").is_some());
+        assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
+        assert!(ui.debug_bounds("magnitude").is_none());
+        assert!(ui.debug_bounds("impulse").is_none());
+
+        click(&mut ui, "retry-analysis");
+        cx.run_until_parked();
+
+        assert!(ui.debug_bounds("retry-analysis").is_none());
+        assert!(ui.debug_bounds("sweep-2").is_none());
+        assert!(ui.debug_bounds("input-warning").is_some());
+        assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
+        assert!(ui.debug_bounds("magnitude").is_some());
+        assert!(ui.debug_bounds("impulse").is_some());
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            assert!(std::sync::Arc::ptr_eq(
+                project.measurement().unwrap().source(),
+                &source
+            ));
+        });
+    }
+}
+
+#[test]
+fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "actions-inspector");
+    click(&mut ui, "Close tile");
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("capture-error").is_some());
+
+    click(&mut ui, "capture-sweep");
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("capture-error").is_some());
+    assert!(ui.debug_bounds("retry-analysis").is_none());
+    assert!(ui.debug_bounds("sweep-2").is_none());
+}

@@ -4,6 +4,7 @@
 //! GPUI listeners, so this crate has no dependency on the workspace or demo data.
 
 mod button;
+mod details;
 mod dropdown;
 mod empty_state;
 mod field;
@@ -16,8 +17,10 @@ mod slider;
 mod swatch;
 mod switch;
 mod tooltip;
+mod tree;
 
 pub use button::{action_button, button, shortcut_button};
+pub use details::{details_header, details_row, details_table};
 pub use dropdown::{Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
 pub use field::{caption_row, control_bounds, field, leader, row, slider_field};
@@ -30,3 +33,4 @@ pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
 pub use tooltip::tooltip_label;
+pub use tree::{selection_tree, tree_header, tree_item, tree_row};

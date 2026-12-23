@@ -1,4 +1,5 @@
 use super::{traces::magnitude_at, MeasurementWorkspace, View};
+use crate::capture::Analysis;
 use audio_toolkit_measurement::{ChannelRole, Measurement};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
@@ -48,19 +49,20 @@ impl MeasurementWorkspace {
             .justify_center()
             .gap(px(6.))
             .text_color(rgb(THEME.colors.muted));
-        let legend = match &self.project.latest {
-            Some(m) => legend
-                .when(self.project.showing_previous(), |row| {
-                    row.debug_selector(move || format!("previous-{}", tile.pane.key()))
-                        .min_w(px(48.))
-                        .child(if width >= 540. {
-                            "Last successful sweep"
-                        } else {
-                            "Previous"
-                        })
-                })
-                .when(width >= 385., |row| {
-                    row.children(self.legend(m, magnitude, width))
+        let legend = match self.project.selection() {
+            Some(index) => legend
+                .debug_selector(move || format!("{}-sweep-{}", tile.pane.key(), index + 1))
+                .min_w(px(48.))
+                .child(format!("Sweep {}", index + 1))
+                .when(width >= 350., |row| {
+                    match &self.project.sweeps()[index].analysis {
+                        Analysis::Complete(m) if width >= 385. => {
+                            row.children(self.legend(m, magnitude, width))
+                        }
+                        Analysis::Complete(_) => row,
+                        Analysis::Failed(_) => row.child("Analysis failed"),
+                        Analysis::Pending => row.child("Analyzing"),
+                    }
                 }),
             None if width >= 350. => legend
                 .debug_selector(|| "empty-measurement".into())

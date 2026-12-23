@@ -3,7 +3,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::swatch;
+use audio_toolkit_ui::{details_header, details_row, details_table, swatch};
 use gpui::{div, prelude::*, px, rgb, Context, Div, IntoElement};
 
 fn row(h: f32) -> Div {
@@ -136,10 +136,7 @@ fn details(c: &Comparison, width: f32) -> Div {
             .text_color(rgb(THEME.colors.label))
             .child(text)
     };
-    let header = row(21.)
-        .font_weight(THEME.font.bold)
-        .border_b_1()
-        .border_color(rgb(THEME.colors.border))
+    let header = details_header()
         .child(label("Details"))
         .children(ids.clone().enumerate().map(|(i, id)| {
             let color = c.trace_color(id);
@@ -160,48 +157,40 @@ fn details(c: &Comparison, width: f32) -> Div {
         "In / Ref",
         "Rate",
     ];
-    div()
-        .mt(px(3.))
-        .rounded(px(THEME.radius.table))
-        .bg(rgb(THEME.colors.surface))
-        .overflow_hidden()
-        .child(header)
-        .children(fields.into_iter().enumerate().map(|(i, field)| {
-            let values = ids
-                .clone()
-                .map(|id| {
-                    let t = c.trace(id);
-                    match i {
-                        0 => c
-                            .current(id)
-                            .map(|r| format!("{:.1}%", r.coherence * 100.))
-                            .unwrap_or_else(|| "—".into()),
-                        1 => t.source.to_string(),
-                        2 => format!("{:.2} ms", t.arrival),
-                        3 => format!("{:.2} ms", t.delay),
-                        4 => format!("{} / 4", t.input),
-                        _ => "48 kHz".to_string(),
-                    }
-                })
-                .collect::<Vec<_>>();
-            let shared = i >= 4 && values.len() == 2 && values[0] == values[1];
-            let line = row(19.)
-                .when(i % 2 == 0, |s| s.bg(rgb(THEME.colors.raised)))
-                .child(label(field));
-            if shared {
-                line.child(
-                    div()
-                        .flex_1()
-                        .text_center()
-                        .text_color(rgb(THEME.colors.value))
-                        .child(values[0].clone()),
-                )
-            } else {
-                line.children(
-                    values
-                        .into_iter()
-                        .map(|value| div().flex_1().px(px(pad)).text_right().child(value)),
-                )
-            }
-        }))
+    details_table(header).children(fields.into_iter().enumerate().map(|(i, field)| {
+        let values = ids
+            .clone()
+            .map(|id| {
+                let t = c.trace(id);
+                match i {
+                    0 => c
+                        .current(id)
+                        .map(|r| format!("{:.1}%", r.coherence * 100.))
+                        .unwrap_or_else(|| "—".into()),
+                    1 => t.source.to_string(),
+                    2 => format!("{:.2} ms", t.arrival),
+                    3 => format!("{:.2} ms", t.delay),
+                    4 => format!("{} / 4", t.input),
+                    _ => "48 kHz".to_string(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let shared = i >= 4 && values.len() == 2 && values[0] == values[1];
+        let line = details_row(i).child(label(field));
+        if shared {
+            line.child(
+                div()
+                    .flex_1()
+                    .text_center()
+                    .text_color(rgb(THEME.colors.value))
+                    .child(values[0].clone()),
+            )
+        } else {
+            line.children(
+                values
+                    .into_iter()
+                    .map(|value| div().flex_1().px(px(pad)).text_right().child(value)),
+            )
+        }
+    }))
 }

@@ -5,6 +5,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
+use audio_toolkit_ui::{tree_header, tree_item, tree_row};
 use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
 
 #[derive(Default)]
@@ -51,16 +52,7 @@ impl AudioToolkitApp {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let header = row()
-            .pl(px(6.))
-            .pr(px(27.))
-            .justify_between()
-            .font_weight(THEME.font.bold)
-            .bg(rgb(THEME.colors.subtle))
-            .border_y_1()
-            .border_color(rgb(THEME.colors.base))
-            .child("Name")
-            .child("Peak");
+        let header = tree_header().pr(px(27.)).child("Name").child("Peak");
         let inputs = self.folder(
             Folder::Live,
             "Live inputs",
@@ -201,18 +193,8 @@ impl AudioToolkitApp {
                     .child(if a { "A" } else { "B" })
             })
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
-        let file = row()
-            .id(("file", id))
-            .role(gpui::Role::TreeItem)
-            .aria_label(trace.name.to_string())
-            .aria_selected(a || b)
+        let file = tree_item(("file", id), trace.name.to_string(), a || b)
             .debug_selector(move || format!("trace-{id}"))
-            .cursor_pointer()
-            .flex_1()
-            .min_w_0()
-            .pl(px(4.))
-            .pr(px(5.))
-            .gap(px(5.))
             .when(!visible, |el| {
                 el.opacity(THEME.opacity.hidden_trace)
                     .group_hover("leaf", |s| s.opacity(1.))
@@ -256,7 +238,7 @@ impl AudioToolkitApp {
                     .size(px(12.))
                     .text_color(rgb(THEME.colors.text)),
             );
-        row()
+        tree_row(alternate, a)
             .group("leaf")
             .on_mouse_down(
                 gpui::MouseButton::Right,
@@ -268,20 +250,6 @@ impl AudioToolkitApp {
                 }),
             )
             .pr(px(3.))
-            .when(alternate, |s| s.bg(rgb(THEME.colors.surface)))
-            .when(a, |s| {
-                s.bg(rgb(THEME.colors.highlight()))
-                    .text_color(rgb(THEME.colors.emphasis))
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .h_full()
-                            .w(px(2.))
-                            .bg(rgb(THEME.colors.accent)),
-                    )
-            })
-            .when(!a, |s| s.hover(|style| style.bg(rgb(THEME.colors.field))))
             .child(file)
             .child(eye)
     }

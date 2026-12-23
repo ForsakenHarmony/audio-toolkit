@@ -6,16 +6,25 @@ use audio_toolkit_ui::tooltip_label;
 use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn footer(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn footer(&self, inspector_visible: bool, cx: &mut Context<Self>) -> Div {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
         let fake = matches!(self.project.setup.devices, Devices::Fake(_));
+        let fallback = self
+            .project
+            .selected()
+            .filter(|_| !inspector_visible && !self.project.busy());
+        let error = self
+            .project
+            .capture_error()
+            .map(str::to_owned)
+            .or_else(|| fallback.and_then(|item| item.error()));
         shell::footer(active.map_or("No tiles", Pane::name))
             .when(
                 self.show_shortcuts
                     && active.is_some()
                     && !self.project.busy()
-                    && !self.project.failed(),
+                    && error.is_none(),
                 |row| {
                     row.when(layout.maximized().is_some(), |row| {
                         row.child(shell::shortcut("Esc", "Restore tile"))
@@ -45,9 +54,9 @@ impl MeasurementWorkspace {
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx))),
                 )
             })
-            .when(self.project.failed(), |row| {
+            .when_some(error, |row, message| {
                 row.child(
-                    shell::status(self.project.status())
+                    shell::status(format!("Failed · {message}"))
                         .id("capture-error")
                         .debug_selector(|| "capture-error".into())
                         .role(gpui::Role::Alert)
@@ -55,8 +64,14 @@ impl MeasurementWorkspace {
                         .truncate(),
                 )
             })
+            .when(fallback.is_some_and(|item| item.can_retry()), |row| {
+                row.child(
+                    audio_toolkit_ui::button("retry-analysis", "Retry analysis")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
+                )
+            })
             .child(div().flex_1())
-            .when(self.project.latest.is_some(), |row| {
+            .when(self.project.measurement().is_some(), |row| {
                 row.child(tooltip_label(
                     "calibration",
                     "Level & timing uncalibrated",

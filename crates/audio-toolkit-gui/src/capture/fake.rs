@@ -64,6 +64,11 @@ pub struct Job {
 }
 
 impl Job {
+    #[cfg(test)]
+    pub fn set_return_gain(&mut self, gain: f32) {
+        self.backend.connections[0].impulse = vec![gain];
+    }
+
     pub fn run(
         self,
         wait: impl Fn(Duration) + Copy,

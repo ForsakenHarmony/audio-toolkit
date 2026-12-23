@@ -5,7 +5,7 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
     let mut project = Project::default();
 
     assert_eq!(project.status(), "Idle");
-    assert!(project.latest.is_none());
+    assert!(project.measurement().is_none());
     assert_eq!(project.setup.sweep.peak_dbfs, -30.);
 
     project.setup.input = 1;
@@ -26,7 +26,7 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
     project.analyzed(analyze(&recording));
 
     assert_eq!(project.status(), "Complete");
-    let result = project.latest.unwrap();
+    let result = project.measurement().unwrap();
     assert_eq!(result.source().config().rate_hz, 44_100);
     assert_eq!(result.source().inputs()[0].channel.index, 1);
     assert_eq!(result.source().playback().output.index, 1);
@@ -52,8 +52,8 @@ fn stopping_during_recording_discards_partial_input() {
 
     assert_eq!(project.status(), "Cancelled");
     assert!(!project.can_stop());
-    assert!(project.recordings.is_empty());
-    assert!(project.latest.is_none());
+    assert!(project.sweeps().is_empty());
+    assert!(project.measurement().is_none());
     assert!(project.start().is_some());
 }
 
@@ -69,7 +69,8 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
     assert!(project.status().starts_with("Failed"));
     assert!(project.status().contains("longer tail"));
     assert!(project.status().contains("Capture sweep"));
-    assert!(project.latest.is_none());
+    assert!(project.retry().is_none());
+    assert!(project.measurement().is_none());
 
     project.setup.sweep.tail = std::time::Duration::from_millis(500);
     let result = project.start().unwrap().run(|_| {});
@@ -77,9 +78,79 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
     project.analyzed(analyze(&retry));
 
     assert_eq!(project.status(), "Complete");
-    assert_eq!(project.recordings.len(), 2);
-    assert!(Arc::ptr_eq(&project.recordings[0], &recording));
-    assert!(Arc::ptr_eq(&project.recordings[1], &retry));
-    assert!(project.recordings[0].inputs()[0].truncated);
-    assert!(!project.recordings[1].inputs()[0].truncated);
+    assert_eq!(project.sweeps().len(), 2);
+    assert!(Arc::ptr_eq(&project.sweeps()[0].recording, &recording));
+    assert!(Arc::ptr_eq(&project.sweeps()[1].recording, &retry));
+    assert!(project.sweeps()[0].recording.inputs()[0].truncated);
+    assert!(!project.sweeps()[1].recording.inputs()[0].truncated);
+}
+
+#[test]
+fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
+    let mut project = Project::default();
+    let first = project.start().unwrap().run(|_| {});
+    let original = project.captured(first).unwrap();
+    assert_eq!(project.sweeps().len(), 1);
+    assert!(Arc::ptr_eq(
+        &project.selected().unwrap().recording,
+        &original
+    ));
+    project.analyzed(analyze(&original));
+    let measurement = project.measurement().unwrap().clone();
+
+    project.setup.rate = 1;
+    let second = project.start().unwrap().run(|_| {});
+    let recording = project.captured(second).unwrap();
+    assert!(project.measurement().is_none());
+    project.analyzed(analyze(&recording));
+
+    assert_eq!(project.sweeps().len(), 2);
+    assert_eq!(
+        project.measurement().unwrap().source().config().rate_hz,
+        44_100
+    );
+    project.select(0);
+    assert!(Arc::ptr_eq(project.measurement().unwrap(), &measurement));
+    assert_eq!(
+        project.selected().unwrap().recording.config().rate_hz,
+        48_000
+    );
+    assert_eq!(project.setup.rate_hz(), 44_100);
+}
+
+#[test]
+fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
+    let mut project = Project::default();
+    let mut job = project.start().unwrap();
+    job.set_return_gain(40.);
+    let original = project.captured(job.run(|_| {})).unwrap();
+    let samples = original.inputs()[0].samples.clone();
+    let mut analysis = SweepAnalysis::new(0);
+    analysis.max_fft_points = 1;
+    project.analyzed(analysis.analyze(&original));
+    assert!(project.selected().unwrap().error().is_some());
+    assert!(original.inputs()[0].reached_full_scale);
+
+    let second = project.start().unwrap().run(|_| {});
+    let quiet = project.captured(second).unwrap();
+    project.analyzed(analyze(&quiet));
+    assert!(project.retry().is_none());
+    project.select(0);
+    assert!(project.selected().unwrap().error().is_some());
+
+    let source = project.retry().unwrap();
+    assert!(Arc::ptr_eq(&original, &source));
+    assert!(project.start().is_none());
+    assert!(project.retry().is_none());
+    project.select(1);
+    project.analyzed(analyze(&source));
+
+    assert_eq!(project.sweeps().len(), 2);
+    assert!(Arc::ptr_eq(&quiet, project.measurement().unwrap().source()));
+    assert!(!quiet.inputs()[0].reached_full_scale);
+    project.select(0);
+    let restored = project.measurement().unwrap().source();
+    assert!(Arc::ptr_eq(&original, restored));
+    assert_eq!(restored.inputs()[0].samples, samples);
+    assert!(restored.inputs()[0].reached_full_scale);
 }

@@ -1,8 +1,10 @@
 mod audio_setup;
 mod footer;
 mod header;
+mod inspector;
 mod pane;
 mod panel;
+mod project;
 mod title_bar;
 mod traces;
 
@@ -23,6 +25,7 @@ pub(crate) struct MeasurementWorkspace {
     menu: Option<OpenMenu>,
     show_shortcuts: bool,
     project: Project,
+    tree_scroll: gpui::ScrollHandle,
     audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
     drag: Option<SliderDrag<Linear>>,
@@ -74,6 +77,7 @@ impl MeasurementWorkspace {
             menu: None,
             show_shortcuts: true,
             project: Project::default(),
+            tree_scroll: Default::default(),
             audio: audio_setup::Discovery::default(),
             dropdown: None,
             drag: None,
@@ -142,17 +146,32 @@ impl MeasurementWorkspace {
         });
         cx.spawn(async move |this, cx| {
             let result = capture.await;
-            let Ok(Some(recording)) = this.update(cx, |this, cx| {
-                let recording = this.project.captured(result);
+            let _ = this.update(cx, |this, cx| {
+                if let Some(recording) = this.project.captured(result) {
+                    this.tree_scroll.scroll_to_bottom();
+                    Self::run_analysis(recording, cx);
+                }
                 cx.notify();
-                recording
-            }) else {
-                return;
-            };
+            });
+        })
+        .detach();
+    }
 
-            let result = cx
-                .background_spawn(async move { analyze(&recording) })
-                .await;
+    fn retry_analysis(&mut self, cx: &mut Context<Self>) {
+        if let Some(recording) = self.project.retry() {
+            self.dismiss_menu();
+            Self::run_analysis(recording, cx);
+            cx.notify();
+        }
+    }
+
+    fn run_analysis(
+        recording: std::sync::Arc<audio_toolkit_measurement::SweepRecording>,
+        cx: &mut Context<Self>,
+    ) {
+        let analysis = cx.background_spawn(async move { analyze(&recording) });
+        cx.spawn(async move |this, cx| {
+            let result = analysis.await;
             let _ = this.update(cx, |this, cx| {
                 this.project.analyzed(result);
                 cx.notify();
@@ -188,6 +207,17 @@ impl Render for MeasurementWorkspace {
             root
         };
 
+        let mut inspector_visible = false;
+        let tiles = surface(
+            self,
+            viewport,
+            |panes| {
+                inspector_visible = panes.iter().any(|(tile, _)| tile.pane == View::Inspector);
+                div()
+            },
+            window,
+            cx,
+        );
         self.bind_workspace_actions(root, cx)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &title_bar::ToggleShortcuts, _, cx| {
@@ -202,10 +232,7 @@ impl Render for MeasurementWorkspace {
                 },
             )
             .child(self.titlebar(true, window, cx))
-            .child(
-                surface(self, viewport, |_| div(), window, cx)
-                    .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())),
-            )
-            .child(self.footer(cx))
+            .child(tiles.when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())))
+            .child(self.footer(inspector_visible, cx))
     }
 }

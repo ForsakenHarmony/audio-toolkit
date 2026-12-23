@@ -21,7 +21,7 @@ fn switching_to_hardware_keeps_the_recorded_device_in_the_legend() {
 
     cx.read(|cx| {
         let view = window.read(cx).unwrap();
-        let measurement = view.project.latest.as_ref().unwrap();
+        let measurement = view.project.measurement().unwrap();
         assert_eq!(
             view.legend_name(measurement, 500.),
             "Fake audio · Filtered return · Input 1"
@@ -58,7 +58,7 @@ fn hardware_routing_never_runs_the_fake_sweep() {
 
     cx.read(|cx| {
         let project = &window.read(cx).unwrap().project;
-        assert!(project.latest.is_none());
+        assert!(project.measurement().is_none());
         assert_eq!(project.status(), "Idle");
     });
     click(&mut ui, "capture-audio-setup");
