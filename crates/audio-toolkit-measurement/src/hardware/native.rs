@@ -25,10 +25,8 @@ pub(super) fn resolve(
         .map_err(|e| Failure::Native("enumerate devices", e))?;
     let mut snapshot = Host::new(host_id.name(), vec![]);
     let mut handles = HashMap::new();
-    for device in devices {
-        // An unrelated device can disappear during enumeration. A missing
-        // selected ID will still fail the route check below.
-        let Ok(id) = device.id() else { continue };
+    let identified = devices.map(|device| device.id().map(|id| (id, device)));
+    for (id, device) in identified_devices(identified)? {
         let input = id.id() == config.input_device;
         let output = id.id() == config.output_device;
         if !input && !output {
@@ -62,6 +60,23 @@ pub(super) fn resolve(
         handles.insert(id.id().to_owned(), device);
     }
     Ok((snapshot, handles))
+}
+
+// An unrelated device may disappear during enumeration. A single usable ID
+// lets route selection proceed, but a failed scan must retain its cause.
+fn identified_devices<T>(
+    mut devices: impl Iterator<Item = Result<T, cpal::Error>>,
+) -> Result<impl Iterator<Item = T>, Failure> {
+    let first = match devices.next() {
+        None => None,
+        Some(Ok(device)) => Some(device),
+        Some(Err(error)) => Some(
+            devices
+                .find_map(Result::ok)
+                .ok_or(Failure::Native("identify devices", error))?,
+        ),
+    };
+    Ok(first.into_iter().chain(devices.flatten()))
 }
 
 pub(super) fn open(
@@ -120,5 +135,50 @@ where
                 )
                 .map_err(|e| Failure::Native("open output", e))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpal::ErrorKind;
+
+    #[test]
+    fn failed_identification_retains_the_first_cause() {
+        let results: [Result<(), cpal::Error>; 2] = [
+            Err(ErrorKind::DeviceNotAvailable.into()),
+            Err(ErrorKind::DeviceBusy.into()),
+        ];
+
+        let failure = identified_devices(results.into_iter()).err().unwrap();
+
+        assert!(matches!(failure, Failure::Native("identify devices", error)
+            if error.kind() == ErrorKind::DeviceNotAvailable));
+    }
+
+    #[test]
+    fn unrelated_id_failures_do_not_hide_available_devices_or_duplicates() {
+        let results = [
+            Err(ErrorKind::DeviceNotAvailable.into()),
+            Ok("input"),
+            Err(ErrorKind::DeviceBusy.into()),
+            Ok("output"),
+            Ok("output"),
+        ];
+
+        let devices = identified_devices(results.into_iter())
+            .unwrap()
+            .collect::<Vec<_>>();
+
+        assert_eq!(devices, ["input", "output", "output"]);
+    }
+
+    #[test]
+    fn an_empty_scan_has_no_identification_error() {
+        let results = std::iter::empty::<Result<(), cpal::Error>>();
+
+        let devices = identified_devices(results).unwrap();
+
+        assert_eq!(devices.count(), 0);
     }
 }
