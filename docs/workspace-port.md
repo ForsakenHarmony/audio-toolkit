@@ -17,6 +17,8 @@ Measurement and the comparison demo share these controls. Names and layouts last
 
 Run `cargo run` from the repository root. Measurement opens with a Capture tile and empty Magnitude and Impulse plots. Choose **No project → New project…** to name the project.
 
+Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Hardware selection checks compatibility only. Keep **Fake audio** selected to run a sweep.
+
 1. Choose **Capture sweep** or press **C** to run a five-second logarithmic sweep through fake audio. The default filtered return adds 10 ms of delay.
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.
 3. When analysis finishes, inspect both traces together. Click the Magnitude plot to unpin the cursor, move across the trace to inspect it and click again to pin it. Choose a time range in the Impulse header to zoom. **Full** shows the full recorded tail. When no sweep is running, press **Esc** to restore a maximized tile.

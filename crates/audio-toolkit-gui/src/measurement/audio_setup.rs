@@ -48,7 +48,7 @@ impl MeasurementWorkspace {
             }
             Devices::Hardware(_) => self.device_name(),
         };
-        format!("{name} · {} ▾", Setup::RATES[setup.rate].0).into()
+        format!("{name} · {}", Setup::RATES[setup.rate].0).into()
     }
 
     pub(super) fn ensure_discovered(&mut self, cx: &mut Context<Self>) {
@@ -92,7 +92,7 @@ impl MeasurementWorkspace {
         choose: impl Fn(&mut Self, usize) + Copy + 'static,
     ) -> Div {
         let dropdown = Dropdown::new(id, label, options, selected)
-            .with_popup_priority(audio_toolkit_shell::title_menu::POPUP_PRIORITY + 1);
+            .with_popup_priority(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
         if self.project.busy() {
             return field(label, dropdown.value().to_owned());
         }

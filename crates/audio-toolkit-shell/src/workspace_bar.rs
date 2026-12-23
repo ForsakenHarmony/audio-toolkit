@@ -151,14 +151,22 @@ pub trait WorkspaceHost: Host {
                 .child(self.layouts(&menus, cx))
                 .child(crate::drag_space())
                 .child({
-                    let label = self.device_label();
-                    let device = match label {
-                        Some(_) => Menu::Device.trigger(&menus, cx),
+                    let device = match self.device_label() {
+                        Some(label) => Menu::Device
+                            .trigger(&menus, cx)
+                            .child(div().min_w_0().truncate().child(label))
+                            .child(
+                                div()
+                                    .debug_selector(|| "audio-device-arrow".into())
+                                    .flex_none()
+                                    .child(" ▾"),
+                            ),
                         None => div()
                             .id("audio-device-status")
                             .flex()
                             .items_center()
-                            .rounded(px(THEME.radius.control)),
+                            .rounded(px(THEME.radius.control))
+                            .child("No audio device"),
                     };
                     device
                         .h(px(19.))
@@ -169,12 +177,6 @@ pub trait WorkspaceHost: Host {
                         .bg(rgb(THEME.colors.raised))
                         .flex_none()
                         .max_w(window.viewport_size().width * 0.26)
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .child(label.unwrap_or_else(|| "No audio device".into())),
-                        )
                 })
                 .child(
                     Menu::Settings

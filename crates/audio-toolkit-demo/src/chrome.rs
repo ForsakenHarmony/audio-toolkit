@@ -47,7 +47,7 @@ impl WorkspaceHost for AudioToolkitApp {
     }
 
     fn device_label(&self) -> Option<gpui::SharedString> {
-        Some("Scarlett 4i4 · 48 kHz ▾".into())
+        Some("Scarlett 4i4 · 48 kHz".into())
     }
 
     fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {

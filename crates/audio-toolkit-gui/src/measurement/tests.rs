@@ -712,6 +712,28 @@ fn the_device_chip_and_settings_open_the_same_audio_setup() {
 }
 
 #[test]
+fn long_device_names_leave_the_title_menu_arrow_visible() {
+    let (mut cx, window, mut ui) = setup();
+    select_hardware(&cx, &mut ui);
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.audio.hosts.as_mut().unwrap()[0].devices[0].name = "USB interface ".repeat(20);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let device = ui.debug_bounds("audio-device").unwrap();
+    let arrow = ui.debug_bounds("audio-device-arrow").unwrap();
+    assert!(arrow.size.width > px(0.));
+    assert!(arrow.right() <= device.right());
+    assert!(device.right() <= ui.debug_bounds("settings").unwrap().left());
+    click(&mut ui, "audio-device-arrow");
+    assert!(ui.debug_bounds("audio-setup").is_some());
+}
+
+#[test]
 fn host_options_paint_above_the_audio_setup_fields() {
     let (cx, _, mut ui) = setup();
     click(&mut ui, "audio-device");

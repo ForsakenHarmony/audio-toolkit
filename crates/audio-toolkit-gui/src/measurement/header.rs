@@ -5,7 +5,7 @@ use audio_toolkit_tiling::{
     header::{row, setting},
     DropdownHost, Host, Pane, Tile,
 };
-use audio_toolkit_ui::Dropdown;
+use audio_toolkit_ui::{swatch, Dropdown};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 const RANGES: [f32; 3] = [12., 18., 24.];
@@ -111,11 +111,7 @@ impl MeasurementWorkspace {
                 .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))
         };
         [
-            div()
-                .w(px(11.))
-                .h(px(2.))
-                .bg(rgb(THEME.colors.signal))
-                .flex_none(),
+            swatch(THEME.colors.signal, false),
             div()
                 .min_w_0()
                 .truncate()

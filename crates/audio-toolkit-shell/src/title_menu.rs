@@ -4,8 +4,9 @@ use gpui::{
     deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Stateful, Window,
 };
 
-/// Title menus sit above workspace popups. Nested lists must paint above this layer.
-pub const POPUP_PRIORITY: usize = 2;
+const POPUP_PRIORITY: usize = 2;
+/// Lists opened inside a title menu must paint above the menu and its backdrop.
+pub const DROPDOWN_PRIORITY: usize = POPUP_PRIORITY + 1;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {

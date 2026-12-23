@@ -4,11 +4,9 @@ Audio Toolkit is a Rust desktop workspace for loudspeaker development and system
 
 ## Run
 
-Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response.
+Use Rust 1.100 or newer. On Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
 
-In **Capture**, click the device name to open [Audio setup](docs/audio-devices.md). Choose a host, device and project rate there, then choose the input and output channels in **Capture**. The title bar and **Settings → Audio device…** open the same setup even when Capture is hidden. Hardware selection checks compatibility only. Choose **Fake audio** to run a sweep.
-
-On Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
+Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response. Use [Audio setup](docs/audio-devices.md) to check hardware compatibility.
 
 Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison workspace. Changes last until you quit.
 

@@ -13,6 +13,7 @@ mod navigation;
 mod popup_menu;
 mod scale;
 mod slider;
+mod swatch;
 mod switch;
 mod tooltip;
 
@@ -26,5 +27,6 @@ pub use navigation::Navigation;
 pub use popup_menu::{menu_trigger, MenuItem, MenuSpec, PopupMenu};
 pub use scale::{Linear, Logarithmic, Scale};
 pub use slider::{Slider, SliderDrag};
+pub use swatch::swatch;
 pub use switch::switch;
 pub use tooltip::tooltip_label;
