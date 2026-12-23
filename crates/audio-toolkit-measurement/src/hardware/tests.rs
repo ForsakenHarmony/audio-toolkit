@@ -66,7 +66,8 @@ const RATE: u32 = 1_000;
 const FRAMES: usize = 6_200; // 100 ms lead-in, five seconds, 1100 ms tail.
 const PREFILL: usize = 1_024;
 const INPUT_START_FRAMES: usize = 32;
-const EXPECTED_DELAY: usize = PREFILL + INPUT_START_FRAMES;
+const DEVICE_DELAY: usize = 10;
+const EXPECTED_DELAY: usize = PREFILL + INPUT_START_FRAMES + DEVICE_DELAY;
 const OUTPUT_FRAMES: usize = PREFILL + FRAMES;
 const OUTPUT_SAMPLES: usize = OUTPUT_FRAMES.div_ceil(256) * 256 * 2;
 
@@ -165,7 +166,7 @@ impl DuplexBackend for Driver {
                                 }
                                 Scenario::Stop => control.stop(),
                                 Scenario::LatePlayback => {
-                                    input.capture(&[0_i32; FRAMES * 2], Duration::ZERO)
+                                    input.capture(&[0_i32; FRAMES * 2], input_at(0))
                                 }
                                 Scenario::StartFailure => unreachable!(),
                             }
@@ -177,7 +178,7 @@ impl DuplexBackend for Driver {
                             // A long startup cannot consume prefill or the sweep.
                             for _ in 0..20 {
                                 let mut silence = [99_f32; 512];
-                                output.render(&mut silence, Duration::ZERO);
+                                output.render(&mut silence, output_at(0));
                                 assert_eq!(silence, [0.; 512]);
                             }
                             *ready.borrow_mut() = Some(output);
@@ -194,10 +195,27 @@ impl DuplexBackend for Driver {
     }
 }
 
+pub(super) fn input_at(ms: u64) -> cpal::InputStreamTimestamp {
+    let capture = cpal::StreamInstant::ZERO + Duration::from_millis(ms);
+    cpal::InputStreamTimestamp {
+        callback: capture,
+        capture,
+    }
+}
+
+pub(super) fn output_at(ms: u64) -> cpal::OutputStreamTimestamp {
+    let playback = cpal::StreamInstant::ZERO + Duration::from_millis(ms);
+    cpal::OutputStreamTimestamp {
+        callback: playback,
+        playback,
+    }
+}
+
 fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> {
-    // The input device starts 32 frames before playback.
+    // At 1 kHz each frame is one millisecond. The DAC holds another ten frames.
     let mut data = vec![99.; OUTPUT_SAMPLES];
-    input.capture(&[0_i32; INPUT_START_FRAMES * 2], Duration::from_secs(8));
+    input.capture(&[0_i32; INPUT_START_FRAMES * 2], input_at(8000));
+    let mut captured = INPUT_START_FRAMES;
     for (i, chunk) in data.chunks_mut(512).enumerate() {
         // Let the coordinator submit the next block before
         // the simulated device consumes the previous one.
@@ -206,7 +224,14 @@ fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> 
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
-        output.render(chunk, Duration::from_secs(4));
+        let callback = input_at(8000 + captured as u64);
+        let mut time = output_at(8000 + (INPUT_START_FRAMES + DEVICE_DELAY + i * 256) as u64);
+        time.callback = callback.callback;
+        output.render(chunk, time);
+        if i == 0 {
+            input.capture(&[0_i32; DEVICE_DELAY * 2], callback);
+            captured += DEVICE_DELAY;
+        }
         let native: Vec<_> = chunk
             .iter()
             .skip(1)
@@ -214,7 +239,8 @@ fn loopback(mut input: buffers::Input, mut output: buffers::Output) -> Vec<f32> 
             .flat_map(|sample| [i32::MIN, (sample * 2_147_483_648.) as i32])
             .collect();
         for part in native.chunks(374) {
-            input.capture(part, Duration::from_secs(9));
+            input.capture(part, input_at(8000 + captured as u64));
+            captured += part.len() / 2;
         }
     }
     data
@@ -271,7 +297,7 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
     );
     assert_eq!(
         streams.output.first_sample_time,
-        Some(Duration::from_secs(4))
+        Some(Duration::from_millis(8042))
     );
     assert_eq!(streams.minimum_round_trip_frames, Some(EXPECTED_DELAY));
     let mut expected = vec![0.; OUTPUT_SAMPLES];

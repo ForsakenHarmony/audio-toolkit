@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::Failure;
@@ -17,15 +18,24 @@ struct Window {
     output_end: usize,
 }
 
+impl Window {
+    fn covers_stimulus(&self, input_position: usize, rendered: usize) -> bool {
+        rendered >= self.stimulus_end
+            || input_position.saturating_add(self.stimulus_end - rendered) <= self.input_end
+    }
+}
+
 pub(super) struct PlaybackStart {
-    pub timestamp: Duration,
-    pub captured_frames: usize,
+    pub timestamp: StreamInstant,
+    pub offset_frames: usize,
 }
 
 pub(super) struct Status {
-    pub capture: OnceLock<Duration>,
+    pub capture: OnceLock<StreamInstant>,
     pub playback: OnceLock<PlaybackStart>,
-    captured: AtomicUsize,
+    rate_hz: u32,
+    shared_origin: bool,
+    input_position: AtomicUsize,
     output_ready: AtomicBool,
     failed: AtomicBool,
     error: OnceLock<Failure>,
@@ -34,6 +44,28 @@ pub(super) struct Status {
 }
 
 impl Status {
+    fn frames(&self, duration: Duration) -> usize {
+        (duration.as_secs_f64() * f64::from(self.rate_hz)).round() as usize
+    }
+
+    fn playback_position(&self, capture: StreamInstant, time: OutputStreamTimestamp) -> usize {
+        let input = self.input_position.load(Ordering::Acquire);
+        if self.shared_origin {
+            // CoreAudio uses the same host clock for both directions.
+            return input.max(self.frames(time.playback.duration_since(capture)));
+        }
+
+        // ALSA stream origins are independent. The most recent input callback
+        // precedes playback by at least the predicted output queue delay.
+        let delay = self.frames(time.playback.duration_since(time.callback));
+        let position = input.saturating_add(delay);
+        let Some(start) = self.playback.get() else {
+            return position;
+        };
+        let elapsed = self.frames(time.playback.duration_since(start.timestamp));
+        position.max(start.offset_frames.saturating_add(elapsed))
+    }
+
     pub fn fail(&self, error: Failure) {
         // Only one callback may initialize the cause. The other callbacks
         // must never wait for it, even on simultaneous driver errors.
@@ -56,6 +88,7 @@ pub(super) struct Input {
     pub status: Arc<Status>,
     channels: usize,
     samples: Producer<(f32, bool)>,
+    captured: usize,
 }
 
 pub(super) struct Output {
@@ -64,11 +97,19 @@ pub(super) struct Output {
     samples: Consumer<f32>,
 }
 
-pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker, Input, Output) {
+pub(super) fn buffers(
+    inputs: usize,
+    outputs: usize,
+    prefill: usize,
+    rate_hz: u32,
+    shared_origin: bool,
+) -> (Worker, Input, Output) {
     let status = Arc::new(Status {
         capture: OnceLock::new(),
         playback: OnceLock::new(),
-        captured: AtomicUsize::new(0),
+        rate_hz,
+        shared_origin,
+        input_position: AtomicUsize::new(0),
         output_ready: AtomicBool::new(false),
         failed: AtomicBool::new(false),
         error: OnceLock::new(),
@@ -92,6 +133,7 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
             status: status.clone(),
             channels: inputs,
             samples: send,
+            captured: 0,
         },
         Output {
             status,
@@ -102,7 +144,7 @@ pub(super) fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker,
 }
 
 impl Input {
-    pub fn capture<T: InputSample>(&mut self, data: &[T], timestamp: Duration) {
+    pub fn capture<T: InputSample>(&mut self, data: &[T], time: InputStreamTimestamp) {
         if data.is_empty() || !data.len().is_multiple_of(self.channels) {
             self.status.fail(Failure::ShortTransfer("input"));
             return;
@@ -113,25 +155,34 @@ impl Input {
             // Sample progress before doing any work, including on non-final
             // callbacks that might interrupt output conversion.
             let rendered = self.status.rendered.load(Ordering::Acquire);
-            let captured = self.status.captured.load(Ordering::Relaxed);
-            frames = frames.min(window.input_end - captured);
+            frames = frames.min(window.input_end - self.captured);
             if frames == 0 {
                 return;
             }
 
-            let end = captured + frames;
-            if window.stimulus_end.saturating_sub(rendered) > window.input_end - end {
+            let end = self.captured + frames;
+            if !window.covers_stimulus(end, rendered) {
                 self.status.fail(Failure::LatePlayback);
                 return;
             }
-            self.status.captured.store(end, Ordering::Release);
+            self.captured = end;
         }
         let data = &data[..frames * self.channels];
         let Ok(chunk) = self.samples.write_chunk_uninit(data.len()) else {
             self.status.fail(Failure::Overrun);
             return;
         };
-        self.status.capture.get_or_init(|| timestamp);
+        let first = self.status.capture.get().copied().unwrap_or(time.capture);
+        let position = if self.status.shared_origin {
+            self.captured
+        } else {
+            self.captured
+                .max(self.status.frames(time.callback.duration_since(first)))
+        };
+        self.status
+            .input_position
+            .store(position, Ordering::Release);
+        self.status.capture.get_or_init(|| time.capture);
         chunk.fill_from_iter(data.iter().map(|sample| sample.convert()));
     }
 }
@@ -145,15 +196,15 @@ impl Output {
     pub fn render<T: cpal::Sample + cpal::FromSample<f32>>(
         &mut self,
         data: &mut [T],
-        timestamp: Duration,
+        time: OutputStreamTimestamp,
     ) {
-        self.render_with(data, timestamp, T::from_sample);
+        self.render_with(data, time, T::from_sample);
     }
 
     fn render_with<T: cpal::Sample>(
         &mut self,
         data: &mut [T],
-        timestamp: Duration,
+        time: OutputStreamTimestamp,
         mut convert: impl FnMut(f32) -> T,
     ) {
         data.fill(T::EQUILIBRIUM);
@@ -162,20 +213,27 @@ impl Output {
             return;
         }
         // Never start the reference timeline before the ADC has supplied audio.
-        if self.status.capture.get().is_none() {
+        let Some(&capture) = self.status.capture.get() else {
             self.status.output_ready.store(true, Ordering::Release);
             return;
-        }
+        };
         if self.status.failed.load(Ordering::Acquire) {
             return;
         }
+        let position = self.status.playback_position(capture, time);
         self.status.playback.get_or_init(|| PlaybackStart {
-            timestamp,
-            captured_frames: self.status.captured.load(Ordering::Acquire),
+            timestamp: time.playback,
+            offset_frames: position,
         });
         let rendered = self.status.rendered.load(Ordering::Relaxed);
         let mut frames = data.len() / self.channels;
         if let Some(window) = self.status.window.get() {
+            // A submitted block can still be queued in the device. Check
+            // every prediction through the last block containing stimulus.
+            if !window.covers_stimulus(position, rendered) {
+                self.status.fail(Failure::LatePlayback);
+                return;
+            }
             frames = frames.min(window.output_end - rendered);
         }
         let Ok(chunk) = self.samples.read_chunk(frames * self.channels) else {
@@ -271,12 +329,17 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hardware::tests::{input_at, output_at};
+
+    fn buffers(inputs: usize, outputs: usize, prefill: usize) -> (Worker, Input, Output) {
+        super::buffers(inputs, outputs, prefill, 48_000, true)
+    }
 
     #[test]
     fn native_hits_follow_their_samples_across_callback_and_exchange_boundaries() {
         let (mut worker, mut input, _) = buffers(2, 1, 8);
-        input.capture(&[0, i32::MAX - 1, i32::MIN, 0, 0, i32::MAX], Duration::ZERO);
-        input.capture(&[i16::MAX, 0], Duration::ZERO);
+        input.capture(&[0, i32::MAX - 1, i32::MIN, 0, 0, i32::MAX], input_at(0));
+        input.capture(&[i16::MAX, 0], input_at(0));
         let mut samples = [0.; 4];
         let mut flags = [false; 2];
         let mut block = InputBlock::new(&mut samples, &mut flags);
@@ -299,12 +362,12 @@ mod tests {
         ) {
             let (mut worker, mut input, mut output) = buffers(1, 1, 2);
             worker.send(&[-0.5, 0., 0.5]).unwrap();
-            input.capture(&[0_f32], Duration::ZERO);
+            input.capture(&[0_f32], input_at(0));
             let mut first = [expected[2]; 3];
             let mut last = [expected[2]; 2];
 
-            output.render(&mut first, Duration::ZERO);
-            output.render(&mut last, Duration::ZERO);
+            output.render(&mut first, output_at(0));
+            output.render(&mut last, output_at(0));
 
             worker.send(&[]).unwrap();
             assert_eq!(first, [expected[1], expected[1], expected[0]]);
@@ -328,22 +391,22 @@ mod tests {
     #[test]
     fn short_callbacks_and_queue_failures_abort_the_exchange() {
         let (mut worker, mut input, _) = buffers(2, 1, 2);
-        input.capture(&[0.], Duration::ZERO);
+        input.capture(&[0.], input_at(0));
 
         let short = worker.send(&[0.]);
 
         assert!(matches!(short, Err(Failure::ShortTransfer("input"))));
 
         let (mut worker, mut input, _) = buffers(2, 1, 2);
-        input.capture(&[0.; 18], Duration::ZERO);
+        input.capture(&[0.; 18], input_at(0));
 
         let overrun = worker.send(&[0.]);
 
         assert!(matches!(overrun, Err(Failure::Overrun)));
 
         let (mut worker, mut input, mut output) = buffers(2, 1, 2);
-        input.capture(&[0.; 2], Duration::ZERO);
-        output.render(&mut [0.; 3], Duration::ZERO);
+        input.capture(&[0.; 2], input_at(0));
+        output.render(&mut [0.; 3], output_at(0));
 
         let underrun = worker.send(&[0.]);
 
@@ -370,11 +433,11 @@ mod tests {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
         worker.configure(5, 3, &CaptureControl::new());
         worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
-        input.capture(&[0_i16], Duration::ZERO);
+        input.capture(&[0_i16], input_at(0));
         let mut native = [99_f32; 8];
 
-        output.render(&mut native, Duration::ZERO);
-        input.capture(&[0_i16; 4], Duration::ZERO);
+        output.render(&mut native, output_at(0));
+        input.capture(&[0_i16; 4], input_at(0));
         let result = worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]));
 
         result.unwrap();
@@ -387,9 +450,9 @@ mod tests {
         let control = CaptureControl::new();
         worker.configure(5, 3, &control);
         worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
-        input.capture(&[0_i16], Duration::ZERO);
-        output.render(&mut [0_f32; 4], Duration::ZERO);
-        input.capture(&[0_i16; 4], Duration::ZERO);
+        input.capture(&[0_i16], input_at(0));
+        output.render(&mut [0_f32; 4], output_at(0));
+        input.capture(&[0_i16; 4], input_at(0));
 
         let waiting = std::thread::spawn(move || {
             worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]))
@@ -429,15 +492,62 @@ mod tests {
     }
 
     #[test]
+    fn predicted_device_playback_must_fit_even_when_callbacks_keep_up() {
+        let (mut worker, mut input, mut output) = buffers(1, 1, 1024);
+        // At 48 kHz the device predicts 768 frames of delay before prefill.
+        // The callbacks alternate normally, but the tail allows only 416.
+        worker.configure(4096, 1440, &CaptureControl::new());
+        worker.send(&[0.5; 2656]).unwrap();
+        let mut native = [99_f32; 256];
+
+        input.capture(&[0_i16; 256], input_at(8000));
+        output.render(&mut native, output_at(8016));
+        let result = worker.receive(&mut InputBlock::new(&mut [0.; 256], &mut [false]));
+
+        assert!(matches!(result, Err(Failure::LatePlayback)));
+        assert_eq!(native, [0.; 256]);
+    }
+
+    #[test]
+    fn independent_clocks_count_local_delays_and_recheck_later_predictions() {
+        // A 1 kHz stream with a six-frame tail can fit two frames of
+        // prefill, three of input latency and one queued at the DAC.
+        let (mut worker, mut input, mut output) = super::buffers(1, 1, 2, 1000, false);
+        worker.configure(10, 6, &CaptureControl::new());
+        worker.send(&[0.5; 4]).unwrap();
+        let mut adc = input_at(1000);
+        adc.callback += Duration::from_millis(3);
+        let mut dac = output_at(9000);
+        dac.callback -= Duration::from_millis(1);
+
+        input.capture(&[0_i16], adc);
+        output.render(&mut [0_f32; 2], dac);
+        worker
+            .receive(&mut InputBlock::new(&mut [0.], &mut [false]))
+            .unwrap();
+
+        assert_eq!(worker.status.playback.get().unwrap().offset_frames, 4);
+
+        // The second prediction slips by a frame after prefill. There
+        // have been no more input callbacks, so the queue still looks safe.
+        let mut native = [99_f32; 2];
+        output.render(&mut native, output_at(9003));
+        let result = worker.send(&[]);
+
+        assert!(matches!(result, Err(Failure::LatePlayback)));
+        assert_eq!(native, [0.; 2]);
+    }
+
+    #[test]
     fn late_playback_cannot_catch_up_by_requesting_one_large_block() {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
         worker.configure(6, 3, &CaptureControl::new());
         worker.send(&[0.5, 0.5, 0.5, 0., 0., 0.]).unwrap();
-        input.capture(&[0_i16; 5], Duration::ZERO);
+        input.capture(&[0_i16; 5], input_at(0));
         let mut native = [99_f32; 8];
 
-        output.render(&mut native, Duration::ZERO);
-        input.capture(&[0_i16], Duration::ZERO);
+        output.render(&mut native, output_at(0));
+        input.capture(&[0_i16], input_at(0));
         let result = worker.receive(&mut InputBlock::new(&mut [0.; 6], &mut [false]));
 
         assert!(matches!(result, Err(Failure::LatePlayback)));
@@ -449,18 +559,18 @@ mod tests {
         let (mut worker, mut input, mut output) = buffers(1, 1, 2);
         worker.configure(5, 3, &CaptureControl::new());
         worker.send(&[0.25, 0.5, 0., 0., 0.]).unwrap();
-        input.capture(&[0_i16], Duration::ZERO);
+        input.capture(&[0_i16], input_at(0));
         let mut native = [99_f32; 4];
 
         // Simulate preemption before this callback can submit any audio.
-        output.render_with(&mut native, Duration::ZERO, |value| {
+        output.render_with(&mut native, output_at(0), |value| {
             if value == 0.25 {
-                input.capture(&[0_i16; 3], Duration::ZERO);
+                input.capture(&[0_i16; 3], input_at(0));
             }
             value
         });
-        input.capture(&[0_i16], Duration::ZERO);
-        output.render(&mut [0_f32; 3], Duration::ZERO);
+        input.capture(&[0_i16], input_at(0));
+        output.render(&mut [0_f32; 3], output_at(0));
         let result = worker.receive(&mut InputBlock::new(&mut [0.; 5], &mut [false]));
 
         assert!(matches!(result, Err(Failure::LatePlayback)));

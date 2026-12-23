@@ -2,7 +2,7 @@ use std::{collections::HashMap, time::Duration};
 
 use cpal::{
     traits::{DeviceTrait, HostTrait},
-    SampleFormat, StreamConfig, StreamInstant,
+    SampleFormat, StreamConfig,
 };
 
 use super::{Callbacks, Failure};
@@ -103,12 +103,7 @@ where
             device
                 .build_input_stream(
                     config,
-                    move |data: &[T], info| {
-                        input.capture(
-                            data,
-                            info.timestamp().capture.duration_since(StreamInstant::ZERO),
-                        )
-                    },
+                    move |data: &[T], info| input.capture(data, info.timestamp()),
                     move |e| status.fail(Failure::Native("record input", e)),
                     timeout,
                 )
@@ -119,14 +114,7 @@ where
             device
                 .build_output_stream(
                     config,
-                    move |data: &mut [T], info| {
-                        output.render(
-                            data,
-                            info.timestamp()
-                                .playback
-                                .duration_since(StreamInstant::ZERO),
-                        )
-                    },
+                    move |data: &mut [T], info| output.render(data, info.timestamp()),
                     move |e| status.fail(Failure::Native("play output", e)),
                     timeout,
                 )

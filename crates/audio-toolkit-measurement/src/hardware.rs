@@ -180,6 +180,8 @@ impl CpalBackend {
                 input.config.channels.into(),
                 output.config.channels.into(),
                 prefill,
+                config.rate_hz,
+                config.host == "CoreAudio",
             );
 
             let adc = open(
@@ -294,10 +296,17 @@ impl CpalStream {
     }
 
     fn update_times(&mut self) {
-        self.info.input.first_sample_time = self.worker.status.capture.get().copied();
+        self.info.input.first_sample_time = self
+            .worker
+            .status
+            .capture
+            .get()
+            .map(|t| t.duration_since(cpal::StreamInstant::ZERO));
         if let Some(start) = self.worker.status.playback.get() {
-            self.info.output.first_sample_time = Some(start.timestamp);
-            self.info.minimum_round_trip_frames = Some(self.worker.prefill + start.captured_frames);
+            self.info.output.first_sample_time =
+                Some(start.timestamp.duration_since(cpal::StreamInstant::ZERO));
+            self.info.minimum_round_trip_frames =
+                Some(self.worker.prefill.saturating_add(start.offset_frames));
         }
     }
 
