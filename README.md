@@ -50,6 +50,12 @@ The [audio workflow table](docs/adr/0005-separate-input-collection-from-playback
 
 Capture rejects a tail shorter than the minimum round-trip delay reported by the backend. Hardware and acoustic delays can exceed that minimum. A successful capture alone cannot establish that the full response fits in the tail.
 
+## Worktree setup
+
+If your worktree setup makes a copy-on-write clone of `target/`, run [`./scripts/warm-cargo-cache.sh`](scripts/warm-cargo-cache.sh) after dependency or toolchain changes.
+
+The script runs `cargo clean` first, **removing the primary checkout's entire `target/` directory**, even when launched from a linked worktree. It then uses the invoking checkout's sources to build and check the workspace, compile tests without running them, and run Clippy on all targets.
+
 ## Verify
 
 Run `cargo test -p audio-toolkit-measurement` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-measurement/tests/analysis.rs) show how to reuse the recording after an analysis failure.
