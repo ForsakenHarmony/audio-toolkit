@@ -23,3 +23,17 @@ Discovery runs on a dedicated thread. The workspace receives device metadata onl
 `devices::discover` returns metadata. `Host::route` checks each direction against one advertised PCM configuration covering the requested channel, exact project rate and known buffer limits. The limits are in frames. Missing, unknown or invalid limits leave the route unavailable. There is no fallback rate or resampling.
 
 A successful check cannot establish clock alignment or guarantee that a busy device will open. Recheck the route before starting a sweep. Hardware acceptance remains separate for [CoreAudio](https://github.com/ForsakenHarmony/audio-toolkit/issues/21), [WASAPI](https://github.com/ForsakenHarmony/audio-toolkit/issues/22) and [ALSA](https://github.com/ForsakenHarmony/audio-toolkit/issues/23).
+
+## Headless duplex sweeps
+
+The Measurement app still runs sweeps only with fake audio. A headless caller can pass `CpalBackend::default()` to `SweepCapture::run` on a worker. Preparation looks up both selected IDs again, checks the current route and opens the same handles it queried. If CoreAudio reports an unknown interface type, independently verify that the UID belongs to one physical interface before using `CpalBackend::with_verified_core_audio_uid`. The confirmation applies only to that UID. All other routing checks still apply.
+
+Each stream requests the exact project rate and a fixed period of 256 frames, adjusted to the advertised range. Preparation rejects periods above 8192 frames, excessive queue sizes and a negotiated period different from the request. CPAL provides the configured sample rate and a buffer size query. It cannot measure the oscillator frequency. Callback lengths can vary independently of the reported period.
+
+The coordinator routes the generated sweep to one output. The signal travels through the output queue, interface, system under test and input interface. Input collection retains the selected channel from the lead-in through the tail. Each native sample carries its own full-scale flag through the queue so that splitting a callback across worker blocks preserves the warning on the right channel and block.
+
+Playback waits for the first input callback, then consumes a silent prefill followed by the routed blocks. The prefill covers at least 1024 frames, two periods of the slower direction and 10 ms at the project rate. The recording reports that frame count as a lower bound on delay. Allow additional tail for startup, hardware latency and the response. Each queue holds four times the prefill. The worker waits up to one second for input or for the output callback to consume the final tail. Stop before `Finishing` discards the recording. Closing the streams after that transition preserves it.
+
+The generated sweep is the timing reference. The first input timestamp marks capture and the first output timestamp marks predicted playback of the start of the prefill. Both are relative to their own CPAL stream origins. Do not subtract them across streams or infer clock synchronization from matching frame counts. Timing remains uncalibrated.
+
+Under [ADR-0005](adr/0005-separate-input-collection-from-playback.md), each direction has its own callback, queue and clock. A later input-only workflow can drain input without opening playback. An independent generator can feed output without waiting for input. The startup gate, paired exchanges, shared failure handling and coordinated stop belong to this finite sweep.

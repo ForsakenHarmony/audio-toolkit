@@ -3,6 +3,7 @@
 
 mod discovery;
 pub use discovery::discover;
+pub(crate) use discovery::{input_layouts, output_layouts};
 
 use cpal::SupportedStreamConfig;
 pub use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
@@ -40,7 +41,7 @@ pub struct Route {
     pub output: SupportedStreamConfig,
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum RouteError {
     #[error("{0} device is missing or its ID is ambiguous")]
     Device(&'static str),
@@ -181,7 +182,7 @@ fn select(
 }
 
 // CPAL enumerates physical PCMs in this form, alongside arbitrary plugin hints.
-fn alsa_card(id: &str) -> Result<&str, RouteError> {
+pub(crate) fn alsa_card(id: &str) -> Result<&str, RouteError> {
     let (card, pcm) = id
         .strip_prefix("hw:CARD=")
         .and_then(|id| id.split_once(",DEV="))

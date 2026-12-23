@@ -112,6 +112,12 @@ pub trait DuplexStream {
         input: &mut InputBlock<'_>,
     ) -> Result<usize, Self::Error>;
 
+    /// Deliver any queued tail to the output callback before Finishing.
+    /// Drop without draining on cancellation or failure.
+    fn drain(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     /// True only when the backend knows more signal remains in flight.
     /// False cannot rule out a late acoustic return on real hardware.
     fn has_pending_input(&self, _channel: u16) -> bool {

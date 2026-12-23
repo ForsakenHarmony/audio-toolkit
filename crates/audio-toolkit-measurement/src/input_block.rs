@@ -20,16 +20,14 @@ impl<'a> InputBlock<'a> {
     pub fn copy_from<T: InputSample>(&mut self, native: &[T]) {
         assert_eq!(native.len(), self.samples.len());
 
-        let channels = self.reset_flags();
-        let frames = native.chunks_exact(channels);
-        let converted = self.samples.chunks_exact_mut(channels);
+        self.copy_converted(native.iter().map(|sample| sample.convert()));
+    }
 
-        for (frame, output) in frames.zip(converted) {
-            for channel in 0..channels {
-                let sample = frame[channel];
-                self.full_scale[channel] |= sample.reaches_full_scale();
-                output[channel] = sample.normalized();
-            }
+    pub(crate) fn copy_converted(&mut self, values: impl Iterator<Item = (f32, bool)>) {
+        let channels = self.reset_flags();
+        for (index, (sample, (value, hit))) in self.samples.iter_mut().zip(values).enumerate() {
+            *sample = value;
+            self.full_scale[index % channels] |= hit;
         }
     }
 
@@ -63,6 +61,49 @@ pub trait InputSample: Copy {
     fn reaches_full_scale(self) -> bool;
     /// Center the sample on zero and preserve values outside the nominal range.
     fn normalized(self) -> f32;
+
+    fn convert(self) -> (f32, bool) {
+        let hit = self.reaches_full_scale();
+        (self.normalized(), hit)
+    }
+}
+
+macro_rules! pcm_integer {
+    ($($ty:ty => ($min:expr, $max:expr)),+) => {$(
+        impl InputSample for $ty {
+            fn reaches_full_scale(self) -> bool {
+                self == $min || self == $max
+            }
+
+            fn normalized(self) -> f32 {
+                cpal::Sample::to_sample(self)
+            }
+        }
+    )+};
+}
+
+use cpal::{I24, U24};
+pcm_integer!(
+    i8 => (i8::MIN, i8::MAX),
+    i16 => (i16::MIN, i16::MAX),
+    I24 => (I24::new_unchecked(-8_388_608), I24::new_unchecked(8_388_607)),
+    i32 => (i32::MIN, i32::MAX),
+    i64 => (i64::MIN, i64::MAX),
+    u8 => (u8::MIN, u8::MAX),
+    u16 => (u16::MIN, u16::MAX),
+    U24 => (U24::new_unchecked(0), U24::new_unchecked(16_777_215)),
+    u32 => (u32::MIN, u32::MAX),
+    u64 => (u64::MIN, u64::MAX)
+);
+
+impl InputSample for f64 {
+    fn reaches_full_scale(self) -> bool {
+        self.is_finite() && self.abs() >= 1.0
+    }
+
+    fn normalized(self) -> f32 {
+        self as f32
+    }
 }
 
 impl InputSample for f32 {
@@ -72,36 +113,6 @@ impl InputSample for f32 {
 
     fn normalized(self) -> f32 {
         self
-    }
-}
-
-impl InputSample for i16 {
-    fn reaches_full_scale(self) -> bool {
-        self == Self::MIN || self == Self::MAX
-    }
-
-    fn normalized(self) -> f32 {
-        f32::from(self) / 32_768.0
-    }
-}
-
-impl InputSample for u16 {
-    fn reaches_full_scale(self) -> bool {
-        self == Self::MIN || self == Self::MAX
-    }
-
-    fn normalized(self) -> f32 {
-        (f32::from(self) - 32_768.0) / 32_768.0
-    }
-}
-
-impl InputSample for i32 {
-    fn reaches_full_scale(self) -> bool {
-        self == Self::MIN || self == Self::MAX
-    }
-
-    fn normalized(self) -> f32 {
-        self as f32 / 2_147_483_648.0
     }
 }
 
@@ -160,5 +171,27 @@ mod tests {
         assert_eq!(samples[0], -1.0);
         assert_eq!(samples[2], 0.0);
         assert_eq!(samples[4], 32_767.0 / 32_768.0);
+    }
+
+    #[test]
+    fn pcm_endpoints_are_distinct_from_their_nearest_in_range_samples() {
+        fn check<T: InputSample>(values: [T; 4]) {
+            let mut samples = [0.; 4];
+            let mut flags = [false; 4];
+
+            InputBlock::new(&mut samples, &mut flags).copy_from(&values);
+
+            assert_eq!(flags, [true, false, false, true]);
+            assert_eq!(samples[0], -1.);
+            assert!(samples[1] < -0.98 && samples[2] > 0.98);
+        }
+        check([i8::MIN, -127, 126, i8::MAX]);
+        check([0_u8, 1, 254, 255]);
+        check([-8_388_608, -8_388_607, 8_388_606, 8_388_607].map(I24::new_unchecked));
+        check([0, 1, 16_777_214, 16_777_215].map(U24::new_unchecked));
+        check([0_u32, 1, u32::MAX - 1, u32::MAX]);
+        check([i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX]);
+        check([0_u64, 1, u64::MAX - 1, u64::MAX]);
+        check([-1_f64, -1_f64.next_down(), 1_f64.next_down(), 1.]);
     }
 }
