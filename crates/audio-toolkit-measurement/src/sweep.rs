@@ -39,20 +39,20 @@ pub struct Sweep {
     frames: usize,
 }
 
-pub(crate) fn fractional_frames(duration: Duration, rate_hz: u32) -> f64 {
-    duration.as_secs_f64() * f64::from(rate_hz)
-}
-
 impl Sweep {
     pub const START_HZ: f64 = 20.;
     pub const SECONDS: usize = 5;
 
     pub fn lead_in_frames(&self) -> usize {
-        fractional_frames(self.settings.lead_in, self.rate_hz).round() as usize
+        self.duration_frames(self.settings.lead_in)
     }
 
     pub fn tail_frames(&self) -> usize {
-        fractional_frames(self.settings.tail, self.rate_hz).round() as usize
+        self.duration_frames(self.settings.tail)
+    }
+
+    fn duration_frames(&self, duration: Duration) -> usize {
+        (duration.as_secs_f64() * f64::from(self.rate_hz)).round() as usize
     }
 
     pub fn frames(&self) -> usize {

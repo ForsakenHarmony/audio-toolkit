@@ -10,7 +10,7 @@ use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::Failure;
-use crate::{sweep::fractional_frames, CaptureControl, InputBlock, InputSample, Progress};
+use crate::{CaptureControl, InputBlock, InputSample, Progress};
 
 struct Window {
     input_end: usize,
@@ -193,10 +193,13 @@ impl Output {
         } else {
             self.independent_prediction(captured, time)
         };
-        // Require space for a partial frame too. Allow one nanosecond for
-        // rounding the two CPAL timestamps to their native resolution.
-        let elapsed = predicted.saturating_sub(Duration::from_nanos(1));
-        captured.max(fractional_frames(elapsed, rate).ceil() as usize)
+        // Each rounded timestamp or delay can contribute half a nanosecond.
+        // Two clock readings and two device delays enter a shared-clock
+        // prediction. Independent clocks use two readings per direction.
+        let rounding_ns = if self.status.shared_origin { 2 } else { 3 };
+        let elapsed = predicted.saturating_sub(Duration::from_nanos(rounding_ns));
+        let frames = (elapsed.as_nanos() * u128::from(rate)).div_ceil(1_000_000_000);
+        captured.max(usize::try_from(frames).unwrap_or(usize::MAX))
     }
 
     fn independent_prediction(&mut self, captured: usize, time: OutputStreamTimestamp) -> Duration {
@@ -552,6 +555,64 @@ mod tests {
 
         assert!(matches!(result, Err(Failure::LatePlayback)));
         assert_eq!(native, [0.; 256]);
+    }
+
+    #[test]
+    fn coverage_rounds_up_only_beyond_timestamp_precision() {
+        let (_, _, mut output) = super::buffers(1, 1, 1024, 96_000, false);
+        let mut time = output_at(9000);
+        // 136 ms is exactly 13,056 frames. A floating-point conversion
+        // can add a spurious fraction of a frame before ceiling division.
+        time.playback += Duration::from_nanos(136_000_003);
+
+        let exact = output.playback_position(StreamInstant::ZERO, 0, time);
+        time.playback += Duration::from_nanos(1);
+        let late = output.playback_position(StreamInstant::ZERO, 0, time);
+
+        assert_eq!(exact, 13_056);
+        assert_eq!(late, 13_057);
+    }
+
+    #[test]
+    fn a_sweep_can_exactly_fill_the_recording_at_standard_rates() {
+        const PERIOD: usize = 256;
+        const PREFILL: usize = 1024;
+        const TAIL: usize = PREFILL + 2 * PERIOD;
+        const STIMULUS: usize = 64 * PERIOD;
+        const TOTAL: usize = STIMULUS + TAIL;
+        for rate in [96_000, 44_100, 48_000, 88_200, 192_000] {
+            let (mut worker, mut input, mut output) = super::buffers(1, 1, PREFILL, rate, false);
+            worker.configure(TOTAL, TAIL, &CaptureControl::new());
+            let period_time =
+                |i: usize| Duration::from_secs_f64((i * PERIOD) as f64 / f64::from(rate));
+            let mut native = [0_f32; PERIOD];
+            let mut samples = [0_f32; PERIOD];
+            let mut flags = [false];
+
+            // CPAL reports each callback and each one-period delay to the
+            // nearest nanosecond. The prefill and both delays fit exactly.
+            for i in 0..TOTAL / PERIOD {
+                let mut adc = input_at(1000);
+                adc.capture += period_time(i);
+                adc.callback = adc.capture + period_time(1);
+                let mut dac = output_at(9000);
+                dac.callback += period_time(i);
+                dac.playback = dac.callback + period_time(1);
+
+                let level = if i * PERIOD < STIMULUS { 0.5 } else { 0. };
+                worker.send(&[level; PERIOD]).unwrap();
+                input.capture(&[0_i16; PERIOD], adc);
+                output.render(&mut native, dac);
+                if (i + 1) * PERIOD == TOTAL {
+                    dac.callback += period_time(1);
+                    dac.playback += period_time(1);
+                    output.render(&mut [0_f32; PREFILL], dac);
+                }
+                let result = worker.receive(&mut InputBlock::new(&mut samples, &mut flags));
+
+                assert!(result.is_ok(), "{rate} Hz, callback {i}: {result:?}");
+            }
+        }
     }
 
     #[test]
