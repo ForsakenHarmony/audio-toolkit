@@ -10,6 +10,7 @@ struct Channel {
     full_scale_blocks: usize,
     acknowledged: usize,
     focus: FocusHandle,
+    clip_focus: FocusHandle,
 }
 
 impl Channel {
@@ -57,6 +58,7 @@ impl LevelMeters {
                     full_scale_blocks: 0,
                     acknowledged: 0,
                     focus: cx.focus_handle().tab_stop(true),
+                    clip_focus: cx.focus_handle(),
                 }
             })
             .collect();
@@ -120,6 +122,7 @@ impl LevelMeters {
                 slot.child(
                     // The row identifies the channel. A new sweep must also drop pending presses.
                     clip_light(("clip", sweep), &channel.label, lit)
+                        .track_focus(&channel.clip_focus)
                         .ml(px(-2.))
                         .debug_selector(move || {
                             format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
