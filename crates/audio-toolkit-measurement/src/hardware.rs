@@ -305,8 +305,10 @@ impl CpalStream {
         if let Some(start) = self.worker.status.playback.get() {
             self.info.output.first_sample_time =
                 Some(start.timestamp.duration_since(cpal::StreamInstant::ZERO));
+            // Driver predictions can overestimate latency. Only count frames
+            // already acquired before playback and the queued silence.
             self.info.minimum_round_trip_frames =
-                Some(self.worker.prefill.saturating_add(start.offset_frames));
+                Some(self.worker.prefill.saturating_add(start.captured_frames));
         }
     }
 

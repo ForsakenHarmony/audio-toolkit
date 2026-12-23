@@ -27,7 +27,8 @@ impl Window {
 
 pub(super) struct PlaybackStart {
     pub timestamp: StreamInstant,
-    pub offset_frames: usize,
+    pub captured_frames: usize,
+    predicted_offset: usize,
 }
 
 pub(super) struct Status {
@@ -35,7 +36,8 @@ pub(super) struct Status {
     pub playback: OnceLock<PlaybackStart>,
     rate_hz: u32,
     shared_origin: bool,
-    input_position: AtomicUsize,
+    captured: AtomicUsize,
+    input_elapsed: AtomicUsize,
     output_ready: AtomicBool,
     failed: AtomicBool,
     error: OnceLock<Failure>,
@@ -48,22 +50,27 @@ impl Status {
         (duration.as_secs_f64() * f64::from(self.rate_hz)).round() as usize
     }
 
-    fn playback_position(&self, capture: StreamInstant, time: OutputStreamTimestamp) -> usize {
-        let input = self.input_position.load(Ordering::Acquire);
+    fn playback_position(
+        &self,
+        capture: StreamInstant,
+        captured: usize,
+        time: OutputStreamTimestamp,
+    ) -> usize {
         if self.shared_origin {
             // CoreAudio uses the same host clock for both directions.
-            return input.max(self.frames(time.playback.duration_since(capture)));
+            return captured.max(self.frames(time.playback.duration_since(capture)));
         }
 
         // ALSA stream origins are independent. The most recent input callback
         // precedes playback by at least the predicted output queue delay.
         let delay = self.frames(time.playback.duration_since(time.callback));
+        let input = captured.max(self.input_elapsed.load(Ordering::Acquire));
         let position = input.saturating_add(delay);
         let Some(start) = self.playback.get() else {
             return position;
         };
         let elapsed = self.frames(time.playback.duration_since(start.timestamp));
-        position.max(start.offset_frames.saturating_add(elapsed))
+        position.max(start.predicted_offset.saturating_add(elapsed))
     }
 
     pub fn fail(&self, error: Failure) {
@@ -88,7 +95,6 @@ pub(super) struct Input {
     pub status: Arc<Status>,
     channels: usize,
     samples: Producer<(f32, bool)>,
-    captured: usize,
 }
 
 pub(super) struct Output {
@@ -109,7 +115,8 @@ pub(super) fn buffers(
         playback: OnceLock::new(),
         rate_hz,
         shared_origin,
-        input_position: AtomicUsize::new(0),
+        captured: AtomicUsize::new(0),
+        input_elapsed: AtomicUsize::new(0),
         output_ready: AtomicBool::new(false),
         failed: AtomicBool::new(false),
         error: OnceLock::new(),
@@ -133,7 +140,6 @@ pub(super) fn buffers(
             status: status.clone(),
             channels: inputs,
             samples: send,
-            captured: 0,
         },
         Output {
             status,
@@ -150,38 +156,35 @@ impl Input {
             return;
         }
         let mut frames = data.len() / self.channels;
+        let captured = self.status.captured.load(Ordering::Relaxed);
         if let Some(window) = self.status.window.get() {
             // Only completed output callbacks can contribute to this input.
             // Sample progress before doing any work, including on non-final
             // callbacks that might interrupt output conversion.
             let rendered = self.status.rendered.load(Ordering::Acquire);
-            frames = frames.min(window.input_end - self.captured);
+            frames = frames.min(window.input_end - captured);
             if frames == 0 {
                 return;
             }
 
-            let end = self.captured + frames;
-            if !window.covers_stimulus(end, rendered) {
+            if !window.covers_stimulus(captured + frames, rendered) {
                 self.status.fail(Failure::LatePlayback);
                 return;
             }
-            self.captured = end;
         }
         let data = &data[..frames * self.channels];
         let Ok(chunk) = self.samples.write_chunk_uninit(data.len()) else {
             self.status.fail(Failure::Overrun);
             return;
         };
-        let first = self.status.capture.get().copied().unwrap_or(time.capture);
-        let position = if self.status.shared_origin {
-            self.captured
-        } else {
-            self.captured
-                .max(self.status.frames(time.callback.duration_since(first)))
-        };
+        if !self.status.shared_origin {
+            let first = self.status.capture.get().copied().unwrap_or(time.capture);
+            let elapsed = self.status.frames(time.callback.duration_since(first));
+            self.status.input_elapsed.store(elapsed, Ordering::Release);
+        }
         self.status
-            .input_position
-            .store(position, Ordering::Release);
+            .captured
+            .store(captured.saturating_add(frames), Ordering::Release);
         self.status.capture.get_or_init(|| time.capture);
         chunk.fill_from_iter(data.iter().map(|sample| sample.convert()));
     }
@@ -220,10 +223,12 @@ impl Output {
         if self.status.failed.load(Ordering::Acquire) {
             return;
         }
-        let position = self.status.playback_position(capture, time);
+        let captured = self.status.captured.load(Ordering::Acquire);
+        let position = self.status.playback_position(capture, captured, time);
         self.status.playback.get_or_init(|| PlaybackStart {
             timestamp: time.playback,
-            offset_frames: position,
+            captured_frames: captured,
+            predicted_offset: position,
         });
         let rendered = self.status.rendered.load(Ordering::Relaxed);
         let mut frames = data.len() / self.channels;
@@ -526,7 +531,9 @@ mod tests {
             .receive(&mut InputBlock::new(&mut [0.], &mut [false]))
             .unwrap();
 
-        assert_eq!(worker.status.playback.get().unwrap().offset_frames, 4);
+        let start = worker.status.playback.get().unwrap();
+        assert_eq!(start.captured_frames, 1);
+        assert_eq!(start.predicted_offset, 4);
 
         // The second prediction slips by a frame after prefill. There
         // have been no more input callbacks, so the queue still looks safe.

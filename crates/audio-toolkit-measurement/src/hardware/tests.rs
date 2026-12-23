@@ -67,7 +67,8 @@ const FRAMES: usize = 6_200; // 100 ms lead-in, five seconds, 1100 ms tail.
 const PREFILL: usize = 1_024;
 const INPUT_START_FRAMES: usize = 32;
 const DEVICE_DELAY: usize = 10;
-const EXPECTED_DELAY: usize = PREFILL + INPUT_START_FRAMES + DEVICE_DELAY;
+const MINIMUM_DELAY: usize = PREFILL + INPUT_START_FRAMES;
+const EXPECTED_DELAY: usize = MINIMUM_DELAY + DEVICE_DELAY;
 const OUTPUT_FRAMES: usize = PREFILL + FRAMES;
 const OUTPUT_SAMPLES: usize = OUTPUT_FRAMES.div_ceil(256) * 256 * 2;
 
@@ -299,7 +300,7 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
         streams.output.first_sample_time,
         Some(Duration::from_millis(8042))
     );
-    assert_eq!(streams.minimum_round_trip_frames, Some(EXPECTED_DELAY));
+    assert_eq!(streams.minimum_round_trip_frames, Some(MINIMUM_DELAY));
     let mut expected = vec![0.; OUTPUT_SAMPLES];
     for (frame, sample) in expected[2 * PREFILL..]
         .as_chunks_mut::<2>()
