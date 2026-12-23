@@ -1,6 +1,6 @@
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, OnceLock,
     },
     time::{Duration, Instant},
@@ -10,7 +10,7 @@ use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::Failure;
-use crate::{sweep::duration_frames, CaptureControl, InputBlock, InputSample, Progress};
+use crate::{sweep::fractional_frames, CaptureControl, InputBlock, InputSample, Progress};
 
 struct Window {
     input_end: usize,
@@ -32,7 +32,7 @@ pub(super) struct PlaybackStart {
 
 struct PlaybackBound {
     timestamp: StreamInstant,
-    position: usize,
+    position: Duration,
 }
 
 pub(super) struct Status {
@@ -41,7 +41,7 @@ pub(super) struct Status {
     rate_hz: u32,
     shared_origin: bool,
     captured: AtomicUsize,
-    input_elapsed: AtomicUsize,
+    input_elapsed_ns: AtomicU64,
     output_ready: AtomicBool,
     failed: AtomicBool,
     error: OnceLock<Failure>,
@@ -95,7 +95,7 @@ pub(super) fn buffers(
         rate_hz,
         shared_origin,
         captured: AtomicUsize::new(0),
-        input_elapsed: AtomicUsize::new(0),
+        input_elapsed_ns: AtomicU64::new(0),
         output_ready: AtomicBool::new(false),
         failed: AtomicBool::new(false),
         error: OnceLock::new(),
@@ -165,8 +165,11 @@ impl Input {
         };
         if !self.status.shared_origin {
             let first = self.status.capture.get().copied().unwrap_or(time.capture);
-            let elapsed = duration_frames(time.callback.duration_since(first), self.status.rate_hz);
-            self.status.input_elapsed.store(elapsed, Ordering::Release);
+            let elapsed = time.callback.duration_since(first).as_nanos();
+            self.status.input_elapsed_ns.store(
+                u64::try_from(elapsed).unwrap_or(u64::MAX),
+                Ordering::Release,
+            );
         }
         self.status
             .captured
@@ -184,30 +187,35 @@ impl Output {
         time: OutputStreamTimestamp,
     ) -> usize {
         let rate = self.status.rate_hz;
-        if self.status.shared_origin {
+        let predicted = if self.status.shared_origin {
             // CoreAudio uses the same host clock for both directions.
-            return captured.max(duration_frames(time.playback.duration_since(capture), rate));
-        }
+            time.playback.duration_since(capture)
+        } else {
+            self.independent_prediction(captured, time)
+        };
+        // Require space for a partial frame too. Allow one nanosecond for
+        // rounding the two CPAL timestamps to their native resolution.
+        let elapsed = predicted.saturating_sub(Duration::from_nanos(1));
+        captured.max(fractional_frames(elapsed, rate).ceil() as usize)
+    }
 
-        // ALSA stream origins are independent. Each callback gives a new
-        // lower bound from input progress and the predicted DAC queue delay.
-        let delay = duration_frames(time.playback.duration_since(time.callback), rate);
-        let input = captured.max(self.status.input_elapsed.load(Ordering::Acquire));
-        let position = input.saturating_add(delay);
+    fn independent_prediction(&mut self, captured: usize, time: OutputStreamTimestamp) -> Duration {
+        // ALSA stream origins are independent. Compare observations at the
+        // callback instant, then include this block's predicted DAC delay.
+        let frames = Duration::from_secs_f64(captured as f64 / f64::from(self.status.rate_hz));
+        let elapsed = Duration::from_nanos(self.status.input_elapsed_ns.load(Ordering::Acquire));
+        let mut position = frames.max(elapsed);
         if let Some(bound) = &self.bound {
-            // Keep the strongest observation. Measuring from its timestamp
-            // avoids accumulating rounding error on every callback.
-            let elapsed = duration_frames(time.playback.duration_since(bound.timestamp), rate);
-            let projected = bound.position.saturating_add(elapsed);
-            if projected >= position {
-                return projected;
-            }
+            // Keep nanosecond precision. Two predictions that round to the
+            // same frame can imply different end times on a later callback.
+            let delta = time.callback.duration_since(bound.timestamp);
+            position = position.max(bound.position.saturating_add(delta));
         }
         self.bound = Some(PlaybackBound {
-            timestamp: time.playback,
+            timestamp: time.callback,
             position,
         });
-        position
+        position.saturating_add(time.playback.duration_since(time.callback))
     }
 
     #[cfg(test)]
@@ -566,7 +574,6 @@ mod tests {
 
         let start = worker.status.playback.get().unwrap();
         assert_eq!(start.captured_frames, 1);
-        assert_eq!(output.bound.as_ref().unwrap().position, 4);
 
         // The second prediction slips by a frame after prefill. There
         // have been no more input callbacks, so the queue still looks safe.
@@ -580,34 +587,50 @@ mod tests {
 
     #[test]
     fn independent_clocks_keep_a_stronger_bound_from_an_intermediate_callback() {
-        let (mut worker, mut input, mut output) = super::buffers(1, 1, 4, 1000, false);
-        worker.configure(11, 9, &CaptureControl::new());
-        worker.send(&[0.5; 2]).unwrap();
-        let prediction = |ms| {
-            let mut time = output_at(ms);
-            time.callback -= Duration::from_millis(2);
-            time
-        };
-        let mut native = [99_f32; 2];
+        // A 1 kHz stream with a two-frame DAC queue. In the fractional
+        // case the first projection of 6.6 frames would round to seven,
+        // hiding the stronger observation at the second callback.
+        for (input_frames, playback_us) in [
+            ([2, 3, 1], [2000, 4000, 7000]),
+            ([3, 2, 2], [2000, 3600, 6300]),
+            ([3, 2, 2], [2000, 3600, 5800]),
+        ] {
+            let (mut worker, mut input, mut output) = super::buffers(1, 1, 4, 1000, false);
+            worker.configure(11, 9, &CaptureControl::new());
+            worker.send(&[0.5; 2]).unwrap();
+            let prediction = |us| {
+                let mut time = output_at(9000);
+                time.playback += Duration::from_micros(us);
+                time.callback = time.playback - Duration::from_millis(2);
+                time
+            };
+            let mut native = [99_f32; 2];
 
-        input.capture(&[0_i16; 2], input_at(1000));
-        output.render(&mut native, prediction(9002));
-        input.capture(&[0_i16; 3], input_at(1002));
-        output.render(&mut native, prediction(9004));
-        worker.send(&[]).unwrap();
+            input.capture(&[0_i16; 3][..input_frames[0]], input_at(1000));
+            output.render(&mut native, prediction(playback_us[0]));
+            input.capture(
+                &[0_i16; 3][..input_frames[1]],
+                input_at(1000 + input_frames[0] as u64),
+            );
+            output.render(&mut native, prediction(playback_us[1]));
+            worker.send(&[]).unwrap();
 
-        // The second prediction places playback at frame seven or later.
-        // Three ms later, the two stimulus frames cannot fit before frame 11.
-        input.capture(&[0_i16], input_at(1005));
-        output.render(&mut native, prediction(9007));
-        let result = worker.send(&[]);
+            // From frame seven, more than two ms leaves too little
+            // room for the two stimulus frames before frame 11.
+            input.capture(&[0_i16; 3][..input_frames[2]], input_at(1005));
+            output.render(&mut native, prediction(playback_us[2]));
+            let result = worker.send(&[]);
 
-        assert!(matches!(result, Err(Failure::LatePlayback)));
-        assert_eq!(native, [0.; 2]);
-        assert_eq!(
-            worker.status.playback.get().unwrap().timestamp,
-            prediction(9002).playback
-        );
+            assert!(
+                matches!(result, Err(Failure::LatePlayback)),
+                "{playback_us:?}"
+            );
+            assert_eq!(native, [0.; 2]);
+            assert_eq!(
+                worker.status.playback.get().unwrap().timestamp,
+                prediction(playback_us[0]).playback
+            );
+        }
     }
 
     #[test]

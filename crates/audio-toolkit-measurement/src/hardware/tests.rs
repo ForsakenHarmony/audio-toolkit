@@ -367,6 +367,36 @@ fn rechecks_the_route_before_opening_either_stream() {
 }
 
 #[test]
+fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
+    let mut snapshot = host();
+    snapshot.devices[0].output = Ok(vec![SupportedStreamConfigRange::new(
+        2,
+        44_100,
+        44_100,
+        SupportedBufferSize::Range { min: 512, max: 512 },
+        SampleFormat::F32,
+    )]);
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let control = sweep().control();
+
+    // The test driver reports 256 frames even though output requires 512.
+    let result = verified().open(&snapshot, &request(), STEREO, |_, _, _, _| {
+        Ok(Handle {
+            start: RefCell::new(None),
+            closed: closed.clone(),
+            control: control.clone(),
+        })
+    });
+
+    let Err(error) = result else {
+        panic!("accepted a different output period")
+    };
+    assert!(matches!(error.failure, Failure::Buffer("output", 256)));
+    assert!(error.configuration.contains("512 frames"));
+    assert_eq!(*closed.borrow(), [Progress::Ready; 2]);
+}
+
+#[test]
 fn failed_second_open_releases_input_and_preserves_the_native_cause() {
     let closed = Rc::new(RefCell::new(Vec::new()));
     let control = sweep().control();
