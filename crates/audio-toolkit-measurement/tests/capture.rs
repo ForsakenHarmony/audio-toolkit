@@ -126,9 +126,13 @@ fn rejects_empty_or_duplicate_inputs_before_playback() {
     duplicate.inputs.push(duplicate.inputs[0].clone());
 
     for request in [empty, duplicate] {
+        let result = SweepCapture::new(request).run(&mut loopback());
+
         assert!(matches!(
-            SweepCapture::new(request).run(&mut loopback()),
-            Err(CaptureError::InvalidInputs)
+            result,
+            Err(CaptureError::Configuration(
+                ConfigurationError::InvalidInputs
+            ))
         ));
     }
 }

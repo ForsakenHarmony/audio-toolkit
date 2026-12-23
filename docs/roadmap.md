@@ -222,6 +222,7 @@ Measure how a loudspeaker behaves at different angles, levels and frequencies.
 ### Possible work
 
 - distortion and harmonic analysis
+- [Fast Subband Adaptive Filtering (FSAF) measurements](https://www.roomeqwizard.com/betahelp/help/html/fsafmeasurement.html) with noise or a selected passage of music
 - RT60, spectral decay, and step response
 - quasi-anechoic extraction and low-frequency splicing
 - manual turntable measurements organized as angle sweeps
@@ -229,6 +230,10 @@ Measure how a loudspeaker behaves at different angles, levels and frequencies.
 - Spinorama and CEA-2034 results
 - alternative impulse-response stimuli where they improve a workflow
 - spectral reassignment where ordinary analysis cannot provide the required resolution
+
+For FSAF, start with playback and microphone capture on a shared clock. Record the noise floor before playback and keep a virtual loopback of the stimulus as the timing reference. Estimate the linear impulse response and let users listen to the residual, the difference between the microphone recording and the predicted linear response. Show total distortion plus noise (TD+N) alongside the measured noise floor.
+
+Build a clean-room Rust implementation of FSAF from published theory and a specification of observable behavior. Keep the MATLAB and Java source code out of the implementation process. Generate independent test signals with a known delay and impulse response, then inject noise and distortion separately to check the residual.
 
 Keep each measurement series together in the project tree. Suppose a sweep has seven angles. If you select the series for an average, adding an eighth angle updates it. If you select the seven measurements individually, the average keeps those seven inputs. Either way, edits to a selected measurement update the average.
 

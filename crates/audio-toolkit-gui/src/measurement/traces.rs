@@ -1,5 +1,5 @@
 use super::{MeasurementWorkspace, View};
-use audio_toolkit_measurement::TransferPoint;
+use audio_toolkit_analysis::TransferPoint;
 use audio_toolkit_plots::{
     cursor_surface, sampled_impulse, FrequencyPlot, ResponseAxis, Sample, Trace,
 };
@@ -108,7 +108,7 @@ pub(super) fn magnitude_at(points: &[TransferPoint], hz: f32) -> Option<Sample> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use audio_toolkit_measurement::TransferEstimate::{Measured, NoExcitation, WeakExcitation};
+    use audio_toolkit_analysis::TransferEstimate::{Measured, NoExcitation, WeakExcitation};
 
     #[test]
     fn magnitude_leaves_gaps_for_unreliable_bins_and_silence() {

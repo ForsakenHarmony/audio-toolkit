@@ -1,5 +1,6 @@
 use super::{Devices, MeasurementWorkspace, Setup};
-use audio_toolkit_measurement::{devices::channel_count, RequiredChannels};
+use audio_toolkit_cpal::devices::channel_count;
+use audio_toolkit_measurement::RequiredChannels;
 use audio_toolkit_shell::title_menu::{Menu, Menus};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::TileId;

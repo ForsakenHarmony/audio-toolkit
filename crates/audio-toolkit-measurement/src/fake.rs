@@ -139,15 +139,10 @@ impl DuplexStream for FakeStream {
         let input_channels = self.streams.input.channels as usize;
         let output_channels = self.streams.output.channels as usize;
 
-        if input_channels == 0
-            || output_channels == 0
-            || input.full_scale.len() != input_channels
-            || !input.samples.len().is_multiple_of(input_channels)
-            || !output.len().is_multiple_of(output_channels)
-            || input.samples.len() / input_channels != output.len() / output_channels
-        {
-            return Err(FakeError::BlockSize);
-        }
+        let frames = self
+            .streams
+            .block_frames(output, input)
+            .ok_or(FakeError::BlockSize)?;
 
         input.samples.fill(0.);
         let output_frames = output.chunks_exact(output_channels);
@@ -161,7 +156,7 @@ impl DuplexStream for FakeStream {
         }
 
         input.check_float_samples();
-        Ok(input.samples.len() / input_channels)
+        Ok(frames)
     }
 
     fn has_pending_input(&self, channel: u16) -> bool {

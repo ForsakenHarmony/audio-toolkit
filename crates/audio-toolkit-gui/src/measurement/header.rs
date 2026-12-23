@@ -1,5 +1,5 @@
 use super::{traces::magnitude_at, MeasurementWorkspace, View};
-use audio_toolkit_measurement::{ChannelRole, Measurement};
+use audio_toolkit_analysis::{ChannelRole, Measurement};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
     header::{row, setting},

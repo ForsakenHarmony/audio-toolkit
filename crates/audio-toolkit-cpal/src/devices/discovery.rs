@@ -55,33 +55,30 @@ fn describe(device: &cpal::Device) -> Result<Device, String> {
         .map_err(|e| format!("Cannot describe {id}: {e}"))?;
 
     let (input, output) = probe(id.host().name(), id.id(), || {
-        // A WASAPI render device may allow loopback recording. Only query its
-        // playback formats, even if a future CPAL release exposes loopback formats.
-        let input = match description.direction() {
-            DeviceDirection::Output => Ok(Vec::new()),
-            _ => device
-                .supported_input_configs()
-                .map(Iterator::collect)
-                .map_err(|e| e.to_string()),
-        };
-        let output = match description.direction() {
-            DeviceDirection::Input => Ok(Vec::new()),
-            _ => device
-                .supported_output_configs()
-                .map(Iterator::collect)
-                .map_err(|e| e.to_string()),
-        };
-
+        let input = input_layouts(device, description.direction()).map_err(|e| e.to_string());
+        let output = output_layouts(device, description.direction()).map_err(|e| e.to_string());
         (input, output)
     });
 
-    Ok(Device {
-        id: id.id().to_owned(),
-        name: description.name().to_owned(),
-        interface: description.interface_type(),
-        input,
-        output,
-    })
+    Ok(Device::from_description(&id, &description, input, output))
+}
+
+type Layouts = Result<Vec<cpal::SupportedStreamConfigRange>, cpal::Error>;
+
+pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
+    // A WASAPI render device may allow loopback recording. Only query its
+    // playback formats, even if a future CPAL release exposes loopback formats.
+    match direction {
+        DeviceDirection::Output => Ok(Vec::new()),
+        _ => device.supported_input_configs().map(Iterator::collect),
+    }
+}
+
+pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
+    match direction {
+        DeviceDirection::Input => Ok(Vec::new()),
+        _ => device.supported_output_configs().map(Iterator::collect),
+    }
 }
 
 fn probe(

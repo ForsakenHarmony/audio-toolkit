@@ -64,8 +64,6 @@ impl MeasurementWorkspace {
                 ))
             })
             .child(if fake { "Fake audio" } else { "Hardware" })
-            .child(shell::footer_divider())
-            .children(shell::layout_buttons(self.workspace.tiling().can_undo()))
             .when(self.project.busy(), |row| {
                 row.child(shell::centered_status("capture-activity", self.project.status()))
             })

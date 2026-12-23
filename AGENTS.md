@@ -4,14 +4,14 @@
 
 Audio Toolkit is a desktop application for speaker development and system tuning, built with Rust and GPUI. Measurement starts empty. The separate demo runs on simulated data.
 
-The project uses `jj` for version control. Keep Measurement workspace state and commands in `audio-toolkit-gui`, headless capture and analysis in `audio-toolkit-measurement`, and the simulated comparison workspace in `audio-toolkit-demo`.
+The project uses `jj` for version control. Keep Measurement workspace state and commands in `audio-toolkit-gui` and the simulated comparison workspace in `audio-toolkit-demo`.
 
 ## Build & Run
 
 - `cargo run -p audio-toolkit`: launch the desktop app locally.
 - `cargo run -p audio-toolkit-demo`: launch the simulated comparison workspace.
 - `cargo run -p audio-toolkit-ui --example gallery`: inspect shared controls in isolation.
-- `cargo run -p audio-toolkit-measurement --example headless`: capture and analyze a sweep with fake audio.
+- `cargo run -p audio-toolkit-analysis --example headless`: capture and analyze a sweep with fake audio.
 - `cargo check --workspace`: fast type-check for the whole workspace.
 - `cargo build --workspace` and `cargo build --release`: debug or optimized builds.
 - `cargo test --workspace`: run all Rust tests.
@@ -25,7 +25,9 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 - `crates/audio-toolkit/`: main binary crate; entry point is `src/main.rs`.
 - `crates/audio-toolkit-gui/`: Measurement workspace.
-- `crates/audio-toolkit-measurement/`: sweep capture, recordings, offline analysis and deterministic fake audio. Keep this crate independent of GPUI.
+- `crates/audio-toolkit-measurement/`: sweep capture, recordings, backend contracts and deterministic fake audio.
+- `crates/audio-toolkit-cpal/`: device discovery, routing, native sample conversion and CPAL streams.
+- `crates/audio-toolkit-analysis/`: offline sweep analysis, impulse and transfer functions.
 - `crates/audio-toolkit-units/`: sample peaks and dBFS conversion, independent of GPUI.
 - `crates/audio-toolkit-audio-ui/`: shared audio controls, including level meters and Clip indicators.
 - `crates/audio-toolkit-demo/`: simulated comparison workspace and layout presets.
@@ -38,6 +40,8 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `docs/ideas.md`: unscheduled idea pool.
 - `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.
 - `design/`: `.pen` design files; edit them with Pencil tools, not normal text readers.
+
+Keep measurement, units, CPAL and analysis independent of GPUI. CPAL and analysis each depend on measurement and remain independent of each other.
 
 ## GPUI Framework Notes
 
@@ -65,6 +69,7 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 - Standard Rust style: 4-space indentation, `snake_case` for functions/modules, `CamelCase` for types, and `SCREAMING_SNAKE_CASE` for constants.
 - Unit tests go in `#[cfg(test)]` modules; integration tests go under the relevant crate’s `tests/` directory.
 - Use Conventional Commits for commit messages and PR titles, for example `feat(ui): add measurement workspace` or `fix(audio): clamp invalid channel count`.
+- Treat new prototypes as temporary local work. Keep them and their supporting assets out of commits unless the user explicitly asks to include them.
 - Every change should pass `cargo check`, `cargo test`, `cargo clippy`, and `cargo fmt --all`.
 
 ## Verification
@@ -74,7 +79,9 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 
 ## Pull Requests
 
-PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran. Attach screenshots or recordings directly to the PR for UI changes. Never commit PNG files.
+PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran.
+
+For UI changes, embed screenshots or recordings in the PR description inside a collapsed `<details>` block with a descriptive `<summary>`. Give each image meaningful alt text. With GitHub CLI, reference the local file inside the block and pass `--attach` to `gh pr create` or `gh pr edit` so the upload stays in place. Avoid separate screenshot comments. Never commit PNG files.
 
 ## Planned Architecture
 

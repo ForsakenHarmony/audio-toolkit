@@ -1,5 +1,5 @@
 use audio_toolkit_units::SamplePeak;
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use thiserror::Error;
 
@@ -26,8 +26,6 @@ pub enum CaptureError<E> {
     Backend(#[source] E),
     #[error(transparent)]
     Configuration(#[from] ConfigurationError),
-    #[error("select at least one input channel, with no duplicates")]
-    InvalidInputs,
     #[error(
         "recording tail of {tail} frames cannot cover the minimum round trip of {minimum} frames"
     )]
@@ -99,20 +97,7 @@ impl SweepCapture {
         let mut generator = settings.sweep.generator(settings.stream.rate_hz)?;
         let sweep = generator.sweep();
 
-        let mut selected_inputs = HashSet::new();
-        for input in &settings.inputs {
-            if !selected_inputs.insert(input.index) {
-                return Err(CaptureError::InvalidInputs);
-            }
-        }
-
-        let required = RequiredChannels {
-            highest_input: selected_inputs
-                .into_iter()
-                .max()
-                .ok_or(CaptureError::InvalidInputs)?,
-            highest_output: settings.output.index,
-        };
+        let required = RequiredChannels::for_sweep(&settings.output, settings.inputs.iter())?;
 
         // Bound the combined retained input and playback buffers per request.
         const MAX_SAMPLES: usize = 128 * 1024 * 1024 / size_of::<f32>();
@@ -138,6 +123,7 @@ impl SweepCapture {
         let mut inputs = InputCollector::new(settings.inputs, total);
         let mut playback = vec![0.; total];
 
+        stream.configure_sweep(sweep, &self.control);
         record_blocks(
             &self.control,
             &mut stream,

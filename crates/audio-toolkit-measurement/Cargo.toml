@@ -7,7 +7,4 @@ publish.workspace = true
 
 [dependencies]
 audio-toolkit-units.workspace = true
-cpal = "0.18.2"
-futures-channel = "0.3"
-rustfft = "6.4"
 thiserror = "2"

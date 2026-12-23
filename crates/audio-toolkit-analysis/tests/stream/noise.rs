@@ -1,6 +1,7 @@
 use std::f32::consts::{PI, TAU};
 
-use audio_toolkit_measurement::{ChannelRole, Measurement, SweepAnalysis, SweepCapture};
+use audio_toolkit_analysis::{ChannelRole, Measurement, SweepAnalysis};
+use audio_toolkit_measurement::SweepCapture;
 
 use super::input;
 use super::rates::{settings_at_rate, RATES};
@@ -112,7 +113,7 @@ fn quiet_disconnected_input_has_no_large_arrival() {
 
 #[test]
 fn noisy_transfer_matches_the_recording_even_at_tapered_frequencies() {
-    use audio_toolkit_measurement::TransferEstimate;
+    use audio_toolkit_analysis::TransferEstimate;
     use rustfft::num_complex::Complex64;
 
     let result = noisy_response(48_000, 0.003, true);

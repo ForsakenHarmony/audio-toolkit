@@ -1,4 +1,4 @@
-use audio_toolkit_measurement::devices::{Capabilities, Device, Host};
+use audio_toolkit_cpal::devices::{Capabilities, Device, Host};
 use audio_toolkit_ui::{field, switch, Form};
 use gpui::{prelude::*, px, Context, Div};
 

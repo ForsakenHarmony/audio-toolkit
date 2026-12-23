@@ -1,6 +1,6 @@
 use super::*;
 
-use audio_toolkit_measurement::devices::{
+use audio_toolkit_cpal::devices::{
     Device, InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange,
 };
 
