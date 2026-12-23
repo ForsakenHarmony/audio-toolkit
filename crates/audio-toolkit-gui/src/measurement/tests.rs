@@ -970,14 +970,10 @@ fn rescan_keeps_the_panel_stable_and_only_shows_progress_for_slow_scans() {
     assert!(ui.debug_bounds("device-scan").is_some());
 }
 
-#[test]
-fn rescan_does_not_interrupt_a_project_rate_edit() {
-    let (mut cx, window, mut ui) = setup();
-    click(&mut ui, "audio-device");
-    cx.run_until_parked();
+fn start_delayed_rescan(cx: &mut TestAppContext, window: WindowHandle<MeasurementWorkspace>) {
     let delay = cx.executor().timer(std::time::Duration::from_secs(1));
     window
-        .update(&mut cx, |view, _, cx| {
+        .update(cx, |view, _, cx| {
             view.refresh(
                 async move {
                     delay.await;
@@ -987,6 +983,48 @@ fn rescan_does_not_interrupt_a_project_rate_edit() {
             );
         })
         .unwrap();
+}
+
+#[test]
+fn rescan_closes_pickers_that_refer_to_the_previous_device_list() {
+    for (picker, option) in [
+        ("input", "input-option-0"),
+        ("output", "output-option-1"),
+        ("audio-host", "audio-host-option-1"),
+        ("shared-device", "shared-device-option-1"),
+    ] {
+        let (mut cx, window, mut ui) = setup();
+        select_hardware(&cx, &mut ui);
+        click(&mut ui, "output");
+        click(&mut ui, "output-option-1");
+        start_delayed_rescan(&mut cx, window);
+        if matches!(picker, "audio-host" | "shared-device") {
+            click(&mut ui, "audio-device");
+        }
+        click(&mut ui, picker);
+        assert!(ui.debug_bounds(option).is_some(), "{picker}");
+
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+
+        assert!(ui.debug_bounds(option).is_none(), "{picker}");
+        cx.read(|cx| {
+            let view = window.read(cx).unwrap();
+            let setup = view.project.setup;
+            assert!(view.dropdown.is_none(), "{picker}");
+            assert!(view.audio.menu.is_none(), "{picker}");
+            assert_eq!((setup.input, setup.output), (0, 0), "{picker}");
+        });
+    }
+}
+
+#[test]
+fn rescan_does_not_interrupt_a_project_rate_edit() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    start_delayed_rescan(&mut cx, window);
 
     click(&mut ui, "project-rate");
     cx.executor()

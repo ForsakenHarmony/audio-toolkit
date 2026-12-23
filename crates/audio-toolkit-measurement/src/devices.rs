@@ -30,7 +30,9 @@ pub struct Host {
 
 #[derive(Debug)]
 pub struct Route {
-    /// CoreAudio can report a shared UID without identifying software devices.
+    /// A shared CoreAudio UID can establish format compatibility while leaving
+    /// the device type unknown. Callers requiring a physical interface must
+    /// verify it separately when this flag is set.
     pub check_physical_routing: bool,
     pub config: DuplexConfig,
     pub channels: RequiredChannels,
