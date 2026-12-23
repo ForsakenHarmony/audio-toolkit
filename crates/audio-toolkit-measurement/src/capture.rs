@@ -137,6 +137,7 @@ impl SweepCapture {
         let mut inputs = InputCollector::new(settings.inputs, total);
         let mut playback = vec![0.; total];
 
+        stream.configure_sweep(sweep, &self.control);
         record_blocks(
             &self.control,
             &mut stream,
