@@ -72,7 +72,9 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 
 ## Pull Requests
 
-PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran. Attach screenshots or recordings directly to the PR for UI changes. Never commit PNG files.
+PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran.
+
+For UI changes, embed screenshots or recordings in the PR description inside a collapsed `<details>` block with a descriptive `<summary>`. Give each image meaningful alt text. With GitHub CLI, reference the local file inside the block and pass `--attach` to `gh pr create` or `gh pr edit` so the upload stays in place. Avoid separate screenshot comments. Never commit PNG files.
 
 ## Planned Architecture
 
