@@ -10,7 +10,7 @@ use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::Failure;
-use crate::{CaptureControl, InputBlock, InputSample, Progress};
+use crate::{sweep::duration_frames, CaptureControl, InputBlock, InputSample, Progress};
 
 struct Window {
     input_end: usize,
@@ -28,7 +28,11 @@ impl Window {
 pub(super) struct PlaybackStart {
     pub timestamp: StreamInstant,
     pub captured_frames: usize,
-    predicted_offset: usize,
+}
+
+struct PlaybackBound {
+    timestamp: StreamInstant,
+    position: usize,
 }
 
 pub(super) struct Status {
@@ -46,33 +50,6 @@ pub(super) struct Status {
 }
 
 impl Status {
-    fn frames(&self, duration: Duration) -> usize {
-        (duration.as_secs_f64() * f64::from(self.rate_hz)).round() as usize
-    }
-
-    fn playback_position(
-        &self,
-        capture: StreamInstant,
-        captured: usize,
-        time: OutputStreamTimestamp,
-    ) -> usize {
-        if self.shared_origin {
-            // CoreAudio uses the same host clock for both directions.
-            return captured.max(self.frames(time.playback.duration_since(capture)));
-        }
-
-        // ALSA stream origins are independent. The most recent input callback
-        // precedes playback by at least the predicted output queue delay.
-        let delay = self.frames(time.playback.duration_since(time.callback));
-        let input = captured.max(self.input_elapsed.load(Ordering::Acquire));
-        let position = input.saturating_add(delay);
-        let Some(start) = self.playback.get() else {
-            return position;
-        };
-        let elapsed = self.frames(time.playback.duration_since(start.timestamp));
-        position.max(start.predicted_offset.saturating_add(elapsed))
-    }
-
     pub fn fail(&self, error: Failure) {
         // Only one callback may initialize the cause. The other callbacks
         // must never wait for it, even on simultaneous driver errors.
@@ -101,6 +78,7 @@ pub(super) struct Output {
     pub status: Arc<Status>,
     channels: usize,
     samples: Consumer<f32>,
+    bound: Option<PlaybackBound>,
 }
 
 pub(super) fn buffers(
@@ -145,6 +123,7 @@ pub(super) fn buffers(
             status,
             channels: outputs,
             samples: receive,
+            bound: None,
         },
     )
 }
@@ -179,7 +158,7 @@ impl Input {
         };
         if !self.status.shared_origin {
             let first = self.status.capture.get().copied().unwrap_or(time.capture);
-            let elapsed = self.status.frames(time.callback.duration_since(first));
+            let elapsed = duration_frames(time.callback.duration_since(first), self.status.rate_hz);
             self.status.input_elapsed.store(elapsed, Ordering::Release);
         }
         self.status
@@ -191,6 +170,39 @@ impl Input {
 }
 
 impl Output {
+    fn playback_position(
+        &mut self,
+        capture: StreamInstant,
+        captured: usize,
+        time: OutputStreamTimestamp,
+    ) -> usize {
+        let rate = self.status.rate_hz;
+        if self.status.shared_origin {
+            // CoreAudio uses the same host clock for both directions.
+            return captured.max(duration_frames(time.playback.duration_since(capture), rate));
+        }
+
+        // ALSA stream origins are independent. Each callback gives a new
+        // lower bound from input progress and the predicted DAC queue delay.
+        let delay = duration_frames(time.playback.duration_since(time.callback), rate);
+        let input = captured.max(self.status.input_elapsed.load(Ordering::Acquire));
+        let position = input.saturating_add(delay);
+        if let Some(bound) = &self.bound {
+            // Keep the strongest observation. Measuring from its timestamp
+            // avoids accumulating rounding error on every callback.
+            let elapsed = duration_frames(time.playback.duration_since(bound.timestamp), rate);
+            let projected = bound.position.saturating_add(elapsed);
+            if projected >= position {
+                return projected;
+            }
+        }
+        self.bound = Some(PlaybackBound {
+            timestamp: time.playback,
+            position,
+        });
+        position
+    }
+
     #[cfg(test)]
     pub fn queued_frames(&self) -> usize {
         self.samples.slots() / self.channels
@@ -224,11 +236,10 @@ impl Output {
             return;
         }
         let captured = self.status.captured.load(Ordering::Acquire);
-        let position = self.status.playback_position(capture, captured, time);
+        let position = self.playback_position(capture, captured, time);
         self.status.playback.get_or_init(|| PlaybackStart {
             timestamp: time.playback,
             captured_frames: captured,
-            predicted_offset: position,
         });
         let rendered = self.status.rendered.load(Ordering::Relaxed);
         let mut frames = data.len() / self.channels;
@@ -533,7 +544,7 @@ mod tests {
 
         let start = worker.status.playback.get().unwrap();
         assert_eq!(start.captured_frames, 1);
-        assert_eq!(start.predicted_offset, 4);
+        assert_eq!(output.bound.as_ref().unwrap().position, 4);
 
         // The second prediction slips by a frame after prefill. There
         // have been no more input callbacks, so the queue still looks safe.
@@ -543,6 +554,38 @@ mod tests {
 
         assert!(matches!(result, Err(Failure::LatePlayback)));
         assert_eq!(native, [0.; 2]);
+    }
+
+    #[test]
+    fn independent_clocks_keep_a_stronger_bound_from_an_intermediate_callback() {
+        let (mut worker, mut input, mut output) = super::buffers(1, 1, 4, 1000, false);
+        worker.configure(11, 9, &CaptureControl::new());
+        worker.send(&[0.5; 2]).unwrap();
+        let prediction = |ms| {
+            let mut time = output_at(ms);
+            time.callback -= Duration::from_millis(2);
+            time
+        };
+        let mut native = [99_f32; 2];
+
+        input.capture(&[0_i16; 2], input_at(1000));
+        output.render(&mut native, prediction(9002));
+        input.capture(&[0_i16; 3], input_at(1002));
+        output.render(&mut native, prediction(9004));
+        worker.send(&[]).unwrap();
+
+        // The second prediction places playback at frame seven or later.
+        // Three ms later, the two stimulus frames cannot fit before frame 11.
+        input.capture(&[0_i16], input_at(1005));
+        output.render(&mut native, prediction(9007));
+        let result = worker.send(&[]);
+
+        assert!(matches!(result, Err(Failure::LatePlayback)));
+        assert_eq!(native, [0.; 2]);
+        assert_eq!(
+            worker.status.playback.get().unwrap().timestamp,
+            prediction(9002).playback
+        );
     }
 
     #[test]
