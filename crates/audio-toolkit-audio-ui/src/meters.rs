@@ -124,17 +124,15 @@ impl LevelMeters {
             .role(Role::Group)
             .aria_label(channel.reading())
             .focus_visible(|s| s.bg(rgb(THEME.colors.focus())))
-            .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                if this.pointer != Some(index) {
-                    this.pointer = Some(index);
-                    cx.notify();
-                }
-            }))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !*hovered && this.pointer == Some(index) {
+                if *hovered {
+                    this.pointer = Some(index);
+                } else if this.pointer == Some(index) {
                     this.pointer = None;
-                    cx.notify();
+                } else {
+                    return;
                 }
+                cx.notify();
             }))
             .child(
                 div()

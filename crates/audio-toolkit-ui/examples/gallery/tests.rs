@@ -206,3 +206,14 @@ fn meter_readings_follow_focus_and_hover_and_clip_is_keyboard_accessible() {
     ui.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
     assert!(ui.debug_bounds("In 1 0.0 dBFS").is_some());
 }
+
+#[test]
+fn a_meter_shows_its_reading_on_pointer_entry_without_a_move_event() {
+    let (_cx, _window, mut ui) = setup();
+    let out = ui.debug_bounds("level-bar-0").unwrap().center();
+
+    ui.simulate_mouse_down(out, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(out, gpui::MouseButton::Left, Default::default());
+
+    assert!(ui.debug_bounds("Out −30.0 dBFS").is_some());
+}
