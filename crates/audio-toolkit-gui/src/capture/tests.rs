@@ -52,6 +52,7 @@ fn stopping_during_recording_discards_partial_input() {
 
     assert_eq!(project.status(), "Cancelled");
     assert!(!project.can_stop());
+    assert!(project.recordings.is_empty());
     assert!(project.latest.is_none());
     assert!(project.start().is_some());
 }
@@ -76,5 +77,9 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
     project.analyzed(analyze(&retry));
 
     assert_eq!(project.status(), "Complete");
-    assert!(recording.inputs()[0].truncated);
+    assert_eq!(project.recordings.len(), 2);
+    assert!(Arc::ptr_eq(&project.recordings[0], &recording));
+    assert!(Arc::ptr_eq(&project.recordings[1], &retry));
+    assert!(project.recordings[0].inputs()[0].truncated);
+    assert!(!project.recordings[1].inputs()[0].truncated);
 }

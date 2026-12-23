@@ -42,7 +42,11 @@ The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) 
 
 Each tab owns a [tiling state](../crates/audio-toolkit-tiling/src/tiling.rs) with tile positions, plot settings, focus and its own undo history. The [demo](../crates/audio-toolkit-demo/src/app.rs) supplies the [pane content](../crates/audio-toolkit-demo/src/pane.rs) and [header controls](../crates/audio-toolkit-demo/src/header.rs). Every layout reads the same comparison. The demo supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
 
-The HTML reference and Rust demo use the same seeded responses. One demo take supplies the magnitude, phase and impulse traces. It contains no audio samples. In Measurement, **Capture sweep** plays a sweep through fake audio and keeps the [recording](../GLOSSARY.md#capturing-measurements) for analysis. Its Impulse zoom changes only the visible time range. Choose **Full** to see the entire response.
+The HTML reference and Rust demo use the same seeded responses. One demo take supplies the magnitude, phase and impulse traces. It contains no audio samples.
+
+In Measurement, **Capture sweep** plays a sweep through fake audio. Each completed [recording](../GLOSSARY.md#capturing-measurements) stays in memory until the project closes, even if analysis fails.
+
+In the Impulse tile, **Full** shows the full recorded tail. Zooming changes only the visible time range. If the response outlasts the recording, increase **Tail** and choose **Capture sweep** again to record the missing samples.
 
 The [demo palette](../crates/audio-toolkit-demo/src/comparison/colors/palette.rs) maps each angle’s position in the sweep to a narrow OKLCH hue range around the theme accent. Lightness decreases as the angle increases. Listening positions and saved takes use the same contrast and lightness limits. They aim for the largest OKLab distance from existing traces, giving visible traces priority when saving a take. Each take keeps its assigned color. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
 

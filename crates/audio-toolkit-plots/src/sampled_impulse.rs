@@ -37,7 +37,6 @@ pub fn sampled_impulse(
             let mut plot = bounds;
             plot.size.height -= px(THEME.font.plot_line);
             grid(plot, (0..=ticks).map(tick_x), window);
-            fade_edges(plot, window);
 
             // The response is relative to the stimulus and can have gain above unity.
             let limit = (0..samples)
@@ -47,6 +46,31 @@ pub fn sampled_impulse(
                 .ceil();
             let plot_height = f32::from(plot.size.height);
             let y = |value: f32| 30. + (1. - value / limit) * (plot_height - 40.) / 2.;
+
+            if samples >= 2 {
+                // Preserve narrow peaks of either polarity when many samples land in one column.
+                let mut path = PathBuilder::stroke(px(1.5));
+                let columns = samples.min(span as usize);
+                path.move_to(at(left, y(amplitude(0))));
+                for i in 0..columns {
+                    let range = i * samples / columns..(i + 1) * samples / columns;
+                    let (low, high) = range
+                        .map(&amplitude)
+                        .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| {
+                            (low.min(v), high.max(v))
+                        });
+                    let x = left + span * i as f32 / (columns - 1) as f32;
+                    path.line_to(at(x, y(low)));
+                    if high != low {
+                        path.line_to(at(x, y(high)));
+                    }
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(color));
+                }
+            }
+            fade_edges(plot, window);
+
             for tick in 0..=ticks {
                 let seconds = duration_s * tick as f32 / ticks as f32;
                 let text = label(window, format!("{seconds:.3} s"), THEME.colors.caption);
@@ -76,31 +100,6 @@ pub fn sampled_impulse(
                     window,
                     cx,
                 );
-            }
-
-            if samples < 2 {
-                return;
-            }
-
-            // Preserve narrow peaks of either polarity when many samples land in one column.
-            let mut path = PathBuilder::stroke(px(1.5));
-            let columns = samples.min(span as usize);
-            path.move_to(at(left, y(amplitude(0))));
-            for i in 0..columns {
-                let range = i * samples / columns..(i + 1) * samples / columns;
-                let (low, high) = range
-                    .map(&amplitude)
-                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| {
-                        (low.min(v), high.max(v))
-                    });
-                let x = left + span * i as f32 / (columns - 1) as f32;
-                path.line_to(at(x, y(low)));
-                if high != low {
-                    path.line_to(at(x, y(high)));
-                }
-            }
-            if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(color));
             }
         },
     )
