@@ -6,7 +6,7 @@ use audio_toolkit_measurement::{
     SweepRecording, SweepSettings,
 };
 
-fn samples(
+fn recording_parts(
     minimum_round_trip_frames: Option<usize>,
 ) -> (DuplexConfig, DuplexInfo, SweepPlayback, RecordedInput) {
     let config = DuplexConfig {
@@ -15,6 +15,7 @@ fn samples(
         output_device: "usb".into(),
         rate_hz: 44_100,
     };
+
     let stream = StreamInfo {
         device_description: "USB interface".into(),
         rate_hz: config.rate_hz,
@@ -36,17 +37,21 @@ fn samples(
         tail: Duration::from_secs_f64(100. / f64::from(config.rate_hz)),
         ..SweepSettings::default()
     };
+
     let mut generator = settings.generator(config.rate_hz).unwrap();
     let sweep = generator.sweep();
     let mut samples = vec![0.; sweep.frames()];
     generator.render(&mut samples);
+
     // A regenerated reference would reverse the polarity of the measured peak.
     for sample in &mut samples {
         *sample = -*sample;
     }
+
     let mut response = vec![0.; samples.len()];
     let delay = minimum_round_trip_frames.unwrap_or(0).max(100);
     response[delay..].copy_from_slice(&samples[..samples.len() - delay]);
+
     let playback = SweepPlayback {
         output: Channel {
             index: 2,
@@ -55,6 +60,7 @@ fn samples(
         sweep,
         samples,
     };
+
     let input = RecordedInput {
         channel: Channel {
             index: 3,
@@ -69,7 +75,7 @@ fn samples(
 }
 
 fn recording(minimum_round_trip_frames: Option<usize>) -> Arc<SweepRecording> {
-    let (config, streams, playback, input) = samples(minimum_round_trip_frames);
+    let (config, streams, playback, input) = recording_parts(minimum_round_trip_frames);
     Arc::new(SweepRecording::from_samples(config, streams, playback, vec![input]).unwrap())
 }
 
@@ -126,7 +132,7 @@ fn a_known_minimum_beyond_the_tail_establishes_truncation() {
 
 #[test]
 fn non_finite_playback_is_distinct_from_a_bad_response() {
-    let (config, streams, mut playback, input) = samples(None);
+    let (config, streams, mut playback, input) = recording_parts(None);
     playback.samples[1000] = f32::NAN;
     let source =
         Arc::new(SweepRecording::from_samples(config, streams, playback, vec![input]).unwrap());

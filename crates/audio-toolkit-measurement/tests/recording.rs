@@ -25,6 +25,7 @@ fn parts() -> Parts {
         output_device: "out".into(),
         rate_hz: 1000,
     };
+
     let stream = StreamInfo {
         device_description: "Interface".into(),
         rate_hz: config.rate_hz,
@@ -38,6 +39,7 @@ fn parts() -> Parts {
         output: stream,
         minimum_round_trip_frames: Some(128),
     };
+
     let sweep = SweepSettings::default()
         .generator(config.rate_hz)
         .unwrap()
@@ -50,6 +52,7 @@ fn parts() -> Parts {
         sweep,
         samples: vec![0.; sweep.frames()],
     };
+
     let inputs = [1, 0].map(|index| RecordedInput {
         channel: Channel {
             index,
@@ -59,6 +62,7 @@ fn parts() -> Parts {
         reached_full_scale: false,
         truncated: false,
     });
+
     Parts {
         config,
         streams,
