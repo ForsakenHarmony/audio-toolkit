@@ -1,4 +1,4 @@
-use std::f32::consts::{PI, TAU};
+use std::f64::consts::{PI, TAU};
 
 use audio_toolkit_analysis::{ChannelRole, Measurement, SweepAnalysis};
 use audio_toolkit_measurement::SweepCapture;
@@ -41,15 +41,15 @@ fn noisy_response(rate: u32, noise_peak: f32, connected: bool) -> Measurement {
     SweepAnalysis::new(1).analyze(&source).unwrap()
 }
 
-fn rms_magnitude_error_db(result: &Measurement, rate: u32) -> f32 {
+fn rms_magnitude_error_db(result: &Measurement, rate: u32) -> f64 {
     let mut sum = 0.;
     let mut count = 0;
     for point in result.transfer_function() {
         if (100.0..=10_000.0).contains(&point.hz) {
-            let cycles = point.hz / rate as f32;
+            let cycles = point.hz / f64::from(rate);
             let direct = 0.5 * (PI * cycles).cos().powi(2);
             // Magnitude of 1 + 0.25 exp(-j 2π f Δt).
-            let reflected = (1.0625 + 0.5 * (TAU * cycles * ECHO as f32).cos()).sqrt();
+            let reflected = (1.0625 + 0.5 * (TAU * cycles * ECHO as f64).cos()).sqrt();
             let magnitude = point
                 .magnitude_db()
                 .unwrap_or_else(|| panic!("missing magnitude at {} Hz", point.hz));
@@ -58,7 +58,7 @@ fn rms_magnitude_error_db(result: &Measurement, rate: u32) -> f32 {
             count += 1;
         }
     }
-    (sum / count as f32).sqrt()
+    (sum / f64::from(count)).sqrt()
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
             let result = noisy_response(rate, noise, true);
 
             let peak = result.impulse_peak().unwrap();
-            let frame = peak.seconds * rate as f32;
+            let frame = peak.seconds * f64::from(rate);
             let reflection = result.impulse()[DELAY + ECHO].relative_amplitude;
             let guard = rate as usize / 1000;
             let spurious = result
@@ -78,23 +78,23 @@ fn noise_does_not_mask_the_direct_arrival_or_create_late_reflections() {
                 .enumerate()
                 .filter(|(i, _)| i.abs_diff(DELAY) > guard && i.abs_diff(DELAY + ECHO) > guard)
                 .map(|(_, p)| p.relative_amplitude.abs())
-                .fold(0., f32::max);
+                .fold(0., f64::max);
             // Include even the arrival frames when measuring added noise.
             let residual = result
                 .impulse()
                 .iter()
                 .zip(clean.impulse())
                 .map(|(noisy, quiet)| (noisy.relative_amplitude - quiet.relative_amplitude).abs())
-                .fold(0., f32::max);
+                .fold(0., f64::max);
             let error = rms_magnitude_error_db(&result, rate);
 
             eprintln!(
                 "{rate} Hz, noise {noise}, peak frame {frame:.2}, false arrival {spurious:.6}, added noise {residual:.6}, RMS error {error:.6} dB"
             );
-            assert!((frame - DELAY as f32).abs() <= 1.);
+            assert!((frame - DELAY as f64).abs() <= 1.);
             assert!((reflection / peak.relative_amplitude - 0.25).abs() < 0.01);
             assert!(spurious < 0.007 * peak.relative_amplitude);
-            assert!(residual < noise);
+            assert!(residual < f64::from(noise));
             assert!(error < limit);
         }
     }
@@ -132,7 +132,7 @@ fn noisy_transfer_matches_the_recording_even_at_tapered_frequencies() {
                 .iter()
                 .enumerate()
                 .map(|(i, &sample)| {
-                    let phase = -std::f64::consts::TAU * hz * i as f64 / 48_000.;
+                    let phase = -TAU * hz * i as f64 / 48_000.;
                     Complex64::from_polar(f64::from(sample), phase)
                 })
                 .sum()
@@ -142,13 +142,12 @@ fn noisy_transfer_matches_the_recording_even_at_tapered_frequencies() {
         let point = result
             .transfer_function()
             .iter()
-            .find(|p| f64::from(p.hz) == hz)
+            .find(|p| p.hz == hz)
             .unwrap();
         let TransferEstimate::Measured(ratio) = point.estimate else {
             panic!("missing response at {hz} Hz");
         };
-        let actual = Complex64::new(f64::from(ratio.re), f64::from(ratio.im));
-        let error = (actual - expected).norm();
-        assert!(error < 0.0001, "{hz} Hz complex error {error}");
+        let error = (ratio - expected).norm();
+        assert!(error < 1e-8, "{hz} Hz complex error {error}");
     }
 }

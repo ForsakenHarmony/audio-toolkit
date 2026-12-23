@@ -35,7 +35,7 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
     assert!(result
         .transfer_function()
         .iter()
-        .any(|point| point.magnitude_db().is_some_and(f32::is_finite)));
+        .any(|point| point.magnitude_db().is_some_and(f64::is_finite)));
 }
 
 #[test]

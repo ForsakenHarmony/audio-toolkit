@@ -30,12 +30,12 @@ fn loopback_recovers_a_band_limited_unit_impulse() {
             .iter()
             .filter(|p| p.seconds >= 0.001)
             .map(|p| p.relative_amplitude.abs())
-            .fold(0., f32::max);
+            .fold(0., f64::max);
         eprintln!("{rate} Hz, largest sidelobe after 1 ms {sidelobe:.6}");
         assert!(sidelobe < 0.0025);
 
         let transfer = measurement.transfer_function();
-        let end = source.playback().sweep.end_hz() as f32;
+        let end = source.playback().sweep.end_hz();
         assert!((20.0..21.0).contains(&transfer.first().unwrap().hz));
         assert!((end - 1.0..=end).contains(&transfer.last().unwrap().hz));
         // Include both tapered edges. A unit path must stay flat with zero phase.
@@ -46,13 +46,13 @@ fn loopback_recovers_a_band_limited_unit_impulse() {
     }
 }
 
-fn magnitude_db(point: &TransferPoint) -> f32 {
+fn magnitude_db(point: &TransferPoint) -> f64 {
     point
         .magnitude_db()
         .unwrap_or_else(|| panic!("missing magnitude at {} Hz", point.hz))
 }
 
-fn check_db(actual: f32, expected: f32) {
+fn check_db(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() <= 0.1,
         "got {actual} dB, expected {expected} dB"
@@ -74,7 +74,7 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
             let response = SweepAnalysis::new(1).analyze(&source).unwrap();
 
             let peak = response.impulse_peak().unwrap();
-            assert!((peak.seconds * rate as f32 - 513.).abs() <= 1.);
+            assert!((peak.seconds * f64::from(rate) - 513.).abs() <= 1.);
             check_db(20. * peak.relative_amplitude.log10(), -12.0412);
 
             for hz in [100., 1000., 10_000.] {
@@ -86,8 +86,8 @@ fn delay_and_gain_are_relative_to_playback_for_different_lead_ins() {
 
                 check_db(magnitude_db(point), -12.0412);
 
-                let phase = -std::f64::consts::TAU * f64::from(point.hz) * 513. / f64::from(rate);
-                let error = f64::from(point.phase_radians().unwrap()) - phase;
+                let phase = -std::f64::consts::TAU * point.hz * 513. / f64::from(rate);
+                let error = point.phase_radians().unwrap() - phase;
                 assert!(error.sin().atan2(error.cos()).abs() < 0.001);
             }
         }
@@ -145,7 +145,7 @@ fn silence_has_zero_amplitude_and_negative_infinite_decibels() {
     assert!(response
         .transfer_function()
         .iter()
-        .all(|p| p.magnitude_db() == Some(f32::NEG_INFINITY) && p.phase_radians().is_none()));
+        .all(|p| p.magnitude_db() == Some(f64::NEG_INFINITY) && p.phase_radians().is_none()));
 }
 
 #[test]
