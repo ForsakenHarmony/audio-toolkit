@@ -26,11 +26,11 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `crates/audio-toolkit-gui/`: Measurement workspace.
 - `crates/audio-toolkit-measurement/`: sweep capture, recordings, offline analysis and deterministic fake audio. Keep this crate independent of GPUI.
 - `crates/audio-toolkit-demo/`: simulated comparison workspace and layout presets.
-- `crates/audio-toolkit-shell/`: native window setup, standard actions and chrome.
-- `crates/audio-toolkit-plots/`: frequency and impulse plotting.
-- `crates/audio-toolkit-tiling/`: split layouts, docking, tile controls and undo.
-- `crates/audio-toolkit-ui/`: GPUI controls.
-- `crates/audio-toolkit-theme/`: static theme and bundled fonts.
+- `crates/audio-toolkit-shell/`: native window setup, standard actions, title bar and footer.
+- `crates/audio-toolkit-plots/`: plot rendering and interaction.
+- `crates/audio-toolkit-tiling/`: split layouts, docking, tile header controls and undo.
+- `crates/audio-toolkit-ui/`: generic GPUI controls, forms and tooltips.
+- `crates/audio-toolkit-theme/`: shared colors, sizes, typography and bundled fonts.
 - `docs/roadmap.md`: internal product roadmap.
 - `docs/ideas.md`: unscheduled idea pool.
 - `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.
@@ -40,9 +40,11 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 Use `audio-toolkit-demo` as the reference for new UI features. Check the closest example for layout, styling and interactions. Reuse existing shared components. If a control you need lives only in the demo, extract it into a shared crate and use it in both apps. Keep simulated data and demo-specific commands in the demo.
 
-Follow [ADR-0001](docs/adr/0001-share-desktop-components-with-the-demo.md). `audio-toolkit-gui` and `audio-toolkit-demo` choose what to show, where it goes and which commands run. Shared components own their styling, keyboard and pointer behavior, focus and accessibility. If both apps would need the same padding, hover state or keyboard handling, put it in the component.
+Follow [ADR-0001](docs/adr/0001-share-desktop-components-with-the-demo.md). `audio-toolkit-gui` and `audio-toolkit-demo` own view composition, layout choices, commands and their key bindings. Shared components own styling, focus, accessibility and activation by keyboard or pointer. If both apps need the same padding, hover state or focus treatment, put it in the component.
 
-Put reusable controls and tooltips in `audio-toolkit-ui`, title bar and footer elements in `audio-toolkit-shell`, tile header controls in `audio-toolkit-tiling` and plot rendering in `audio-toolkit-plots`. For example, Measurement decides when **Stop** appears and what it cancels. The shell renders the footer shortcut, makes it reachable by Tab and styles its focus state.
+For example, Measurement decides when **Stop** appears and when Escape cancels a sweep. The shell renders the footer shortcut, makes it reachable by Tab and styles its focus state.
+
+Keep `audio-toolkit-ui` independent of audio concepts. [ADR-0002](docs/adr/0002-separate-audio-units-from-display-scales.md) assigns meters, gain and delay controls, readouts and trace legends to the planned `audio-toolkit-audio-ui` crate. Introduce it with the first real level meter.
 
 For GPUI work, keep render code declarative and stateful view logic inside entity-backed types. Prefer `Render` for stateful views and `RenderOnce` for stateless reusable pieces. Call `cx.notify()` after state changes that should repaint, and use `cx.listener(...)` when element callbacks need to reach entity methods.
 
