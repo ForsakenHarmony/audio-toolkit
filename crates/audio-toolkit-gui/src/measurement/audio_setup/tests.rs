@@ -14,7 +14,7 @@ fn layout(channels: u16, rate: u32) -> SupportedStreamConfigRange {
     )
 }
 
-pub(super) fn discover() -> Vec<Host> {
+pub(super) async fn discover() -> io::Result<Vec<Host>> {
     let device = |id: &str, input, output| Device {
         name: id.into(),
         id: id.into(),
@@ -22,7 +22,7 @@ pub(super) fn discover() -> Vec<Host> {
         input: Ok(input),
         output: Ok(output),
     };
-    vec![
+    Ok(vec![
         Host::new(
             "CoreAudio",
             vec![device(
@@ -38,5 +38,5 @@ pub(super) fn discover() -> Vec<Host> {
                 device("render", vec![], vec![layout(2, 48_000)]),
             ],
         ),
-    ]
+    ])
 }

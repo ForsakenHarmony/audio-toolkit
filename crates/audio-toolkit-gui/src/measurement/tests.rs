@@ -718,7 +718,7 @@ fn long_device_names_leave_the_title_menu_arrow_visible() {
 
     window
         .update(&mut cx, |view, _, cx| {
-            view.audio.hosts.as_mut().unwrap()[0].devices[0].name = "USB interface ".repeat(20);
+            view.audio.hosts[0].devices[0].name = "USB interface ".repeat(20);
             cx.notify();
         })
         .unwrap();
@@ -876,7 +876,62 @@ fn device_discovery_starts_even_if_the_trigger_loses_focus() {
     ui.simulate_mouse_up(position, gpui::MouseButton::Left, Default::default());
     cx.run_until_parked();
 
-    assert!(ui.debug_bounds("audio-host").is_some());
+    click(&mut ui, "audio-host");
+    assert!(ui.debug_bounds("audio-host-option-1").is_some());
+}
+
+#[test]
+fn stalled_discovery_allows_switching_to_fake_audio_and_capturing() {
+    let (mut cx, window, mut ui) = setup();
+    select_hardware(&cx, &mut ui);
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.refresh(std::future::pending(), cx)
+        })
+        .unwrap();
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "rescan");
+    click(&mut ui, "audio-host");
+    click(&mut ui, "audio-host-option-0");
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("magnitude").is_some());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
+        44_100
+    );
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("device-scan").is_some());
+}
+
+#[test]
+fn a_failed_discovery_can_be_retried() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.refresh(
+                async { Err(std::io::Error::other("worker unavailable")) },
+                cx,
+            );
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("device-scan-error").is_some());
+    click(&mut ui, "rescan");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("device-scan-error").is_none());
+    click(&mut ui, "audio-host");
+    assert!(ui.debug_bounds("audio-host-option-1").is_some());
 }
 
 #[test]

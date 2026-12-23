@@ -10,20 +10,32 @@ use audio_toolkit_measurement::devices::discover;
 use audio_toolkit_measurement::devices::Host;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{button, field, Dropdown, Form, OpenDropdown};
-use gpui::{div, prelude::*, px, Context, Div, SharedString, Window};
+use gpui::{div, prelude::*, px, Context, Div, SharedString, Task, Window};
+use std::{future::Future, io};
 #[cfg(test)]
 use tests::discover;
 
 #[derive(Default)]
 pub(super) struct Discovery {
-    pub(super) hosts: Option<Vec<Host>>,
-    scanning: bool,
+    pub(super) hosts: Vec<Host>,
+    scan: Scan,
     pub(super) menu: Option<OpenDropdown>,
+}
+
+#[derive(Default)]
+enum Scan {
+    #[default]
+    Idle,
+    Pending {
+        _task: Task<()>,
+    },
+    Complete,
+    Failed(String),
 }
 
 impl MeasurementWorkspace {
     pub(super) fn hardware_host(&self, devices: Hardware) -> Option<&Host> {
-        self.audio.hosts.as_ref()?.get(devices.host)
+        self.audio.hosts.get(devices.host)
     }
 
     pub(super) fn device_name(&self) -> &str {
@@ -54,31 +66,41 @@ impl MeasurementWorkspace {
     pub(super) fn ensure_discovered(&mut self, cx: &mut Context<Self>) {
         self.dropdown = None;
         self.audio.menu = None;
-        if self.audio.hosts.is_none() && !self.audio.scanning {
-            self.refresh(cx);
+        if matches!(self.audio.scan, Scan::Idle) {
+            self.refresh(discover(), cx);
         }
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh(
+        &mut self,
+        discovery: impl Future<Output = io::Result<Vec<Host>>> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.audio.scan, Scan::Pending { .. }) {
+            return;
+        }
         if let Devices::Hardware(_) = self.project.setup.devices {
             self.project
                 .setup
                 .select_devices(Devices::Hardware(Hardware::default()));
         }
-        self.audio = Discovery {
-            scanning: true,
-            ..Discovery::default()
-        };
-        let scan = cx.background_spawn(async { discover() });
-        cx.spawn(async move |this, cx| {
-            let hosts = scan.await;
+        self.audio.menu = None;
+        self.audio.hosts.clear();
+        let scan = cx.background_spawn(discovery);
+        let task = cx.spawn(async move |this, cx| {
+            let result = scan.await;
             let _ = this.update(cx, |this, cx| {
-                this.audio.hosts = Some(hosts);
-                this.audio.scanning = false;
+                this.audio.scan = match result {
+                    Ok(hosts) => {
+                        this.audio.hosts = hosts;
+                        Scan::Complete
+                    }
+                    Err(error) => Scan::Failed(format!("Could not scan audio devices: {error}")),
+                };
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.audio.scan = Scan::Pending { _task: task };
         cx.notify();
     }
 
@@ -125,13 +147,13 @@ impl MeasurementWorkspace {
                 form.heading("Audio setup").child(
                     button("rescan", "Rescan")
                         .w(px(61.))
-                        .disabled(self.audio.scanning || self.project.busy())
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                        .disabled(
+                            matches!(self.audio.scan, Scan::Pending { .. }) || self.project.busy(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh(discover(), cx))),
                 ),
             );
-        let Some(hosts) = &self.audio.hosts else {
-            return panel.child("Looking for audio devices…");
-        };
+        let hosts = &self.audio.hosts;
         let mut names = vec!["Fake audio"];
         names.extend(hosts.iter().map(|h| h.name.as_str()));
         let current = match setup.devices {
@@ -174,30 +196,49 @@ impl MeasurementWorkspace {
                 |this, index| this.project.setup.rate = index,
             ));
         panel = panel.child(settings);
-        match setup.devices {
-            Devices::Fake(index) => panel
-                .child(form.group().child(self.picker(
-                    "device",
-                    "Audio device",
-                    &Setup::DEVICES.map(|(name, _)| name),
-                    index,
-                    cx,
-                    |this, i| this.project.setup.select_devices(Devices::Fake(i)),
-                )))
-                .when(hosts.is_empty(), |d| d.child("No hardware hosts available")),
-            Devices::Hardware(devices) => {
-                let Some(host) = self.hardware_host(devices) else {
-                    return panel.child("No hardware hosts available");
-                };
-                panel
+        if let Devices::Fake(index) = setup.devices {
+            panel = panel.child(form.group().child(self.picker(
+                "device",
+                "Audio device",
+                &Setup::DEVICES.map(|(name, _)| name),
+                index,
+                cx,
+                |this, i| this.project.setup.select_devices(Devices::Fake(i)),
+            )));
+        }
+        match &self.audio.scan {
+            Scan::Idle | Scan::Pending { .. } => {
+                return panel.child(
+                    div()
+                        .debug_selector(|| "device-scan".into())
+                        .child("Looking for audio devices…"),
+                )
+            }
+            Scan::Failed(error) => {
+                return panel.child(
+                    div()
+                        .debug_selector(|| "device-scan-error".into())
+                        .whitespace_normal()
+                        .child(error.clone()),
+                )
+            }
+            Scan::Complete if hosts.is_empty() => {
+                return panel.child("No hardware hosts available")
+            }
+            Scan::Complete => {}
+        }
+        if let Devices::Hardware(devices) = setup.devices {
+            if let Some(host) = self.hardware_host(devices) {
+                panel = panel
                     .child(self.device_fields(host, devices, &form, cx))
                     .child(capabilities::capabilities(
                         host,
                         devices.input,
                         devices.output,
                         &form,
-                    ))
+                    ));
             }
         }
+        panel
     }
 }

@@ -1,13 +1,31 @@
+use std::{io, thread};
+
 use cpal::{
     traits::{DeviceTrait, HostTrait},
     DeviceDirection, HostId,
 };
+use futures_channel::oneshot;
 
 use super::{alsa_card, Capabilities, Device, Host};
 
-/// Query on a worker. Even capability probes may block on a busy driver.
-pub fn discover() -> Vec<Host> {
-    cpal::available_hosts().into_iter().map(scan).collect()
+/// Return a snapshot without running any driver calls on the caller's executor.
+/// Dropping the future stops waiting, but cannot interrupt a driver call.
+pub async fn discover() -> io::Result<Vec<Host>> {
+    on_worker(|| cpal::available_hosts().into_iter().map(scan).collect()).await
+}
+
+async fn on_worker(query: impl FnOnce() -> Vec<Host> + Send + 'static) -> io::Result<Vec<Host>> {
+    let (send, receive) = oneshot::channel();
+    // Keep even the destruction of CPAL handles on the worker. Never join it on drop.
+    thread::Builder::new()
+        .name("audio-device-discovery".into())
+        .spawn(move || {
+            let _ = send.send(query());
+        })?;
+
+    receive
+        .await
+        .map_err(|_| io::Error::other("Audio device discovery stopped unexpectedly"))
 }
 
 fn scan(id: HostId) -> Host {
@@ -83,6 +101,34 @@ fn probe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        future::Future,
+        sync::mpsc,
+        task::{Context, Waker},
+        time::Duration,
+    };
+
+    #[test]
+    fn a_stalled_driver_does_not_block_polling_or_dropping_discovery() {
+        let (started, worker) = mpsc::channel();
+        let (release, stalled) = mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let mut discovery = Box::pin(on_worker(move || {
+            started.send(thread::current().id()).unwrap();
+            let _ = stalled.recv_timeout(timeout);
+            Vec::new()
+        }));
+
+        let poll = discovery
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        let worker_id = worker.recv_timeout(timeout).unwrap();
+        drop(discovery);
+
+        assert!(poll.is_pending());
+        assert_ne!(worker_id, thread::current().id());
+        release.send(()).expect("worker should still be waiting");
+    }
 
     #[test]
     fn discovery_queries_direct_hardware_and_other_hosts() {

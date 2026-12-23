@@ -589,6 +589,7 @@ name = "audio-toolkit-measurement"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "futures-channel",
  "rustfft",
  "thiserror 2.0.18",
 ]
