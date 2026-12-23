@@ -25,9 +25,9 @@ Click the device name in **Capture** or the title bar to open [Audio setup](audi
 
 Each completed [recording](../GLOSSARY.md#capturing-measurements) gets one row in **Project** and stays in memory until the project closes. Select a sweep to see its traces and inspect its recording settings, channel roles and warnings in **Inspector**. Changing the project rate affects future sweeps. Earlier recordings keep their samples and show a rate beside their name only when it differs from the project rate.
 
-If analysis fails, choose **Retry analysis** in **Inspector** to analyze the same samples again without playing audio. When **Inspector** is hidden, the status bar offers the same action. You can select another sweep while analysis runs. The result stays with the original row.
+If analysis fails, check **Inspector** for the reason. When available, **Retry analysis** analyzes the same samples again without playing audio. If **Inspector** is hidden, look for the action in the status bar. You can select another sweep while analysis runs. The result stays with the original row.
 
-To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. Only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the one marked **Short tail**.
+To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
 
 ### Comparison demo
 
