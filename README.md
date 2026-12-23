@@ -4,19 +4,11 @@ Audio Toolkit is a Rust desktop workspace for loudspeaker development and system
 
 ## Run
 
-Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measurement with empty Magnitude and Impulse plots and a Capture tile. Choose **No project → New project…** to give the project a name. Click **+** to copy the layout and double-click a tab to rename it. Names and layouts last until you quit.
-
-Choose **Capture sweep** or press **C** to run a five-second logarithmic sweep through fake audio. The default filtered return adds 10 ms of delay. During capture, choose **Stop sweep** or press **Esc** to cancel. Progress appears in the center of the status bar. The **Esc** shortcut on the left also responds to clicks, even when Capture is hidden.
-
-Inspect the impulse and magnitude together when analysis finishes. Click the magnitude plot to unpin the cursor and move across the trace to inspect it. Use the Impulse header to zoom in on the return. Maximize a plot or close Capture from its **…** menu. When no sweep is running, press **Esc** to restore a maximized tile or use **Undo** to reopen a closed tile.
-
-To try recovery, set **Tail** to 5 ms and capture again. The return extends past the recording. Restore the 500 ms tail and choose **Capture sweep** to record the full response.
+Use Rust 1.100 or newer. Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response.
 
 Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison workspace. Changes last until you quit.
 
-In the demo, press Space to pause or C to keep the current measurement for comparison. Click a project row to select A and Shift-click another to select B. Drag the pane grips to rearrange the workspace.
-
-See the [workspace guide](docs/workspace-port.md) for the other controls and the [glossary](GLOSSARY.md) for measurement terms.
+See the [comparison demo guide](docs/workspace-port.md#comparison-demo) for controls and shortcuts and the [glossary](GLOSSARY.md) for measurement terms.
 
 Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gallery. The standard and compact forms share values so you can compare their spacing with the same content.
 

@@ -1,22 +1,38 @@
 # Native workspace and visual reference
 
-Run `cargo run -p audio-toolkit-demo` to open the native Compare workspace. The [HTML workspace](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts, Volt artwork and Iris theme.
-
 ## Native workspace
+
+Measurement and the comparison demo share the same layout controls. Use a tile’s **…** menu to maximize, duplicate or close it. Double-click the grip or header to maximize or restore a tile. Use **Undo** to reopen a tile you just closed. Click **+** to copy the layout and double-click a tab to rename it. Names and layouts last until you quit.
+
+### Measurement
+
+Run `cargo run` from the repository root. Measurement opens with a Capture tile and empty Magnitude and Impulse plots. Choose **No project → New project…** to name the project.
+
+1. Choose **Capture sweep** or press **C** to run a five-second logarithmic sweep through fake audio. The default filtered return adds 10 ms of delay.
+2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.
+3. When analysis finishes, inspect both traces together. Click the Magnitude plot to unpin the cursor, move across the trace to inspect it and click again to pin it. Choose a time range in the Impulse header to zoom. **Full** shows the full recorded tail. When no sweep is running, press **Esc** to restore a maximized tile.
+
+Each completed [recording](../GLOSSARY.md#capturing-measurements) stays in memory until the project closes, even if analysis fails.
+
+To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. Zooming cannot recover those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again.
+
+### Comparison demo
+
+Run `cargo run -p audio-toolkit-demo` to open the native Compare workspace. The [HTML workspace](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts, Volt artwork and Iris theme.
 
 Compare opens with the cursor pinned at 1,600 Hz. Select A in Project and Shift-click another row for B. Check the tree badges, legend, cursor dots and Inspector together. Select B as A to swap the pair and reverse the sign of the difference. Resize the window to check the pinned frequency.
 
 Choose a view from a tile’s name. Several tiles can show the same view. Each keeps its own magnitude range, phase wrap, coherence override, RTA banding and impulse zoom. The cursor, trace selection, spectrograph history and live controls are shared.
 
 - Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. Escape cancels a drag.
-- Open **…** or right-click a header to maximize, duplicate or close that tile. Double-click the grip or header to maximize or restore. If you close the last tile, choose a view to start again.
+- Right-click a header to open the tile menu. If you close the last tile, choose a view to start again.
 - Drag a divider to resize only the panes along that edge. The divider stops when a neighboring pane reaches its minimum size. Double-click to reset its position as far as the neighboring panes allow. **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab. Each change to magnitude range, coherence overlay, phase wrap, RTA banding or impulse zoom has its own step. For example, after moving a tile and changing its range, undo once to restore the range and again to reverse the move. **Reset** restores the tab’s initial layout.
 
 Use the title bar to switch among Compare, Transfer, Impulse and Spectrum. Each layout remembers its panes, divider positions and focus. A/B selection and the pinned cursor follow you across tabs. In Spectrum, change the RTA banding or scrub history to compare the spectrum line with the selected spectrograph row.
 
-Click **+** to copy the current layout. Double-click a tab or the project name to edit it in place. Press Enter or click away to save, or Escape to cancel. Cancelling a new copy discards it. **Reset layout** restores a copy to the arrangement it had when created. **Remove layout** in the project menu is available for copies only. Names and layouts last for the current session.
+Double-click the project name to edit it in place. Press Enter or click away to save a name, or Escape to cancel. Cancelling a new copy discards it. **Reset layout** restores a copy to the arrangement it had when created. **Remove layout** in the project menu is available for copies only.
 
-## Try the simulated controls
+#### Try the simulated controls
 
 The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) and a looping minute of spectrograph history. No audio device is opened. The generator produces no sound. Device details, levels, alignment and captures are for exercising the UI.
 
@@ -43,10 +59,6 @@ The app runs on [simulated responses](../crates/audio-toolkit-demo/src/demo.rs) 
 Each tab owns a [tiling state](../crates/audio-toolkit-tiling/src/tiling.rs) with tile positions, plot settings, focus and its own undo history. The [demo](../crates/audio-toolkit-demo/src/app.rs) supplies the [pane content](../crates/audio-toolkit-demo/src/pane.rs) and [header controls](../crates/audio-toolkit-demo/src/header.rs). Every layout reads the same comparison. The demo supplies samples and display options to the plotting library. The library owns axis projection, drawing and the visual impulse window. The project tree and Inspector read the same A/B selection as the plots.
 
 The HTML reference and Rust demo use the same seeded responses. One demo take supplies the magnitude, phase and impulse traces. It contains no audio samples.
-
-In Measurement, **Capture sweep** plays a sweep through fake audio. Each completed [recording](../GLOSSARY.md#capturing-measurements) stays in memory until the project closes, even if analysis fails.
-
-In the Impulse tile, **Full** shows the full recorded tail. Zooming changes only the visible time range. If the response outlasts the recording, increase **Tail** and choose **Capture sweep** again to record the missing samples.
 
 The [demo palette](../crates/audio-toolkit-demo/src/comparison/colors/palette.rs) maps each angle’s position in the sweep to a narrow OKLCH hue range around the theme accent. Lightness decreases as the angle increases. Listening positions and saved takes use the same contrast and lightness limits. They aim for the largest OKLab distance from existing traces, giving visible traces priority when saving a take. Each take keeps its assigned color. Full-opacity colors have at least 6:1 contrast against the plot background. As more takes accumulate, colors can get closer together. Use the Inspector’s A/B labels and trace names to confirm the pair.
 
