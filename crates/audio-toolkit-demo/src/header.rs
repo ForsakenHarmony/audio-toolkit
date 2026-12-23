@@ -1,13 +1,12 @@
 use audio_toolkit_tiling::DropdownHost;
 mod legend;
 use crate::{
-    inspector::swatch,
     layout::{Pane, Rect, Tile},
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::header::{badge, compact_setting, row, setting, COMPACT_WIDTH};
-use audio_toolkit_ui::Dropdown;
+use audio_toolkit_ui::{swatch, Dropdown};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl AudioToolkitApp {

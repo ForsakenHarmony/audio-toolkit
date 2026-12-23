@@ -3,6 +3,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
+use audio_toolkit_ui::swatch;
 use gpui::{div, prelude::*, px, rgb, Context, Div, IntoElement};
 
 fn row(h: f32) -> Div {
@@ -12,16 +13,6 @@ fn row(h: f32) -> Div {
         .h(px(h))
         .items_center()
         .whitespace_nowrap()
-}
-
-pub(crate) fn swatch(color: u32, dashed: bool) -> Div {
-    if dashed {
-        row(2.)
-            .gap(px(2.))
-            .children((0..4).map(|_| div().size(px(2.)).bg(rgb(color))))
-    } else {
-        div().w(px(11.)).h(px(2.)).bg(rgb(color)).flex_none()
-    }
 }
 
 fn table_row(name: Div, reading: Option<Reading>) -> Div {

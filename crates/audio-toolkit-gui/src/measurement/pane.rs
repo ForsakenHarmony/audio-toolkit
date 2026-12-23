@@ -73,8 +73,8 @@ impl Pane for View {
 }
 
 impl audio_toolkit_tiling::DropdownHost for MeasurementWorkspace {
-    fn open_dropdown(&self) -> Option<(TileId, OpenDropdown)> {
-        self.dropdown
+    fn open_dropdown(&self) -> Option<&(TileId, OpenDropdown)> {
+        self.dropdown.as_ref()
     }
 
     fn set_dropdown(&mut self, menu: Option<(TileId, OpenDropdown)>) {

@@ -107,6 +107,7 @@ pub fn shortcut_action(id: &'static str, key: &'static str, label: &'static str)
 
 pub fn shortcut(key: &'static str, label: &'static str) -> impl IntoElement {
     div()
+        .debug_selector(move || format!("shortcut-{key}"))
         .flex()
         .items_center()
         .gap(px(2.))

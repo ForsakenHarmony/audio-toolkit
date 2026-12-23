@@ -4,7 +4,7 @@ use gpui::{Context, Div, IntoElement};
 
 /// One open dropdown per workspace, scoped to the tile that owns its trigger.
 pub trait DropdownHost: Host {
-    fn open_dropdown(&self) -> Option<(TileId, OpenDropdown)>;
+    fn open_dropdown(&self) -> Option<&(TileId, OpenDropdown)>;
     fn set_dropdown(&mut self, menu: Option<(TileId, OpenDropdown)>);
 
     /// Keep focus on the trigger while moving through the options. Commit only
@@ -24,10 +24,10 @@ pub trait DropdownHost: Host {
                 .map(|(_, menu)| menu),
             cx,
             move |this, menu| {
-                this.set_dropdown(menu.map(|menu| (tile, menu)));
                 if menu.is_some() {
                     this.tiling_mut().focus(tile);
                 }
+                this.set_dropdown(menu.map(|menu| (tile, menu)));
             },
             choose,
         )

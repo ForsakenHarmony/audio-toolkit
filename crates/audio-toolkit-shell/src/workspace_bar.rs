@@ -16,15 +16,26 @@ const CHEVRON: &[u8] = include_bytes!("../assets/project-down.svg");
 const PLUS: &[u8] = include_bytes!("../assets/plus.svg");
 
 pub struct TitleBar {
+    pub menus: Entity<Menus>,
     pub tabs_focus: gpui::FocusHandle,
     tabs_scroll: gpui::ScrollHandle,
     editing: Option<Editing>,
 }
 
 impl TitleBar {
-    pub fn new(tabs_focus: gpui::FocusHandle) -> Self {
+    pub fn new<H: WorkspaceHost>(window: &mut Window, cx: &mut Context<H>) -> Self {
+        let menus = cx.new(|cx| Menus::new(window, cx));
+        cx.observe(&menus, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(
+            &menus,
+            |host, _, _: &crate::title_menu::DeviceMenuOpened, cx| {
+                host.device_menu_opened(cx);
+            },
+        )
+        .detach();
         Self {
-            tabs_focus: tabs_focus.tab_stop(true),
+            menus,
+            tabs_focus: cx.focus_handle().tab_stop(true),
             tabs_scroll: gpui::ScrollHandle::new(),
             editing: None,
         }
@@ -65,7 +76,9 @@ pub trait WorkspaceHost: Host {
 
     fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement;
 
-    fn device_menu(&self) -> impl IntoElement {
+    fn device_menu_opened(&mut self, _cx: &mut Context<Self>) {}
+
+    fn device_menu(&self, _window: &Window, _cx: &Context<Self>) -> impl IntoElement {
         div()
     }
 
@@ -100,7 +113,7 @@ pub trait WorkspaceHost: Host {
     }
 
     fn titlebar(&self, reserve_controls: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let menus = window.use_state(cx, Menus::new);
+        let menus = self.title().menus.clone();
         let project = match &self.title().editing {
             Some(edit) if edit.target == Rename::Project => {
                 self.name_field(edit, cx).into_any_element()
@@ -135,17 +148,25 @@ pub trait WorkspaceHost: Host {
             let row = row
                 .child(project)
                 .child(crate::title_bar::title_divider())
-                .child(self.layouts(&menus, cx))
+                .child(self.layouts(cx))
                 .child(crate::drag_space())
                 .child({
-                    let label = self.device_label();
-                    let device = match label {
-                        Some(_) => Menu::Device.trigger(&menus, cx),
+                    let device = match self.device_label() {
+                        Some(label) => Menu::Device
+                            .trigger(&menus, cx)
+                            .child(div().min_w_0().truncate().child(label))
+                            .child(
+                                div()
+                                    .debug_selector(|| "audio-device-arrow".into())
+                                    .flex_none()
+                                    .child(" ▾"),
+                            ),
                         None => div()
                             .id("audio-device-status")
                             .flex()
                             .items_center()
-                            .rounded(px(THEME.radius.control)),
+                            .rounded(px(THEME.radius.control))
+                            .child("No audio device"),
                     };
                     device
                         .h(px(19.))
@@ -154,7 +175,8 @@ pub trait WorkspaceHost: Host {
                         .text_size(px(THEME.font.compact))
                         .text_color(rgb(THEME.colors.text))
                         .bg(rgb(THEME.colors.raised))
-                        .child(label.unwrap_or_else(|| "No audio device".into()))
+                        .flex_none()
+                        .max_w(window.viewport_size().width * 0.26)
                 })
                 .child(
                     Menu::Settings
@@ -162,11 +184,21 @@ pub trait WorkspaceHost: Host {
                         .w(px(23.))
                         .child(crate::title_bar::settings_icon()),
                 );
-            menus.read(cx).attach(row, left, &menus, |menu| match menu {
-                Menu::Project => crate::title_menu::project(self, &menus).into_any_element(),
-                Menu::Settings => self.settings_menu(&menus, cx).into_any_element(),
-                Menu::Device => self.device_menu().into_any_element(),
-            })
+            menus
+                .read(cx)
+                .attach(
+                    row,
+                    left,
+                    window.viewport_size().height,
+                    &menus,
+                    |menu| match menu {
+                        Menu::Project => {
+                            crate::title_menu::project(self, &menus).into_any_element()
+                        }
+                        Menu::Settings => self.settings_menu(&menus, cx).into_any_element(),
+                        Menu::Device => self.device_menu(window, cx).into_any_element(),
+                    },
+                )
         })
     }
 }
@@ -267,8 +299,7 @@ trait BarInteractions: WorkspaceHost {
         cx.notify();
     }
 
-    fn layouts(&self, menus: &Entity<Menus>, cx: &mut Context<Self>) -> impl IntoElement {
-        let menus = menus.clone();
+    fn layouts(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = div()
             .id("layouts")
             .role(gpui::Role::TabList)
@@ -345,11 +376,6 @@ trait BarInteractions: WorkspaceHost {
             .rounded(px(THEME.radius.control))
             .bg(rgb(THEME.colors.subtle))
             .text_color(rgb(THEME.colors.caption))
-            .capture_any_mouse_down(move |_, window, cx| {
-                if menus.read(cx).open() {
-                    Menus::set(&menus, None, window, cx);
-                }
-            })
             .child(tabs)
             .child(
                 div()

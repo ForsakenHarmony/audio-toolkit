@@ -5,7 +5,7 @@ use audio_toolkit_tiling::{
     header::{row, setting},
     DropdownHost, Host, Pane, Tile,
 };
-use audio_toolkit_ui::Dropdown;
+use audio_toolkit_ui::{swatch, Dropdown};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 const RANGES: [f32; 3] = [12., 18., 24.];
@@ -86,18 +86,30 @@ impl MeasurementWorkspace {
         })
     }
 
-    fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
+    pub(super) fn legend_name(&self, m: &Measurement, width: f32) -> String {
+        let recording = m.source();
+        let hardware_selected = matches!(
+            self.project.setup.devices,
+            crate::capture::Devices::Hardware(_)
+        );
         let mut name = m.channel(ChannelRole::Measurement).description.clone();
-        if width >= 540. {
-            name = format!("{} · {name}", m.source().config().input_device);
+        if width >= 540. || hardware_selected {
+            name = format!("{} · {name}", recording.streams().input.device_description);
         }
-        let rate = m.source().config().rate_hz;
+        if hardware_selected {
+            name = format!("{} · {name}", recording.config().host);
+        }
+        let rate = recording.config().rate_hz;
         if rate != self.project.setup.rate_hz() {
             name.push_str(&format!(
                 " · {}",
                 audio_toolkit_plots::format_hz(rate as f32)
             ));
         }
+        name
+    }
+
+    fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
         let value = if magnitude {
             magnitude_at(m.transfer_function(), self.cursor_hz)
                 .map(|p| format!("{:+.2} dB", p.value))
@@ -106,16 +118,12 @@ impl MeasurementWorkspace {
                 .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))
         };
         [
-            div()
-                .w(px(11.))
-                .h(px(2.))
-                .bg(rgb(THEME.colors.signal))
-                .flex_none(),
+            swatch(THEME.colors.signal, false),
             div()
                 .min_w_0()
                 .truncate()
                 .text_color(rgb(THEME.colors.text))
-                .child(name),
+                .child(self.legend_name(m, width)),
             div()
                 .flex_none()
                 .text_color(rgb(THEME.colors.signal))

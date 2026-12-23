@@ -1,3 +1,5 @@
+mod devices;
+
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
 use gpui::{px, size, TestAppContext, VisualTestContext, WindowHandle};
@@ -626,8 +628,11 @@ fn editing_capture_in_a_layout_copy_updates_the_shared_setup() {
     let (cx, window, mut ui) = setup();
     click(&mut ui, "add-layout");
     ui.simulate_keystrokes("b enter");
-    click(&mut ui, "rate");
-    ui.simulate_keystrokes("end enter");
+    click(&mut ui, "capture-audio-setup");
+    cx.run_until_parked();
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
 
     click(&mut ui, "layout-0");
     click(&mut ui, "capture-sweep");

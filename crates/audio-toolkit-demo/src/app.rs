@@ -72,7 +72,7 @@ impl AudioToolkitApp {
             history: crate::history::History::new(),
             menu: None,
             focus_handle,
-            title: chrome::TitleBar::new(cx.focus_handle()),
+            title: chrome::TitleBar::new(window, cx),
             tree: crate::project::ProjectTree::default(),
             dropdown: None,
             drag: None,

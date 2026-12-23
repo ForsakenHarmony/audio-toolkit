@@ -1,0 +1,163 @@
+use std::{io, thread};
+
+use cpal::{
+    traits::{DeviceTrait, HostTrait},
+    DeviceDirection, HostId,
+};
+use futures_channel::oneshot;
+
+use super::{alsa_card, Capabilities, Device, Host};
+
+/// Return a snapshot without running any driver calls on the caller's executor.
+/// Dropping the future stops waiting, but cannot interrupt a driver call.
+pub async fn discover() -> io::Result<Vec<Host>> {
+    on_worker(|| cpal::available_hosts().into_iter().map(scan).collect()).await
+}
+
+async fn on_worker(query: impl FnOnce() -> Vec<Host> + Send + 'static) -> io::Result<Vec<Host>> {
+    let (send, receive) = oneshot::channel();
+    // Keep even the destruction of CPAL handles on the worker. Never join it on drop.
+    thread::Builder::new()
+        .name("audio-device-discovery".into())
+        .spawn(move || {
+            let _ = send.send(query());
+        })?;
+
+    receive
+        .await
+        .map_err(|_| io::Error::other("Audio device discovery stopped unexpectedly"))
+}
+
+fn scan(id: HostId) -> Host {
+    let mut snapshot = Host::new(id.name(), Vec::new());
+    match cpal::host_from_id(id).and_then(|host| host.devices()) {
+        Err(error) => snapshot
+            .warnings
+            .push(format!("Cannot list {} devices: {error}", id.name())),
+        Ok(devices) => {
+            for device in devices {
+                match describe(&device) {
+                    Ok(device) => snapshot.devices.push(device),
+                    Err(error) => snapshot.warnings.push(error),
+                }
+            }
+        }
+    }
+    snapshot
+}
+
+fn describe(device: &cpal::Device) -> Result<Device, String> {
+    let id = device
+        .id()
+        .map_err(|e| format!("Cannot identify device: {e}"))?;
+    let description = device
+        .description()
+        .map_err(|e| format!("Cannot describe {id}: {e}"))?;
+
+    let (input, output) = probe(id.host().name(), id.id(), || {
+        // A WASAPI render device may allow loopback recording. Only query its
+        // playback formats, even if a future CPAL release exposes loopback formats.
+        let input = match description.direction() {
+            DeviceDirection::Output => Ok(Vec::new()),
+            _ => device
+                .supported_input_configs()
+                .map(Iterator::collect)
+                .map_err(|e| e.to_string()),
+        };
+        let output = match description.direction() {
+            DeviceDirection::Input => Ok(Vec::new()),
+            _ => device
+                .supported_output_configs()
+                .map(Iterator::collect)
+                .map_err(|e| e.to_string()),
+        };
+
+        (input, output)
+    });
+
+    Ok(Device {
+        id: id.id().to_owned(),
+        name: description.name().to_owned(),
+        interface: description.interface_type(),
+        input,
+        output,
+    })
+}
+
+fn probe(
+    host: &str,
+    id: &str,
+    query: impl FnOnce() -> (Capabilities, Capabilities),
+) -> (Capabilities, Capabilities) {
+    // CPAL opens a PCM to query formats. Some plugins leak descriptors on
+    // failed opens and can prevent later hardware access in this process.
+    if host == "ALSA" && alsa_card(id).is_err() {
+        let skipped = Err("Choose direct ALSA hardware (hw)".into());
+        return (skipped.clone(), skipped);
+    }
+    query()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        future::Future,
+        sync::mpsc,
+        task::{Context, Waker},
+        time::Duration,
+    };
+
+    #[test]
+    fn a_stalled_driver_does_not_block_polling_or_dropping_discovery() {
+        let (started, worker) = mpsc::channel();
+        let (release, stalled) = mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let mut discovery = Box::pin(on_worker(move || {
+            started.send(thread::current().id()).unwrap();
+            let _ = stalled.recv_timeout(timeout);
+            Vec::new()
+        }));
+
+        let poll = discovery
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        let worker_id = worker.recv_timeout(timeout).unwrap();
+        drop(discovery);
+
+        assert!(poll.is_pending());
+        assert_ne!(worker_id, thread::current().id());
+        release.send(()).expect("worker should still be waiting");
+    }
+
+    #[test]
+    fn discovery_queries_direct_hardware_and_other_hosts() {
+        let layout = cpal::SupportedStreamConfigRange::new(
+            2,
+            44_100,
+            48_000,
+            cpal::SupportedBufferSize::Range { min: 32, max: 512 },
+            cpal::SampleFormat::F32,
+        );
+        for (host, id) in [
+            ("ALSA", "hw:CARD=PCH,DEV=0"),
+            ("ALSA", "hw:CARD=1,DEV=2"),
+            ("CoreAudio", "default"),
+        ] {
+            let (input, output) = probe(host, id, || (Ok(vec![layout]), Ok(vec![])));
+
+            assert_eq!(input.unwrap(), [layout]);
+            assert!(output.unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn listing_alsa_plugins_never_opens_them_to_query_formats() {
+        for id in ["default", "pipewire", "equal", "plughw:CARD=PCH,DEV=0"] {
+            let (input, output) = probe("ALSA", id, || panic!("opened {id}"));
+
+            assert!(input.is_err());
+            assert!(output.is_err());
+        }
+    }
+}

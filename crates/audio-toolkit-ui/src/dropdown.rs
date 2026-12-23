@@ -2,33 +2,41 @@ use crate::{control_bounds, row, Navigation};
 use audio_toolkit_theme::THEME;
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, relative, rgb, svg, AccessibleAction, Anchor,
-    Bounds, Context, Div, KeyDownEvent, MouseButton, Pixels, Role,
+    Bounds, Context, Div, KeyDownEvent, MouseButton, Pixels, Role, ScrollHandle,
 };
 
 /// Transient popup state. Keep one slot per group of mutually exclusive menus.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct OpenDropdown {
     id: &'static str,
     highlighted: usize,
+    scroll: ScrollHandle,
     bounds: Bounds<Pixels>,
+}
+
+impl OpenDropdown {
+    pub fn id(&self) -> &'static str {
+        self.id
+    }
 }
 
 /// A controlled list of choices. The caller supplies the visible trigger and
 /// receives a selection only when the user confirms an option.
 #[derive(Clone, Copy)]
-pub struct Dropdown {
+pub struct Dropdown<'a> {
     id: &'static str,
     label: &'static str,
-    options: &'static [&'static str],
+    options: &'a [&'a str],
     selected: usize,
+    popup_priority: usize,
 }
 
-impl Dropdown {
+impl<'a> Dropdown<'a> {
     /// The selected index must refer to an existing option.
     pub fn new(
         id: &'static str,
         label: &'static str,
-        options: &'static [&'static str],
+        options: &'a [&'a str],
         selected: usize,
     ) -> Self {
         assert!(selected < options.len(), "invalid selection for {id}");
@@ -37,10 +45,17 @@ impl Dropdown {
             label,
             options,
             selected,
+            popup_priority: 0,
         }
     }
 
-    pub fn value(self) -> &'static str {
+    /// GPUI sorts deferred draws globally, even for lists inside another popup.
+    pub fn with_popup_priority(mut self, priority: usize) -> Self {
+        self.popup_priority = priority;
+        self
+    }
+
+    pub fn value(self) -> &'a str {
         self.options[self.selected]
     }
 
@@ -59,35 +74,43 @@ impl Dropdown {
             .rounded(px(THEME.radius.control))
             .bg(rgb(THEME.colors.field))
             .text_color(rgb(THEME.colors.bright))
-            .child(div().min_w_0().truncate().child(self.value()))
+            .child(div().min_w_0().truncate().child(self.value().to_owned()))
             .child(chevron)
     }
 
     pub fn render<T: 'static>(
         self,
         trigger: Div,
-        active: Option<OpenDropdown>,
-        cx: &mut Context<T>,
+        active: Option<&OpenDropdown>,
+        cx: &Context<T>,
         set_active: impl Fn(&mut T, Option<OpenDropdown>) + Copy + 'static,
         choose: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
     ) -> impl IntoElement {
         let id = self.id;
+        let count = self.options.len();
         let open = active.filter(|menu| menu.id == id);
         let (bounds, probe) = control_bounds();
         let click = bounds.clone();
         let expand = bounds.clone();
-        let popup = move |bounds| OpenDropdown {
-            id,
-            highlighted: self.selected,
-            bounds,
+        let expanded = open.is_some();
+        let keyboard = open.cloned();
+        let popup = move |bounds| {
+            let scroll = ScrollHandle::new();
+            scroll.scroll_to_item(self.selected);
+            OpenDropdown {
+                id,
+                highlighted: self.selected,
+                bounds,
+                scroll,
+            }
         };
         let trigger = trigger
             .id(id)
             .debug_selector(move || id.to_string())
             .role(Role::ComboBox)
             .aria_label(self.label)
-            .aria_value(self.value())
-            .aria_expanded(open.is_some())
+            .aria_value(self.value().to_owned())
+            .aria_expanded(expanded)
             .focusable()
             .tab_stop(true)
             .focus_visible(|s| {
@@ -96,7 +119,7 @@ impl Dropdown {
             })
             .cursor_pointer()
             .hover(|s| s.bg(rgb(THEME.colors.hover)))
-            .when(open.is_some(), |s| s.bg(rgb(THEME.colors.selected())))
+            .when(expanded, |s| s.bg(rgb(THEME.colors.selected())))
             .child(probe)
             .on_mouse_down(MouseButton::Left, |event, _, cx| {
                 // Keep double-clicks inside the control when its parent is also clickable.
@@ -124,12 +147,12 @@ impl Dropdown {
                 if event.is_keyboard() {
                     return;
                 }
-                set_active(this, open.is_none().then(|| popup(click.get())));
+                set_active(this, (!expanded).then(|| popup(click.get())));
                 cx.notify();
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
-                if key == "tab" && open.is_some() {
+                if key == "tab" && expanded {
                     set_active(this, None);
                     if event.keystroke.modifiers.shift {
                         window.focus_prev(cx);
@@ -140,7 +163,7 @@ impl Dropdown {
                     cx.notify();
                     return;
                 }
-                match (open, key) {
+                match (keyboard.clone(), key) {
                     (None, "up" | "down" | "enter" | "space") => {
                         set_active(this, Some(popup(bounds.get())))
                     }
@@ -152,12 +175,11 @@ impl Dropdown {
                     }
                     (Some(mut menu), _) => {
                         // Consume other keys while open to keep workspace shortcuts out.
-                        if let Some(index) = Navigation::Dropdown.next_highlight(
-                            key,
-                            Some(menu.highlighted),
-                            self.options.len(),
-                        ) {
+                        if let Some(index) =
+                            Navigation::Dropdown.next_highlight(key, Some(menu.highlighted), count)
+                        {
                             menu.highlighted = index;
+                            menu.scroll.scroll_to_item(index);
                             set_active(this, Some(menu));
                         }
                     }
@@ -172,8 +194,8 @@ impl Dropdown {
 
     fn popup<T: 'static>(
         self,
-        menu: OpenDropdown,
-        cx: &mut Context<T>,
+        menu: &OpenDropdown,
+        cx: &Context<T>,
         set_active: impl Fn(&mut T, Option<OpenDropdown>) + Copy + 'static,
         choose: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
     ) -> impl IntoElement {
@@ -182,16 +204,22 @@ impl Dropdown {
             label,
             options: labels,
             selected,
+            popup_priority,
         } = self;
+        let bounds = menu.bounds;
         let list = div()
             .id(format!("{id}-options"))
             .role(Role::ListBox)
+            .max_h(px(228.))
+            .max_w(px(460.))
+            .overflow_y_scroll()
+            .track_scroll(&menu.scroll)
             .aria_label(label)
             .occlude()
             .flex()
             .flex_col()
             .p(px(3.))
-            .min_w(menu.bounds.size.width.max(px(98.)))
+            .min_w(bounds.size.width.max(px(98.)))
             .rounded(px(THEME.radius.menu))
             .bg(rgb(THEME.colors.surface))
             .text_color(rgb(THEME.colors.text))
@@ -200,7 +228,7 @@ impl Dropdown {
             .shadow_lg()
             .on_mouse_down_out(
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                    if menu.bounds.contains(&event.position) {
+                    if bounds.contains(&event.position) {
                         return;
                     }
                     set_active(this, None);
@@ -216,7 +244,8 @@ impl Dropdown {
                     .id((id, index))
                     .debug_selector(move || format!("{id}-option-{index}"))
                     .role(Role::ListBoxOption)
-                    .aria_label(label)
+                    .flex_none()
+                    .aria_label(label.to_owned())
                     .aria_position_in_set(index + 1)
                     .aria_size_of_set(labels.len())
                     .aria_selected(index == selected)
@@ -239,7 +268,7 @@ impl Dropdown {
                             .text_color(rgb(THEME.colors.accent))
                             .when(index == selected, |s| s.child("✓")),
                     )
-                    .child(label)
+                    .child(div().truncate().child(label.to_owned()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         set_active(this, None);
                         choose(this, index, cx);
@@ -249,10 +278,11 @@ impl Dropdown {
             }));
         deferred(
             anchored()
-                .attach(menu.bounds, Anchor::BottomLeft)
+                .attach(bounds, Anchor::BottomLeft)
                 .offset(point(px(0.), px(2.)))
                 .snap_to_window_with_margin(px(3.))
                 .child(list),
         )
+        .with_priority(popup_priority)
     }
 }

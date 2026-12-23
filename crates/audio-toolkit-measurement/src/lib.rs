@@ -8,6 +8,7 @@ mod analysis;
 mod backend;
 mod capture;
 mod control;
+pub mod devices;
 mod fake;
 mod input;
 mod input_block;

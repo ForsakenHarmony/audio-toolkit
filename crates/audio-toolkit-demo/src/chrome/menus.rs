@@ -3,7 +3,7 @@ use gpui::{div, prelude::*, rgb, App, Entity, Global, IntoElement};
 
 use super::{LiveOnly, ShowAll, SoloSelected};
 use crate::{comparison::Comparison, AudioToolkitApp};
-use audio_toolkit_shell::title_menu::{action, command, divider, entry, Menu, Menus};
+use audio_toolkit_shell::title_menu::{action, command, device_command, divider, entry, Menus};
 
 #[derive(Default)]
 struct HideShortcuts(bool);
@@ -50,7 +50,6 @@ pub(super) fn settings(
                 .child(if enabled { "On" } else { "Off" }),
         )
     };
-    let menus = menus.clone();
     let hints = show_hints(cx);
     div()
         .flex()
@@ -79,9 +78,7 @@ pub(super) fn settings(
             })),
         )
         .child(divider())
-        .child(command("Audio device…", move |window, cx| {
-            Menus::set(&menus, Some(Menu::Device), window, cx);
-        }))
+        .child(device_command(menus))
 }
 
 pub(super) fn device() -> impl IntoElement {
