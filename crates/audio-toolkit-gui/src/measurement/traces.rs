@@ -60,18 +60,18 @@ impl MeasurementWorkspace {
             .map_or(self.project.setup.sweep.tail, |m| {
                 m.source().playback().sweep.settings().tail
             })
-            .as_secs_f32();
+            .as_secs_f64();
         let duration = tile
             .settings
             .duration_ms
-            .map_or(full, |ms| (ms as f32 / 1000.).min(full));
+            .map_or(full, |ms| (f64::from(ms) / 1000.).min(full));
         let samples = result.as_ref().map_or(0, |m| {
             m.impulse().partition_point(|p| p.seconds <= duration)
         });
         let plot = sampled_impulse(
             samples,
-            duration,
-            move |i| result.as_ref().unwrap().impulse()[i].relative_amplitude,
+            duration as f32,
+            move |i| result.as_ref().unwrap().impulse()[i].relative_amplitude as f32,
             THEME.colors.signal,
         );
 
@@ -83,6 +83,7 @@ impl MeasurementWorkspace {
 }
 
 pub(super) fn magnitude_at(points: &[TransferPoint], hz: f32) -> Option<Sample> {
+    let hz = f64::from(hz);
     if hz < points.first()?.hz {
         return None;
     }
@@ -99,7 +100,7 @@ pub(super) fn magnitude_at(points: &[TransferPoint], hz: f32) -> Option<Sample> 
         return None;
     }
     Some(Sample {
-        value,
+        value: value as f32,
         coherence: None,
         dashed: false,
     })
@@ -114,11 +115,11 @@ mod tests {
     fn magnitude_leaves_gaps_for_unreliable_bins_and_silence() {
         let bin = |hz, estimate| TransferPoint { hz, estimate };
         let points = [
-            bin(100., Measured(0.5_f32.into())),
-            bin(101., WeakExcitation(0.5_f32.into())),
+            bin(100., Measured(0.5_f64.into())),
+            bin(101., WeakExcitation(0.5_f64.into())),
             bin(102., NoExcitation),
-            bin(103., Measured(0_f32.into())),
-            bin(104., Measured(1_f32.into())),
+            bin(103., Measured(0_f64.into())),
+            bin(104., Measured(1_f64.into())),
         ];
 
         assert!((magnitude_at(&points, 100.).unwrap().value + 6.0206).abs() < 0.001);

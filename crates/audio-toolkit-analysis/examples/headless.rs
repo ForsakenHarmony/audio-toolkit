@@ -55,7 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("no usable excitation for the impulse")?;
 
     println!(
-        "Peak at {:.3} ms with relative amplitude {:.3}",
+        "Peak at frame {:.0} ({:.3} ms) with relative amplitude {:.3}",
+        peak.seconds * f64::from(recording.config().rate_hz),
         peak.seconds * 1000.,
         peak.relative_amplitude
     );

@@ -9,6 +9,11 @@ the tested interior to 1.18 dB in the final 500 Hz.
 
 ## Measured transfer function
 
+Analysis reads the recorded input and generated sweep as `f32` and widens
+each sample directly into a zero-padded `Complex64` FFT buffer. The transforms,
+transfer function and derived impulse retain double precision. This limits
+rounding during analysis but cannot recover detail lost during capture.
+
 `Measurement::transfer_function()` retains the complex ratio `Y / X` at each
 positive frequency in the swept band. Y is the recorded spectrum and X is
 the generated playback spectrum. Both transforms include the same lead-in

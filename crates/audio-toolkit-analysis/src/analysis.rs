@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rustfft::{num_complex::Complex32, FftPlanner};
+use rustfft::{num_complex::Complex64, FftPlanner};
 use thiserror::Error;
 
 use crate::TransferPoint;
@@ -8,8 +8,8 @@ use audio_toolkit_measurement::{Channel, Sweep, SweepRecording};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
-    pub seconds: f32,
-    pub relative_amplitude: f32,
+    pub seconds: f64,
+    pub relative_amplitude: f64,
 }
 
 /// A channel's job in a particular analysis.
@@ -151,9 +151,9 @@ fn analyze_samples(
     let forward = planner.plan_fft_forward(fft_len);
 
     let spectrum = |samples: &[f32]| {
-        let mut bins = vec![Complex32::default(); fft_len];
+        let mut bins = vec![Complex64::default(); fft_len];
         for (bin, sample) in bins.iter_mut().zip(samples) {
-            bin.re = *sample;
+            bin.re = f64::from(*sample);
         }
 
         forward.process(&mut bins);
@@ -165,14 +165,14 @@ fn analyze_samples(
     let reference = spectrum(playback);
     let mut response = spectrum(input);
 
-    let rate_hz = sweep.rate_hz() as f32;
-    let bin_hz = rate_hz / fft_len as f32;
-    let first = (Sweep::START_HZ / f64::from(bin_hz)).ceil() as usize;
-    let last = (sweep.end_hz() / f64::from(bin_hz)).floor() as usize;
-    let peak_power = reference.iter().map(Complex32::norm_sqr).fold(0., f32::max);
+    let rate_hz = f64::from(sweep.rate_hz());
+    let bin_hz = rate_hz / fft_len as f64;
+    let first = (Sweep::START_HZ / bin_hz).ceil() as usize;
+    let last = (sweep.end_hz() / bin_hz).floor() as usize;
+    let peak_power = reference.iter().map(Complex64::norm_sqr).fold(0., f64::max);
     let transfer_function = (first..=last)
         .map(|i| {
-            TransferPoint::from_spectra(i as f32 * bin_hz, reference[i], response[i], peak_power)
+            TransferPoint::from_spectra(i as f64 * bin_hz, reference[i], response[i], peak_power)
         })
         .collect::<Result<Vec<_>, _>>()?;
     drop(reference);
@@ -189,7 +189,7 @@ fn analyze_samples(
         .take(sweep.tail_frames() + 1)
         .enumerate()
         .map(|(i, bin)| ImpulsePoint {
-            seconds: i as f32 / rate_hz,
+            seconds: i as f64 / rate_hz,
             relative_amplitude: bin.re / impulse_scale,
         })
         .collect();
@@ -201,12 +201,12 @@ fn impulse_spectrum(
     sweep: Sweep,
     first: usize,
     transfer_function: &[TransferPoint],
-    spectrum: &mut [Complex32],
-) -> f32 {
-    let start = Sweep::START_HZ as f32;
-    let end = sweep.end_hz() as f32;
-    let mut weight_sum = 0_f64;
-    spectrum.fill(Complex32::default());
+    spectrum: &mut [Complex64],
+) -> f64 {
+    let start = Sweep::START_HZ;
+    let end = sweep.end_hz();
+    let mut weight_sum = 0.;
+    spectrum.fill(Complex64::default());
 
     for (i, point) in (first..).zip(transfer_function) {
         let Some(ratio) = point.measured() else {
@@ -219,17 +219,17 @@ fn impulse_spectrum(
         // and its conjugate contribute equally to the peak of a unit path.
         spectrum[i] = ratio * taper;
         spectrum[spectrum.len() - i] = spectrum[i].conj();
-        weight_sum += 2. * f64::from(taper);
+        weight_sum += 2. * taper;
     }
 
-    weight_sum as f32
+    weight_sum
 }
 
-fn raised_cosine(x: f32) -> f32 {
+fn raised_cosine(x: f64) -> f64 {
     if x >= 1. {
         1.
     } else {
-        0.5 - 0.5 * (std::f32::consts::PI * x).cos()
+        0.5 - 0.5 * (std::f64::consts::PI * x).cos()
     }
 }
 
@@ -243,11 +243,11 @@ mod tests {
     fn weak_excitation_keeps_the_raw_ratio_but_does_not_contribute_to_the_impulse() {
         // An eight-point spectrum at 48 kHz has three positive bins below Nyquist.
         let sweep = SweepSettings::default().generator(48_000).unwrap().sweep();
-        let zero = Complex32::default();
-        let one = Complex32::new(1., 0.);
+        let zero = Complex64::default();
+        let one = Complex64::new(1., 0.);
         let points = [
             TransferPoint::from_spectra(6_000., one, one, 1.).unwrap(),
-            TransferPoint::from_spectra(12_000., one / 1024., Complex32::i(), 1.).unwrap(),
+            TransferPoint::from_spectra(12_000., one / 1024., Complex64::i(), 1.).unwrap(),
             TransferPoint::from_spectra(18_000., zero, one, 1.).unwrap(),
         ];
         let mut spectrum = [one; 8];
@@ -256,7 +256,7 @@ mod tests {
 
         assert_eq!(
             points[1].estimate,
-            TransferEstimate::WeakExcitation(Complex32::new(0., 1024.))
+            TransferEstimate::WeakExcitation(Complex64::new(0., 1024.))
         );
         assert_eq!(points[2].estimate, TransferEstimate::NoExcitation);
         for point in &points[1..] {

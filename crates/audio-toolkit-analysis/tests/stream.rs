@@ -40,7 +40,7 @@ fn distortion_does_not_wrap_into_a_late_reflection() {
         .iter()
         .filter(|p| p.seconds > 0.01)
         .map(|p| p.relative_amplitude.abs())
-        .fold(0., f32::max);
+        .fold(0., f64::max);
     assert!(late < 0.001, "unexpected late peak {late}");
 
     let sweep = source.playback().sweep;
