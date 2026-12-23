@@ -34,7 +34,8 @@ fn dragging_the_inspector_scrollbar_leaves_space_below_the_last_field() {
 
 #[test]
 fn collapsing_measurements_keeps_the_selection_and_capture_reopens_the_group() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
@@ -53,8 +54,15 @@ fn collapsing_measurements_keeps_the_selection_and_capture_reopens_the_group() {
     click(&mut ui, "sweep-2");
     ui.simulate_keystrokes("left");
     assert!(ui.debug_bounds("sweep-2").is_none());
+    let tree_focus = ui.update(|window, cx| window.focused(cx).unwrap());
+
     ui.simulate_keystrokes("right up");
-    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(0)
+    );
+    assert!(ui.update(|window, _| tree_focus.is_focused(window)));
 }
 
 #[test]
@@ -104,6 +112,53 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
             assert_eq!(project.setup.rate_hz(), 44_100);
         });
     }
+}
+
+#[test]
+fn retry_click_keeps_a_partially_scrolled_row_still_until_mouse_up() {
+    let (mut cx, window, mut ui) = setup();
+    window
+        .update(&mut cx, |view, _, cx| {
+            for _ in 0..6 {
+                view.project.capture_with_analysis_failure();
+            }
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "actions-project");
+    click(&mut ui, "Duplicate below");
+    click(&mut ui, "sweep-7");
+    ui.simulate_keystrokes("home");
+    click(&mut ui, "show-all");
+    let retry = ui.debug_bounds("retry-analysis").unwrap();
+    ui.simulate_event(gpui::ScrollEvent {
+        position: retry.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-22.))),
+        modifiers: Default::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+
+    let scrolled = ui.debug_bounds("retry-analysis").unwrap();
+    assert!(scrolled.top() < retry.top(), "{retry:?} {scrolled:?}");
+    ui.simulate_mouse_down(
+        scrolled.center(),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    assert_eq!(ui.debug_bounds("retry-analysis").unwrap(), scrolled);
+    ui.simulate_mouse_up(
+        scrolled.center(),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("eye-1").is_some());
 }
 
 #[test]

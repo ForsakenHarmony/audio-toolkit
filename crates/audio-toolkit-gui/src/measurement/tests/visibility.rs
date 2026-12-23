@@ -117,6 +117,13 @@ fn narrow_copies_keep_warnings_and_rate_markers_clear_of_the_peak_and_eye() {
     assert!(ui.debug_bounds("impulse").is_none());
 }
 
+fn press_space(ui: &mut VisualTestContext) {
+    ui.simulate_keystrokes("space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+}
+
 #[test]
 fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     let (cx, window, mut ui) = setup();
@@ -135,10 +142,7 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
         eye.top() >= tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT),
         "{eye:?} {tile:?}"
     );
-    ui.simulate_keystrokes("space");
-    ui.simulate_event(gpui::KeyUpEvent {
-        keystroke: gpui::Keystroke::parse("space").unwrap(),
-    });
+    press_space(&mut ui);
 
     assert_eq!(
         cx.read(|cx| window.read(cx).unwrap().project.selection()),
@@ -150,12 +154,24 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     // Arrow navigation moves focus back to the row being inspected.
     ui.simulate_keystrokes("home");
     assert!(ui.debug_bounds("impulse-sweep-1").is_some());
-    ui.simulate_keystrokes("tab space");
-    ui.simulate_event(gpui::KeyUpEvent {
-        keystroke: gpui::Keystroke::parse("space").unwrap(),
-    });
+    ui.simulate_keystrokes("tab");
+    press_space(&mut ui);
     assert!(ui.debug_bounds("impulse-sweep-1").is_none());
     assert!(ui.debug_bounds("impulse-sweep-2").is_some());
+
+    // Capture moves the selection and scrolls the old eye out of view.
+    ui.simulate_keystrokes("c");
+    finish_capture(&cx);
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(3)
+    );
+    assert!(tile.contains(&ui.debug_bounds("eye-4").unwrap().center()));
+    press_space(&mut ui);
+    assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+    ui.simulate_keystrokes("tab");
+    press_space(&mut ui);
+    assert!(ui.debug_bounds("impulse-sweep-4").is_none());
 }
 
 #[test]

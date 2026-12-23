@@ -5,6 +5,38 @@ use crate::{
 use gpui::{point, px, size, Modifiers, MouseButton};
 
 #[test]
+fn tab_reveals_nested_trace_controls() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), size(px(1000.), px(610.)));
+    cx.run_until_parked();
+    click(&mut ui, "eye-0");
+    for _ in 1..crate::demo::TRACES.len() {
+        ui.simulate_keystrokes("tab");
+    }
+
+    let tile = ui.debug_bounds("pane-project").unwrap();
+    let eye = ui.debug_bounds("eye-10").unwrap();
+    assert!(eye.bottom() <= tile.bottom() - px(21.), "{tile:?} {eye:?}");
+
+    for _ in 1..crate::demo::TRACES.len() {
+        ui.simulate_keystrokes("shift-tab");
+    }
+    let first = ui.debug_bounds("eye-0").unwrap();
+    assert!(
+        first.top() >= tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT + 18.),
+        "{tile:?} {first:?}"
+    );
+
+    ui.simulate_keystrokes("c");
+    assert!(tile.contains(&ui.debug_bounds("eye-11").unwrap().center()));
+    ui.simulate_keystrokes("space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    assert!(cx.read(|cx| window.read(cx).unwrap().transport.paused));
+}
+
+#[test]
 fn tree_and_stacked_plots_share_roles_and_cursor() {
     let (cx, window, mut ui) = setup();
     let b = ui.debug_bounds("trace-4").unwrap().center();

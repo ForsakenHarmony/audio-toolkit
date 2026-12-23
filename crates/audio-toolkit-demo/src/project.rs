@@ -71,6 +71,13 @@ impl AudioToolkitApp {
             .id("trace-tree")
             .role(gpui::Role::Tree)
             .aria_label("Project traces")
+            // Capturing scrolls to the new take. Release the old eye before it leaves view.
+            .on_action(
+                cx.listener(|this, _: &crate::chrome::CaptureLive, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    cx.propagate();
+                }),
+            )
             .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
             .flex_1()
             .min_h_0()
@@ -166,7 +173,8 @@ impl AudioToolkitApp {
             &trace.name,
             visible,
             cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.toggle(id))),
-        );
+        )
+        .reveal_in(&self.tree.scroll);
         tree_row(alternate, a)
             .on_mouse_down(
                 gpui::MouseButton::Right,

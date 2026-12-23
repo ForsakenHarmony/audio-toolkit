@@ -45,4 +45,4 @@ pub use tree::{
     dim_tree_content, selection_tree, tree_action, tree_actions, tree_branch, tree_folder,
     tree_header, tree_item, tree_row, tree_value,
 };
-pub use visibility::{visibility_toggle, VISIBILITY_WIDTH};
+pub use visibility::{visibility_toggle, VisibilityToggle, VISIBILITY_WIDTH};

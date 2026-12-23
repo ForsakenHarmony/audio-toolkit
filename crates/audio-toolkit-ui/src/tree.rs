@@ -128,8 +128,6 @@ pub fn selection_tree<T: 'static>(
         .min_h_0()
         .child(folder)
         .pr(px(3.))
-        .focusable()
-        .tab_stop(true)
         .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             let key = event.keystroke.key.as_str();
@@ -169,32 +167,29 @@ struct SelectionTree {
 impl RenderOnce for SelectionTree {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Copies of the tree share selection but can have different viewport sizes.
-        let mut focused = None;
-        let mut handles = Vec::with_capacity(self.rows.len());
-        let tree = self
-            .tree
-            .children(self.rows.into_iter().enumerate().map(|(i, row)| {
-                let focus = window.use_keyed_state(("tree-row", i), cx, |_, cx| cx.focus_handle());
-                let handle = focus.read(cx);
-                if handle.contains_focused(window, cx) {
-                    focused = Some(i + 1);
-                }
-                handles.push(handle.clone());
-                tree_branch(row).track_focus(handle)
-            }))
-            .on_key_down(move |event, window, cx| {
-                let current = self.selected.and_then(|i| i.checked_sub(1));
-                if let Some(index) = crate::Navigation::Dropdown.next_highlight(
-                    &event.keystroke.key,
-                    current,
-                    handles.len(),
-                ) {
-                    window.focus(&handles[index], cx);
-                    (self.select)(&index, window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                }
-            });
+        let tree_focus = window
+            .use_state(cx, |_, cx| cx.focus_handle().tab_stop(true))
+            .read(cx)
+            .clone();
+        let count = self.rows.len();
+        let mut focused_row = None;
+        let mut selected_row = None;
+        let tree =
+            self.tree
+                .track_focus(&tree_focus)
+                .children(self.rows.into_iter().enumerate().map(|(i, row)| {
+                    let focus =
+                        window.use_keyed_state(("tree-row", i), cx, |_, cx| cx.focus_handle());
+                    let handle = focus.read(cx);
+                    if self.selected == Some(i + 1) {
+                        selected_row = Some(handle.clone());
+                    }
+                    if handle.contains_focused(window, cx) {
+                        focused_row = Some((i + 1, handle.clone()));
+                    }
+                    tree_branch(row).track_focus(handle)
+                }));
+        let focused = focused_row.as_ref().map(|(index, _)| *index);
         let state = window.use_state(cx, |_, _| {
             (
                 ScrollHandle::new(),
@@ -204,16 +199,65 @@ impl RenderOnce for SelectionTree {
         let (scroll, previous) = state.read(cx);
         let (selection, height, detail, last_focus) =
             previous.replace((self.selected, self.height, self.has_detail, focused));
-        // Tab can reach a control on a different row without changing selection.
-        if let Some(index) = focused.filter(|_| focused != last_focus || self.height < height) {
-            scroll.scroll_to_item(index);
-        } else if selection != self.selected || self.height < height || (self.has_detail && !detail)
+        let scroll = scroll.clone();
+        let selection_changed = selection != self.selected;
+        let shrank = self.height < height;
+
+        // The tree reports its active descendant to screen readers. A row is
+        // only a focus group for its controls. Leave an old control on capture.
+        if let Some((_, row)) =
+            focused_row.filter(|(_, row)| row.is_focused(window) || selection_changed)
         {
-            if let Some(index) = self.selected {
-                scroll.scroll_to_item(index);
-            }
+            let tree = tree_focus.clone();
+            window.defer(cx, move |window, cx| {
+                if row.contains_focused(window, cx) {
+                    window.focus(&tree, cx);
+                }
+            });
         }
-        crate::tracked_scrollable(tree, scroll)
+
+        // Tab can reach a control on a different row without changing selection.
+        let reveal = if selection_changed {
+            self.selected
+        } else if shrank || (self.has_detail && !detail) {
+            focused.or(self.selected)
+        } else if focused != last_focus && window.last_input_was_keyboard() {
+            focused
+        } else {
+            None
+        };
+        if let Some(index) = reveal {
+            scroll.scroll_to_item(index);
+        }
+
+        let tree = tree.on_key_down(move |event, window, cx| {
+            // Start Tab at the active row's eye or recovery controls. Arrow
+            // navigation keeps focus on the tree between key events.
+            if event.keystroke.key == "tab"
+                && !event.is_held
+                && !event.keystroke.modifiers.modified()
+                && tree_focus.is_focused(window)
+            {
+                if let Some(row) = &selected_row {
+                    window.focus(row, cx);
+                    window.focus_next(cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+                return;
+            }
+
+            let current = self.selected.and_then(|i| i.checked_sub(1));
+            if let Some(index) =
+                crate::Navigation::Dropdown.next_highlight(&event.keystroke.key, current, count)
+            {
+                window.focus(&tree_focus, cx);
+                (self.select)(&index, window, cx);
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+        });
+        crate::tracked_scrollable(tree, &scroll)
     }
 }
 
