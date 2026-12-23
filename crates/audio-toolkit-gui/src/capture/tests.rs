@@ -86,6 +86,20 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
 }
 
 #[test]
+fn analysis_can_establish_a_short_tail_without_a_backend_flag() {
+    let mut project = Project::default();
+    let result = project.start().unwrap().run(|_| {});
+    let recording = project.captured(result).unwrap();
+    assert!(!recording.inputs()[0].truncated);
+
+    // Offline analysis can also detect truncation from the minimum round trip.
+    project.analyzed(Err(AnalysisError::Truncated));
+
+    assert!(project.status().contains("longer tail"));
+    assert!(project.retry().is_none());
+}
+
+#[test]
 fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
     let mut project = Project::default();
     let first = project.start().unwrap().run(|_| {});

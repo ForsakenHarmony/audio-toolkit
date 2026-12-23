@@ -128,7 +128,7 @@ impl super::Project {
         let source = self.captured(job.run(|_| {})).unwrap();
 
         let mut limited =
-            audio_toolkit_measurement::SweepAnalysis::new(source.inputs()[0].channel.index);
+            audio_toolkit_analysis::SweepAnalysis::new(source.inputs()[0].channel.index);
         limited.max_fft_points = 1;
         self.analyzed(limited.analyze(&source));
         source

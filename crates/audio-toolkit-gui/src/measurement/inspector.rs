@@ -1,6 +1,7 @@
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
-use audio_toolkit_measurement::{Channel, ChannelRole, StreamInfo, Sweep};
+use audio_toolkit_analysis::ChannelRole;
+use audio_toolkit_measurement::{Channel, StreamInfo, Sweep};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{action_button, details_header, details_row, details_table, form_body};
 use gpui::{div, prelude::*, px, rgb, Context, Div};

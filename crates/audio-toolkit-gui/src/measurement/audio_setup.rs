@@ -6,8 +6,8 @@ mod tests;
 use super::MeasurementWorkspace;
 use crate::capture::{Devices, Hardware, Setup};
 #[cfg(not(test))]
-use audio_toolkit_measurement::devices::discover;
-use audio_toolkit_measurement::devices::Host;
+use audio_toolkit_cpal::devices::discover;
+use audio_toolkit_cpal::devices::Host;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{button, field, Dropdown, Form, OpenDropdown};
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Task, Window};

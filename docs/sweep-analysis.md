@@ -61,8 +61,8 @@ that interval.
 
 ## Deterministic checks
 
-Run `cargo test -p audio-toolkit-measurement --test stream noise:: --release -- --nocapture`.
-The [fixture](../crates/audio-toolkit-measurement/tests/stream/noise.rs) adds
+Run `cargo test -p audio-toolkit-analysis --test stream noise:: --release -- --nocapture`.
+The [fixture](../crates/audio-toolkit-analysis/tests/stream/noise.rs) adds
 the same seeded uniform noise to a −30 dBFS sweep on each run. A three-tap
 low-pass filter [0.125, 0.25, 0.125] centers the direct arrival at frame 513.
 A quarter-strength copy follows 2,048 frames later. The reference magnitude
@@ -131,10 +131,11 @@ multiply the maximum bin power by 0.001 instead of 0.00001.
 ## Tail and retry
 
 Capture rejects a known minimum round trip longer than the tail before
-playback. After capture, a backend can report signal still in flight, as the
-fake cable does when its final tap exceeds the tail. Analysis then returns
-`Truncated`. The samples and full-scale warning survive a retry. Recovering
-the missing return requires another sweep with a longer tail.
+playback. Analysis returns `Truncated` if the recording's minimum round trip
+exceeds the tail or the backend reported signal still in flight on the selected
+input. A delay equal to the tail fits. The samples and full-scale warning
+survive a retry. Recovering the missing return requires another sweep with
+a longer tail.
 
 With hardware, energy at the end could be noise or a continuing response,
 and a quiet ending cannot exclude a later reflection. Without backend

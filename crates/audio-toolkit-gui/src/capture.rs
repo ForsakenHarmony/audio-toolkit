@@ -3,9 +3,9 @@ mod setup;
 #[cfg(test)]
 mod tests;
 
+use audio_toolkit_analysis::{AnalysisError, Measurement, SweepAnalysis};
 use audio_toolkit_measurement::{
-    AnalysisError, CaptureControl, CaptureError, FakeError, Measurement, Progress, RecordedInput,
-    SweepAnalysis, SweepRecording,
+    CaptureControl, CaptureError, FakeError, Progress, RecordedInput, SweepRecording,
 };
 use std::sync::Arc;
 
@@ -37,7 +37,7 @@ impl SweepItem {
     }
 
     pub fn can_retry(&self) -> bool {
-        matches!(self.analysis, Analysis::Failed(_)) && !self.input().truncated
+        matches!(&self.analysis, Analysis::Failed(error) if *error != AnalysisError::Truncated)
     }
 
     pub fn error(&self) -> Option<String> {

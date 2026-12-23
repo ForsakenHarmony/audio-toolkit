@@ -3,12 +3,13 @@
 
 mod discovery;
 pub use discovery::discover;
+pub(crate) use discovery::{input_layouts, output_layouts};
 
 use cpal::SupportedStreamConfig;
 pub use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
 use thiserror::Error;
 
-use crate::{DuplexConfig, RequiredChannels};
+use audio_toolkit_measurement::{DuplexConfig, RequiredChannels};
 
 pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, String>;
 
@@ -21,6 +22,23 @@ pub struct Device {
     pub output: Capabilities,
 }
 
+impl Device {
+    pub(crate) fn from_description(
+        id: &cpal::DeviceId,
+        description: &cpal::DeviceDescription,
+        input: Capabilities,
+        output: Capabilities,
+    ) -> Self {
+        Self {
+            id: id.id().to_owned(),
+            name: description.name().to_owned(),
+            interface: description.interface_type(),
+            input,
+            output,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Host {
     pub name: String,
@@ -28,7 +46,7 @@ pub struct Host {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Route {
     /// A shared CoreAudio UID identifies one device, but its type can be
     /// unknown. Callers requiring a physical interface must verify it
@@ -40,7 +58,7 @@ pub struct Route {
     pub output: SupportedStreamConfig,
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum RouteError {
     #[error("{0} device is missing or its ID is ambiguous")]
     Device(&'static str),
@@ -69,7 +87,7 @@ impl Host {
         }
     }
 
-    fn device(&self, id: &str, direction: &'static str) -> Result<&Device, RouteError> {
+    pub(crate) fn device(&self, id: &str, direction: &'static str) -> Result<&Device, RouteError> {
         let mut matches = self.devices.iter().filter(|d| d.id == id);
         match (matches.next(), matches.next()) {
             (Some(device), None) if !id.is_empty() => Ok(device),
@@ -103,6 +121,16 @@ impl Host {
             _ => return Err(RouteError::Ambiguous(self.name.clone())),
         }
 
+        let input_layout = select(&input.input, "Input", rate_hz, channels.highest_input)?;
+        let output_layout = select(&output.output, "Output", rate_hz, channels.highest_output)?;
+        // At −60 dBFS every sample truncates to silence in eight-bit PCM.
+        if output_layout.sample_format().bits_per_sample() < 16 {
+            return Err(RouteError::Capabilities(
+                "Output",
+                "sweep playback needs at least 16-bit PCM".into(),
+            ));
+        }
+
         Ok(Route {
             check_physical_routing: self.name == "CoreAudio"
                 && input.interface == InterfaceType::Unknown,
@@ -113,8 +141,8 @@ impl Host {
                 output_device: output.id.clone(),
                 rate_hz,
             },
-            input: select(&input.input, "Input", rate_hz, channels.highest_input)?,
-            output: select(&output.output, "Output", rate_hz, channels.highest_output)?,
+            input: input_layout,
+            output: output_layout,
         })
     }
 }
@@ -126,8 +154,11 @@ fn pcm(range: &SupportedStreamConfigRange) -> bool {
         && range.min_sample_rate() <= range.max_sample_rate()
 }
 
-fn known_buffer(layout: &SupportedStreamConfig) -> bool {
-    matches!(layout.buffer_size(), SupportedBufferSize::Range { min, max } if *min > 0 && min <= max)
+pub(crate) fn period(layout: &SupportedStreamConfig) -> Option<u32> {
+    let SupportedBufferSize::Range { min, max } = *layout.buffer_size() else {
+        return None;
+    };
+    (min > 0 && min <= max && min <= 8192).then(|| 256_u32.clamp(min, max))
 }
 
 fn layouts(
@@ -144,7 +175,7 @@ fn layouts(
 pub fn channel_count(caps: &Capabilities, rate: u32) -> u16 {
     let Ok(ranges) = caps else { return 0 };
     layouts(ranges, rate)
-        .filter(known_buffer)
+        .filter(|layout| period(layout).is_some())
         .map(|layout| layout.channels())
         .max()
         .unwrap_or(0)
@@ -172,16 +203,31 @@ fn select(
     if matching.peek().is_none() {
         return Err(RouteError::Channel(direction, u32::from(index) + 1, rate));
     }
-    matching.find(known_buffer).ok_or_else(|| {
-        RouteError::Capabilities(
-            direction,
-            "missing or invalid buffer limits for this channel and rate".into(),
-        )
-    })
+    // ALSA can enumerate 8-bit PCM first. Prefer precision for quiet sweeps,
+    // then the narrowest layout that includes the requested channel.
+    matching
+        .filter(|layout| period(layout).is_some())
+        .min_by_key(|layout| {
+            use std::cmp::Reverse;
+            let format = layout.sample_format();
+            (
+                Reverse(format.bits_per_sample().min(32)),
+                Reverse(format.is_float()),
+                layout.channels(),
+                format.sample_size(),
+            )
+        })
+        .ok_or_else(|| {
+            RouteError::Capabilities(
+                direction,
+                "no known compatible buffer size up to 8192 frames for this channel and rate"
+                    .into(),
+            )
+        })
 }
 
 // CPAL enumerates physical PCMs in this form, alongside arbitrary plugin hints.
-fn alsa_card(id: &str) -> Result<&str, RouteError> {
+pub(crate) fn alsa_card(id: &str) -> Result<&str, RouteError> {
     let (card, pcm) = id
         .strip_prefix("hw:CARD=")
         .and_then(|id| id.split_once(",DEV="))

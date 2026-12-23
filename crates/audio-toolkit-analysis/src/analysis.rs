@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rustfft::{num_complex::Complex32, FftPlanner};
 use thiserror::Error;
 
-use crate::{Channel, Sweep, SweepRecording, TransferPoint};
+use crate::TransferPoint;
+use audio_toolkit_measurement::{Channel, Sweep, SweepRecording};
 
 #[derive(Debug, PartialEq)]
 pub struct ImpulsePoint {
@@ -66,6 +67,8 @@ pub enum AnalysisError {
     MissingInput(u16),
     #[error("response contains non-finite samples")]
     NonFinite,
+    #[error("sweep playback contains non-finite samples")]
+    NonFinitePlayback,
     #[error("response exceeded the recording tail, capture again with a longer tail")]
     Truncated,
     #[error("analysis needs a {required}-point FFT, exceeding the configured limit")]
@@ -100,14 +103,15 @@ impl SweepAnalysis {
             .find(|(_, input)| input.channel.index == self.response_input_index)
             .ok_or(AnalysisError::MissingInput(self.response_input_index))?;
 
-        if input.truncated {
+        let tail_frames = sweep.tail_frames();
+        let minimum = source.streams().minimum_round_trip_frames;
+        if input.truncated || minimum.is_some_and(|frames| frames > tail_frames) {
             return Err(AnalysisError::Truncated);
         }
 
         // Only delays through the end of the tail have a complete return.
         // Leave a full recording of padding beyond that interval so negative
         // time (e.g. sweep harmonics) cannot wrap into the displayed impulse.
-        let tail_frames = sweep.tail_frames();
         let fft_len = (input.samples.len() + tail_frames).next_power_of_two();
         if fft_len > self.max_fft_points {
             return Err(AnalysisError::FftLimit { required: fft_len });
@@ -117,8 +121,13 @@ impl SweepAnalysis {
             return Err(AnalysisError::NonFinite);
         }
 
+        let playback = &source.playback().samples;
+        if playback.iter().any(|sample| !sample.is_finite()) {
+            return Err(AnalysisError::NonFinitePlayback);
+        }
+
         let (transfer_function, impulse) =
-            analyze_samples(sweep, &source.playback().samples, &input.samples, fft_len)?;
+            analyze_samples(sweep, playback, &input.samples, fft_len)?;
 
         // The project tree displays this for every sweep on every repaint.
         let peak_index = impulse
@@ -236,7 +245,8 @@ fn raised_cosine(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SweepSettings, TransferEstimate};
+    use crate::TransferEstimate;
+    use audio_toolkit_measurement::SweepSettings;
 
     #[test]
     fn weak_excitation_keeps_the_raw_ratio_but_does_not_contribute_to_the_impulse() {

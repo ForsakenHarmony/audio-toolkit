@@ -4,7 +4,7 @@ Audio Toolkit is a Rust desktop workspace for loudspeaker development and system
 
 ## Run
 
-Use Rust 1.100 or newer. On Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
+Use Rust 1.100 or newer. For the desktop app and CPAL backend on Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
 
 Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response. Use [Audio setup](docs/audio-devices.md) to check hardware compatibility.
 
@@ -24,7 +24,9 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | --- | --- |
 | [audio-toolkit](crates/audio-toolkit/src/main.rs) | Starts the platform application and hands control to the GUI. |
 | [audio-toolkit-gui](crates/audio-toolkit-gui/src/lib.rs) | Opens the Measurement workspace. |
-| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Discovers CPAL devices and runs headless sweep capture and offline analysis with a deterministic fake audio backend. |
+| [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Coordinates sweep capture, stores recordings and provides deterministic fake audio. |
+| [audio-toolkit-cpal](crates/audio-toolkit-cpal/src/lib.rs) | Discovers devices, checks routes and runs CPAL streams. |
+| [audio-toolkit-analysis](crates/audio-toolkit-analysis/src/lib.rs) | Computes impulse and transfer functions from recordings. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Supplies layout presets, pane content, comparison commands and simulated data. |
 | [audio-toolkit-shell](crates/audio-toolkit-shell/src/lib.rs) | Manages layout tabs and provides native window integration, the project menu and the footer. |
 | [audio-toolkit-plots](crates/audio-toolkit-plots/src/lib.rs) | Renders frequency and impulse plots from caller-supplied samples. |
@@ -36,13 +38,15 @@ The demo supplies pane types, settings and presets to the tiling library. Tiling
 
 ## Headless capture
 
-Run `cargo run -p audio-toolkit-measurement --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-measurement/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
+Fake capture and offline analysis build without GPUI, CPAL or ALSA development packages. Run `cargo run -p audio-toolkit-analysis --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-analysis/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
 
 A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect at block boundaries, including the one after the final block. Once the coordinator enters `Progress::Finishing`, Stop leaves the recording intact. The caller owns threading, command delivery and storage.
 
 The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps the selected inputs in order and groups the output channel, stimulus settings and exact generated samples in `SweepPlayback`.
 
 Each `RecordedInput` retains a `reached_full_scale` flag. The backend checks both integer endpoints or a finite floating-point magnitude of at least one before converting to `f32`. This matters because `i16::MAX` converts to slightly below one, while `i32::MAX - 1` rounds to one.
+
+To analyze existing samples without a backend, pass the device configuration, stream metadata, exact playback and recorded inputs to [`SweepRecording::from_samples`](crates/audio-toolkit-measurement/src/recording.rs). It checks sample rates, channel selection and frame counts. Wrap the recording in an `Arc` and keep it for [analysis retries](crates/audio-toolkit-analysis/tests/offline.rs).
 
 `SweepAnalysis` selects the response by device channel index. Use `measurement.channel(ChannelRole::Measurement)` to identify that input and `measurement.channel(ChannelRole::Reference)` to identify the output that carried the generated sweep. Timing and level are uncalibrated.
 
@@ -60,7 +64,7 @@ The script runs `cargo clean` first, **removing the primary checkout's entire `t
 
 ## Verify
 
-Run `cargo test -p audio-toolkit-measurement` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-measurement/tests/analysis.rs) show how to reuse the recording after an analysis failure.
+Run `cargo test -p audio-toolkit-measurement -p audio-toolkit-analysis` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-analysis/tests/analysis.rs) show how to reuse the recording after an analysis failure.
 
 CI runs the workspace checks on macOS, Windows and Linux.
 

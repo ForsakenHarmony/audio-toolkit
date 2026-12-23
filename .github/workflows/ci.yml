@@ -28,6 +28,15 @@ jobs:
         with:
           cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Check headless dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis)
+          capture=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-cpal)
+          if grep -E '^(cpal|gpui|gpui-fast) ' <<< "$offline" || grep -E '^(rustfft|gpui|gpui-fast) ' <<< "$capture"; then
+            exit 1
+          fi
       - name: Install Linux audio, window and font dependencies
         if: runner.os == 'Linux'
         run: |

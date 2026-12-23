@@ -1,5 +1,6 @@
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
+use audio_toolkit_analysis::AnalysisError;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::Rect;
 use audio_toolkit_ui::{
@@ -75,7 +76,7 @@ impl MeasurementWorkspace {
         let rate = item.recording.streams().input.rate_hz;
         let status = match &item.analysis {
             Analysis::Pending => "Analyzing".into(),
-            Analysis::Failed(_) if input.truncated => "Short tail".into(),
+            Analysis::Failed(AnalysisError::Truncated) => "Short tail".into(),
             Analysis::Failed(_) => "Failed".into(),
             Analysis::Complete(m) => m.impulse_peak().map_or_else(
                 || "—".into(),
