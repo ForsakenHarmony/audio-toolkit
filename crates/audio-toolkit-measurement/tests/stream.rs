@@ -1,4 +1,6 @@
 mod common;
+#[path = "stream/levels.rs"]
+mod levels;
 #[path = "stream/noise.rs"]
 mod noise;
 #[path = "common/rates.rs"]

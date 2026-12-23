@@ -1,13 +1,16 @@
-use crate::{Channel, InputBlock, RecordedInput};
+use crate::{Channel, InputBlock, InputLevel, RecordedInput};
+use audio_toolkit_units::SamplePeak;
 
 /// Retain selected channels from complete, interleaved input frames.
 /// The caller validates the selection against the device before allocation.
 pub(crate) struct InputCollector {
     inputs: Vec<RecordedInput>,
+    pub(crate) levels: Vec<InputLevel>,
 }
 
 impl InputCollector {
     pub(crate) fn new(selected: Vec<Channel>, frames: usize) -> Self {
+        let levels = vec![InputLevel::default(); selected.len()];
         let inputs = selected
             .into_iter()
             .map(|channel| RecordedInput {
@@ -18,19 +21,22 @@ impl InputCollector {
             })
             .collect();
 
-        Self { inputs }
+        Self { inputs, levels }
     }
 
     pub(crate) fn append(&mut self, block: &InputBlock<'_>) {
         let frames = block.samples.chunks_exact(block.full_scale.len());
         assert!(frames.remainder().is_empty(), "incomplete input frame");
 
-        for input in &mut self.inputs {
+        for (input, level) in self.inputs.iter_mut().zip(&mut self.levels) {
             let index = usize::from(input.channel.index);
-            input.reached_full_scale |= block.full_scale[index];
+            let start = input.samples.len();
             input
                 .samples
                 .extend(frames.clone().map(|frame| frame[index]));
+            level.peak = SamplePeak::measure(&input.samples[start..]);
+            level.full_scale_blocks += usize::from(block.full_scale[index]);
+            input.reached_full_scale = level.full_scale_blocks > 0;
         }
     }
 

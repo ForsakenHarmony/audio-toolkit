@@ -588,6 +588,7 @@ dependencies = [
 name = "audio-toolkit-measurement"
 version = "0.1.0"
 dependencies = [
+ "audio-toolkit-units",
  "cpal",
  "futures-channel",
  "rustfft",
@@ -639,6 +640,10 @@ dependencies = [
  "gpui-fast-platform",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "audio-toolkit-units"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"

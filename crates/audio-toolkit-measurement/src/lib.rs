@@ -19,7 +19,7 @@ mod transfer;
 pub use analysis::{AnalysisError, ChannelRole, ImpulsePoint, Measurement, SweepAnalysis};
 pub use backend::*;
 pub use capture::{CaptureError, SweepCapture, SweepCaptureSettings};
-pub use control::{CaptureControl, Progress};
+pub use control::{CaptureControl, CaptureProgress, InputLevel, Progress};
 pub use fake::{FakeBackend, FakeConnection, FakeError, FakeStream};
 pub use input_block::{InputBlock, InputSample};
 pub use recording::*;
