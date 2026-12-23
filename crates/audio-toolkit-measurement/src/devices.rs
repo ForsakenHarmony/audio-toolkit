@@ -22,6 +22,23 @@ pub struct Device {
     pub output: Capabilities,
 }
 
+impl Device {
+    pub(crate) fn from_description(
+        id: &cpal::DeviceId,
+        description: &cpal::DeviceDescription,
+        input: Capabilities,
+        output: Capabilities,
+    ) -> Self {
+        Self {
+            id: id.id().to_owned(),
+            name: description.name().to_owned(),
+            interface: description.interface_type(),
+            input,
+            output,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Host {
     pub name: String,

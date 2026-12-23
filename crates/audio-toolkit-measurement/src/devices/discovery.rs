@@ -60,13 +60,7 @@ fn describe(device: &cpal::Device) -> Result<Device, String> {
         (input, output)
     });
 
-    Ok(Device {
-        id: id.id().to_owned(),
-        name: description.name().to_owned(),
-        interface: description.interface_type(),
-        input,
-        output,
-    })
+    Ok(Device::from_description(&id, &description, input, output))
 }
 
 type Layouts = Result<Vec<cpal::SupportedStreamConfigRange>, cpal::Error>;

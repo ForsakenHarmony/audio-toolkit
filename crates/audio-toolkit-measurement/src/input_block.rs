@@ -1,3 +1,5 @@
+use cpal::{I24, U24};
+
 /// Interleaved input and one full-scale flag per device channel. Both buffers
 /// are provided by the caller and overwritten by each exchange.
 pub struct InputBlock<'a> {
@@ -69,10 +71,10 @@ pub trait InputSample: Copy {
 }
 
 macro_rules! pcm_integer {
-    ($($ty:ty => ($min:expr, $max:expr)),+) => {$(
+    ($($ty:ty),+) => {$(
         impl InputSample for $ty {
             fn reaches_full_scale(self) -> bool {
-                self == $min || self == $max
+                self == Self::MIN || self == Self::MAX
             }
 
             fn normalized(self) -> f32 {
@@ -82,19 +84,40 @@ macro_rules! pcm_integer {
     )+};
 }
 
-use cpal::{I24, U24};
-pcm_integer!(
-    i8 => (i8::MIN, i8::MAX),
-    i16 => (i16::MIN, i16::MAX),
-    I24 => (I24::new_unchecked(-8_388_608), I24::new_unchecked(8_388_607)),
-    i32 => (i32::MIN, i32::MAX),
-    i64 => (i64::MIN, i64::MAX),
-    u8 => (u8::MIN, u8::MAX),
-    u16 => (u16::MIN, u16::MAX),
-    U24 => (U24::new_unchecked(0), U24::new_unchecked(16_777_215)),
-    u32 => (u32::MIN, u32::MAX),
-    u64 => (u64::MIN, u64::MAX)
-);
+pcm_integer!(i8, i16, i32, i64, u8, u16, u32, u64);
+
+// CPAL stores 24-bit PCM in the low three bytes of a native word. ALSA
+// can leave padding in the fourth byte, including on negative samples.
+const PCM24_MIDPOINT: i32 = 1 << 23;
+
+fn signed_24(sample: I24) -> i32 {
+    (sample.inner() << 8) >> 8
+}
+
+fn unsigned_24(sample: U24) -> i32 {
+    sample.inner() & 0x00ff_ffff
+}
+
+impl InputSample for I24 {
+    fn reaches_full_scale(self) -> bool {
+        let value = signed_24(self);
+        value == -PCM24_MIDPOINT || value == PCM24_MIDPOINT - 1
+    }
+
+    fn normalized(self) -> f32 {
+        signed_24(self) as f32 / PCM24_MIDPOINT as f32
+    }
+}
+
+impl InputSample for U24 {
+    fn reaches_full_scale(self) -> bool {
+        matches!(unsigned_24(self), 0 | 0x00ff_ffff)
+    }
+
+    fn normalized(self) -> f32 {
+        (unsigned_24(self) - PCM24_MIDPOINT) as f32 / PCM24_MIDPOINT as f32
+    }
+}
 
 impl InputSample for f64 {
     fn reaches_full_scale(self) -> bool {
@@ -171,6 +194,35 @@ mod tests {
         assert_eq!(samples[0], -1.0);
         assert_eq!(samples[2], 0.0);
         assert_eq!(samples[4], 32_767.0 / 32_768.0);
+    }
+
+    #[test]
+    fn padding_in_24_bit_containers_does_not_change_samples_or_flags() {
+        fn check<T: InputSample>(values: [T; 7]) {
+            let mut samples = [0.; 7];
+            let mut flags = [false; 7];
+
+            InputBlock::new(&mut samples, &mut flags).copy_from(&values);
+
+            let lsb = 1. / 8_388_608.;
+            assert_eq!(
+                samples,
+                [-1., -1. + lsb, -0.5, 0., 0.5, 1. - 2. * lsb, 1. - lsb]
+            );
+            assert_eq!(flags, [true, false, false, false, false, false, true]);
+        }
+
+        // Reproduce the raw words CPAL can receive, including a zero-padded
+        // negative minimum and a nonzero high byte on unsigned silence.
+        for padding in [0_u32, 0x5a00_0000, 0xff00_0000] {
+            let signed = [
+                0x800000, 0x800001, 0xc00000, 0, 0x400000, 0x7ffffe, 0x7fffff,
+            ];
+            let unsigned = [0, 1, 0x400000, 0x800000, 0xc00000, 0xfffffe, 0xffffff];
+
+            check(signed.map(|word| I24::new_unchecked((padding | word) as i32)));
+            check(unsigned.map(|word| U24::new_unchecked((padding | word) as i32)));
+        }
     }
 
     #[test]

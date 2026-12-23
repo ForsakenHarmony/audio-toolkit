@@ -53,13 +53,12 @@ pub(super) fn resolve(
         } else {
             vec![]
         };
-        snapshot.devices.push(Device {
-            id: id.id().to_owned(),
-            name: description.name().to_owned(),
-            interface: description.interface_type(),
-            input: Ok(inputs),
-            output: Ok(outputs),
-        });
+        snapshot.devices.push(Device::from_description(
+            &id,
+            &description,
+            Ok(inputs),
+            Ok(outputs),
+        ));
         handles.insert(id.id().to_owned(), device);
     }
     Ok((snapshot, handles))
