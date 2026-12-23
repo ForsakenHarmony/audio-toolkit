@@ -305,12 +305,20 @@ fn the_footer_does_not_offer_analysis_retry_for_a_new_capture_error() {
         .unwrap();
     cx.run_until_parked();
 
+    let tree = ui.debug_bounds("pane-project").unwrap();
+    assert!(ui.debug_bounds("capture-error").is_some());
+    assert!(tree.contains(&ui.debug_bounds("retry-analysis").unwrap().center()));
+
+    click(&mut ui, "Measurements");
+
     assert!(ui.debug_bounds("capture-error").is_some());
     assert!(ui.debug_bounds("retry-analysis").is_none());
 
-    click(&mut ui, "sweep-1");
-
-    assert!(ui.debug_bounds("retry-analysis").is_some());
+    click(&mut ui, "Measurements");
+    click(&mut ui, "retry-analysis");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("capture-error").is_none());
 }
 
 #[test]
@@ -372,4 +380,55 @@ fn collapsing_the_project_group_moves_retry_to_the_footer() {
     cx.run_until_parked();
     assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
     assert!(ui.debug_bounds("retry-analysis").is_none());
+}
+
+#[test]
+fn starting_a_capture_dismisses_the_preview_and_one_escape_stops_playback() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    for try_reopening in [false, true] {
+        click(&mut ui, "preview-trigger");
+        assert!(ui.debug_bounds("recording-preview").is_some());
+
+        ui.simulate_keystrokes("c");
+
+        assert!(ui.debug_bounds("stop").is_some());
+        assert!(ui.debug_bounds("recording-preview").is_none());
+        if try_reopening {
+            click(&mut ui, "preview-trigger");
+            assert!(ui.debug_bounds("recording-preview").is_none());
+        }
+
+        ui.simulate_keystrokes("escape");
+        finish_capture(&cx);
+
+        assert!(ui.debug_bounds("sweep-2").is_none());
+        assert!(ui.debug_bounds("recording-preview").is_none());
+    }
+}
+
+#[test]
+fn opening_the_recording_preview_activates_its_project_tile() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    click(&mut ui, "preview-trigger");
+
+    assert!(ui.debug_bounds("recording-preview").is_some());
+    cx.read(|cx| {
+        let active = window
+            .read(cx)
+            .unwrap()
+            .workspace
+            .layout()
+            .active()
+            .unwrap();
+        assert_eq!(active.pane, View::Project);
+    });
 }

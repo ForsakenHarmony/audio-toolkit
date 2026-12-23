@@ -1,12 +1,14 @@
 use super::{preview::RecordingPreview, MeasurementWorkspace, SweepItem};
 use audio_toolkit_analysis::AnalysisError;
 use audio_toolkit_theme::THEME;
+use audio_toolkit_tiling::{Host, TileId};
 use audio_toolkit_ui::{button, tree_row};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn recovery_row(
         &self,
+        tile: TileId,
         index: usize,
         item: &SweepItem,
         error: &AnalysisError,
@@ -20,7 +22,6 @@ impl MeasurementWorkspace {
             AnalysisError::MissingInput(_) => ("Input not recorded", "No input"),
             AnalysisError::FftLimit { .. } => ("FFT limit", "FFT"),
         };
-        let retry = item.can_retry() && self.project.capture_error().is_none();
         tree_row(false, true)
             .debug_selector(|| "sweep-recovery".into())
             .bg(rgb(THEME.colors.highlight()).opacity(0.65))
@@ -34,6 +35,14 @@ impl MeasurementWorkspace {
             })
             .child(RecordingPreview {
                 index,
+                disabled: self.project.can_stop(),
+                // Popover consumes the mouse-down normally handled by the tile frame.
+                on_open_change: cx.listener(move |this, open: &bool, _, cx| {
+                    if *open {
+                        this.tiling_mut().focus(tile);
+                        cx.notify();
+                    }
+                }),
                 recording: item.recording.clone(),
                 message: item.failure_message(error),
                 width: if compact { 36. } else { 63. },
@@ -45,7 +54,7 @@ impl MeasurementWorkspace {
                     .truncate()
                     .child(if compact { short } else { reason }),
             )
-            .when(retry, |s| {
+            .when(item.can_retry(), |s| {
                 s.child(
                     button(
                         "retry-analysis",

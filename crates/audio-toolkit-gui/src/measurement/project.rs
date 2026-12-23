@@ -6,7 +6,7 @@ use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::AnalysisError;
 use audio_toolkit_theme::THEME;
-use audio_toolkit_tiling::Rect;
+use audio_toolkit_tiling::{Rect, TileId};
 use audio_toolkit_ui::{
     selection_tree, tooltip_label, tree_header, tree_item, tree_row, tree_value,
 };
@@ -22,7 +22,7 @@ impl MeasurementWorkspace {
         cx.notify();
     }
 
-    pub(super) fn project_tree(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
+    pub(super) fn project_tree(&self, tile: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
         // Leave room for the sweep number even with both a rate and an input warning.
         let compact = rect.w < 230.;
         let sweeps = self.project.sweeps();
@@ -37,7 +37,7 @@ impl MeasurementWorkspace {
                 sweeps
                     .iter()
                     .enumerate()
-                    .map(|(index, item)| self.sweep_row(index, item, compact, cx))
+                    .map(|(index, item)| self.sweep_row(tile, index, item, compact, cx))
                     .collect::<Vec<_>>()
             });
             selection_tree(
@@ -70,6 +70,7 @@ impl MeasurementWorkspace {
 
     fn sweep_row(
         &self,
+        tile: TileId,
         index: usize,
         item: &SweepItem,
         compact: bool,
@@ -140,13 +141,11 @@ impl MeasurementWorkspace {
                 .child(status),
         );
         let row = tree_row(index.is_multiple_of(2), selected).child(row);
-        if selected {
-            if let Analysis::Failed(error) = &item.analysis {
-                return div()
-                    .child(row)
-                    .child(self.recovery_row(index, item, error, compact, cx));
-            }
+        match &item.analysis {
+            Analysis::Failed(error) if selected => div()
+                .child(row)
+                .child(self.recovery_row(tile, index, item, error, compact, cx)),
+            _ => row,
         }
-        row
     }
 }

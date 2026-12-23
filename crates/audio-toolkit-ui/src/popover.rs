@@ -1,15 +1,17 @@
 use crate::{button, menu_surface, row};
 use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, ElementId};
+use gpui::{div, prelude::*, px, rgb, App, ElementId, Window};
 use gpui_base::{Button, Popover};
 
 /// A compact preview with one keyboard-accessible trigger and a dismiss button.
 pub fn preview_popover(
     id: impl Into<ElementId>,
     width: f32,
+    disabled: bool,
     thumbnail: impl IntoElement,
     title: String,
     content: impl IntoElement + 'static,
+    on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let trigger = Button::new("preview-trigger")
         .debug_selector(|| "preview-trigger".into())
@@ -22,11 +24,22 @@ pub fn preview_popover(
         .hover(|s| s.border_color(rgb(THEME.colors.accent)))
         .focus_visible(|s| s.border_color(rgb(THEME.colors.accent)))
         .child(thumbnail);
+    if disabled {
+        return trigger
+            .disabled(true)
+            .opacity(THEME.opacity.disabled_button)
+            .cursor_default()
+            .flex_none()
+            .w(px(width))
+            .h(px(14.))
+            .into_any_element();
+    }
     Popover::new(id)
         .flex_none()
         .w(px(width))
         .h(px(14.))
         .trigger(trigger)
+        .on_open_change(on_open_change)
         .offset(px(4.))
         .content(move |_, _, cx| {
             let close = button("close-preview", "×")
@@ -47,4 +60,5 @@ pub fn preview_popover(
                 )
                 .child(content)
         })
+        .into_any_element()
 }

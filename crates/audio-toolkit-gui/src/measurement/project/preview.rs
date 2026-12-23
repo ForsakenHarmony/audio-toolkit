@@ -6,14 +6,16 @@ use gpui::{div, prelude::*, px, rgb, App, Window};
 use std::sync::Arc;
 
 #[derive(IntoElement)]
-pub(super) struct RecordingPreview {
+pub(super) struct RecordingPreview<F: Fn(&bool, &mut Window, &mut App) + 'static> {
+    pub on_open_change: F,
     pub index: usize,
+    pub disabled: bool,
     pub recording: Arc<SweepRecording>,
     pub message: String,
     pub width: f32,
 }
 
-impl RenderOnce for RecordingPreview {
+impl<F: Fn(&bool, &mut Window, &mut App) + 'static> RenderOnce for RecordingPreview<F> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let input = &self.recording.inputs()[0];
         let waveform = window.use_keyed_state(("waveform", self.index), cx, |_, _| {
@@ -50,9 +52,11 @@ impl RenderOnce for RecordingPreview {
         preview_popover(
             ("preview", self.index),
             self.width,
+            self.disabled,
             waveform.plot(),
             title,
             preview,
+            self.on_open_change,
         )
     }
 }
