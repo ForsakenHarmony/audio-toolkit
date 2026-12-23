@@ -512,6 +512,7 @@ fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording(
         .is_some()));
     assert!(ui.debug_bounds("capture-activity").is_none());
     assert!(ui.debug_bounds("analysis-error").is_some());
+    assert!(ui.debug_bounds("calibration").is_some());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("empty-measurement").is_none());
     assert!(ui.debug_bounds("magnitude").is_none());
@@ -534,6 +535,7 @@ fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording(
     assert!(ui.debug_bounds("sweep-3").is_some());
     click(&mut ui, "sweep-2");
     assert!(ui.debug_bounds("analysis-error").is_some());
+    assert!(ui.debug_bounds("calibration").is_some());
     assert!(ui.debug_bounds("5 ms").is_some());
 }
 

@@ -33,4 +33,4 @@ pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
 pub use tooltip::tooltip_label;
-pub use tree::{selection_tree, tree_header, tree_item, tree_row};
+pub use tree::{selection_tree, tree_header, tree_item, tree_row, tree_value};

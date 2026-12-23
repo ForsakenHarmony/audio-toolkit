@@ -10,13 +10,12 @@ impl MeasurementWorkspace {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
         let fake = matches!(self.project.setup.devices, Devices::Fake(_));
+        let capture_error = self.project.capture_error();
         let fallback = self
             .project
             .selected()
-            .filter(|_| !inspector_visible && !self.project.busy());
-        let error = self
-            .project
-            .capture_error()
+            .filter(|_| !inspector_visible && !self.project.busy() && capture_error.is_none());
+        let error = capture_error
             .map(str::to_owned)
             .or_else(|| fallback.and_then(|item| item.error()));
         shell::footer(active.map_or("No tiles", Pane::name))
@@ -71,7 +70,7 @@ impl MeasurementWorkspace {
                 )
             })
             .child(div().flex_1())
-            .when(self.project.measurement().is_some(), |row| {
+            .when(!self.project.sweeps().is_empty(), |row| {
                 row.child(tooltip_label(
                     "calibration",
                     "Level & timing uncalibrated",

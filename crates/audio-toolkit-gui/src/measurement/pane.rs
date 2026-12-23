@@ -185,7 +185,7 @@ impl Host for MeasurementWorkspace {
             View::Inspector => head.child(header::badge(
                 self.project
                     .selection()
-                    .map_or_else(String::new, |i| format!("Sweep {}", i + 1)),
+                    .map_or_else(String::new, super::project::sweep_name),
             )),
             _ => self.plot_header(head, tile, rect.w, cx),
         }

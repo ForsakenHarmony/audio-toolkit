@@ -64,11 +64,6 @@ pub struct Job {
 }
 
 impl Job {
-    #[cfg(test)]
-    pub fn set_return_gain(&mut self, gain: f32) {
-        self.backend.connections[0].impulse = vec![gain];
-    }
-
     pub fn run(
         self,
         wait: impl Fn(Duration) + Copy,
@@ -122,5 +117,20 @@ impl<F: Fn(Duration) + Copy> DuplexStream for Paced<FakeStream, F> {
 
     fn has_pending_input(&self, channel: u16) -> bool {
         self.inner.has_pending_input(channel)
+    }
+}
+
+#[cfg(test)]
+impl super::Project {
+    pub fn capture_with_analysis_failure(&mut self) -> Arc<SweepRecording> {
+        let mut job = self.start().unwrap();
+        job.backend.connections[0].impulse = vec![40.];
+        let source = self.captured(job.run(|_| {})).unwrap();
+
+        let mut limited =
+            audio_toolkit_measurement::SweepAnalysis::new(source.inputs()[0].channel.index);
+        limited.max_fft_points = 1;
+        self.analyzed(limited.analyze(&source));
+        source
     }
 }

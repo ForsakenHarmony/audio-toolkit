@@ -89,19 +89,25 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
 fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
     let mut project = Project::default();
     let first = project.start().unwrap().run(|_| {});
+
     let original = project.captured(first).unwrap();
+
     assert_eq!(project.sweeps().len(), 1);
     assert!(Arc::ptr_eq(
         &project.selected().unwrap().recording,
         &original
     ));
+
     project.analyzed(analyze(&original));
     let measurement = project.measurement().unwrap().clone();
 
     project.setup.rate = 1;
     let second = project.start().unwrap().run(|_| {});
+
     let recording = project.captured(second).unwrap();
+
     assert!(project.measurement().is_none());
+
     project.analyzed(analyze(&recording));
 
     assert_eq!(project.sweeps().len(), 2);
@@ -109,7 +115,9 @@ fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
         project.measurement().unwrap().source().config().rate_hz,
         44_100
     );
+
     project.select(0);
+
     assert!(Arc::ptr_eq(project.measurement().unwrap(), &measurement));
     assert_eq!(
         project.selected().unwrap().recording.config().rate_hz,
@@ -121,34 +129,37 @@ fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
 #[test]
 fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     let mut project = Project::default();
-    let mut job = project.start().unwrap();
-    job.set_return_gain(40.);
-    let original = project.captured(job.run(|_| {})).unwrap();
+    let original = project.capture_with_analysis_failure();
     let samples = original.inputs()[0].samples.clone();
-    let mut analysis = SweepAnalysis::new(0);
-    analysis.max_fft_points = 1;
-    project.analyzed(analysis.analyze(&original));
+
     assert!(project.selected().unwrap().error().is_some());
     assert!(original.inputs()[0].reached_full_scale);
 
     let second = project.start().unwrap().run(|_| {});
     let quiet = project.captured(second).unwrap();
     project.analyzed(analyze(&quiet));
+
     assert!(project.retry().is_none());
+
     project.select(0);
+
     assert!(project.selected().unwrap().error().is_some());
 
     let source = project.retry().unwrap();
+
     assert!(Arc::ptr_eq(&original, &source));
     assert!(project.start().is_none());
     assert!(project.retry().is_none());
+
     project.select(1);
     project.analyzed(analyze(&source));
 
     assert_eq!(project.sweeps().len(), 2);
     assert!(Arc::ptr_eq(&quiet, project.measurement().unwrap().source()));
     assert!(!quiet.inputs()[0].reached_full_scale);
+
     project.select(0);
+
     let restored = project.measurement().unwrap().source();
     assert!(Arc::ptr_eq(&original, restored));
     assert_eq!(restored.inputs()[0].samples, samples);

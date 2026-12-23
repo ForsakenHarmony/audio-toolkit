@@ -1,7 +1,8 @@
 //! Compact project tree rows. The caller supplies the columns and selection policy.
 use audio_toolkit_theme::THEME;
 use gpui::{
-    div, prelude::*, px, rgb, Context, Div, ElementId, KeyDownEvent, ScrollHandle, Stateful,
+    div, prelude::*, px, rgb, App, Context, Div, ElementId, KeyDownEvent, ScrollHandle, Stateful,
+    Window,
 };
 
 pub fn tree_header() -> Div {
@@ -37,12 +38,18 @@ pub fn tree_row(alternate: bool, highlighted: bool) -> Div {
         })
 }
 
-pub fn tree_item(id: impl Into<ElementId>, name: String, selected: bool) -> Stateful<Div> {
+pub fn tree_item(
+    id: impl Into<ElementId>,
+    name: String,
+    selected: bool,
+    active: bool,
+) -> Stateful<Div> {
     crate::row()
         .id(id)
         .role(gpui::Role::TreeItem)
         .aria_label(name)
         .aria_selected(selected)
+        .when(active, |row| row.aria_active_descendant())
         .cursor_pointer()
         .flex_1()
         .min_w_0()
@@ -55,19 +62,19 @@ pub fn tree_item(id: impl Into<ElementId>, name: String, selected: bool) -> Stat
 pub fn selection_tree<T: 'static>(
     id: &'static str,
     label: &'static str,
-    count: usize,
     selected: Option<usize>,
-    scroll: &ScrollHandle,
+    rows: Vec<Div>,
     select: impl Fn(&mut T, usize, &mut Context<T>) + 'static,
     cx: &mut Context<T>,
-) -> Stateful<Div> {
-    div()
+) -> impl IntoElement {
+    let count = rows.len();
+    let tree = div()
         .id(id)
         .role(gpui::Role::Tree)
         .aria_label(label)
         .flex_1()
         .min_h_0()
-        .track_scroll(scroll)
+        .children(rows)
         .overflow_y_scroll()
         .when(count > 0, |tree| {
             tree.focusable()
@@ -85,5 +92,36 @@ pub fn selection_tree<T: 'static>(
                     cx.stop_propagation();
                     window.prevent_default();
                 }))
-        })
+        });
+    SelectionTree { tree, selected }
+}
+
+#[derive(IntoElement)]
+struct SelectionTree {
+    tree: Stateful<Div>,
+    selected: Option<usize>,
+}
+
+impl RenderOnce for SelectionTree {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Copies of the tree share selection but can have different viewport sizes.
+        let state = window.use_state(cx, |_, _| (ScrollHandle::new(), std::cell::Cell::new(None)));
+        let (scroll, previous) = state.read(cx);
+        if previous.replace(self.selected) != self.selected {
+            if let Some(index) = self.selected {
+                scroll.scroll_to_item(index);
+            }
+        }
+        self.tree.track_scroll(scroll)
+    }
+}
+
+pub fn tree_value(width: f32) -> Div {
+    div()
+        .w(px(width))
+        .flex_none()
+        .border_l_1()
+        .border_color(rgb(THEME.colors.base))
+        .text_size(px(THEME.font.compact))
+        .text_right()
 }

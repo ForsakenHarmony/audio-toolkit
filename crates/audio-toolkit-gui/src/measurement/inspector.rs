@@ -18,7 +18,7 @@ impl MeasurementWorkspace {
         let item = &self.project.sweeps()[index];
         let recording = &item.recording;
         let playback = recording.playback();
-        let input = &recording.inputs()[0];
+        let input = item.input();
         let streams = recording.streams();
         let settings = playback.sweep.settings();
         let rate = streams.input.rate_hz;
@@ -126,7 +126,7 @@ fn analysis(item: &SweepItem) -> Div {
         ),
         _ => (
             "Analysis setup",
-            &item.recording.inputs()[0].channel,
+            &item.input().channel,
             &item.recording.playback().output,
         ),
     };

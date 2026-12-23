@@ -25,7 +25,6 @@ pub(crate) struct MeasurementWorkspace {
     menu: Option<OpenMenu>,
     show_shortcuts: bool,
     project: Project,
-    tree_scroll: gpui::ScrollHandle,
     audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
     drag: Option<SliderDrag<Linear>>,
@@ -77,7 +76,6 @@ impl MeasurementWorkspace {
             menu: None,
             show_shortcuts: true,
             project: Project::default(),
-            tree_scroll: Default::default(),
             audio: audio_setup::Discovery::default(),
             dropdown: None,
             drag: None,
@@ -148,7 +146,6 @@ impl MeasurementWorkspace {
             let result = capture.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(recording) = this.project.captured(result) {
-                    this.tree_scroll.scroll_to_bottom();
                     Self::run_analysis(recording, cx);
                 }
                 cx.notify();

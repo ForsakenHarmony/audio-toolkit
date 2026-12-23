@@ -4,8 +4,8 @@ mod setup;
 mod tests;
 
 use audio_toolkit_measurement::{
-    AnalysisError, CaptureControl, CaptureError, FakeError, Measurement, Progress, SweepAnalysis,
-    SweepRecording,
+    AnalysisError, CaptureControl, CaptureError, FakeError, Measurement, Progress, RecordedInput,
+    SweepAnalysis, SweepRecording,
 };
 use std::sync::Arc;
 
@@ -31,8 +31,12 @@ pub enum Analysis {
 }
 
 impl SweepItem {
+    pub fn input(&self) -> &RecordedInput {
+        &self.recording.inputs()[0]
+    }
+
     pub fn can_retry(&self) -> bool {
-        matches!(self.analysis, Analysis::Failed(_)) && !self.recording.inputs()[0].truncated
+        matches!(self.analysis, Analysis::Failed(_)) && !self.input().truncated
     }
 
     pub fn error(&self) -> Option<String> {

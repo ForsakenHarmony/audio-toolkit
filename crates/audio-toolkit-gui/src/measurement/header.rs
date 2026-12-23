@@ -53,7 +53,7 @@ impl MeasurementWorkspace {
             Some(index) => legend
                 .debug_selector(move || format!("{}-sweep-{}", tile.pane.key(), index + 1))
                 .min_w(px(48.))
-                .child(format!("Sweep {}", index + 1))
+                .child(super::project::sweep_name(index))
                 .when(width >= 350., |row| {
                     match &self.project.sweeps()[index].analysis {
                         Analysis::Complete(m) if width >= 385. => {

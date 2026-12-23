@@ -5,7 +5,7 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::{tree_header, tree_item, tree_row};
+use audio_toolkit_ui::{tree_header, tree_item, tree_row, tree_value};
 use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
 
 #[derive(Default)]
@@ -193,7 +193,7 @@ impl AudioToolkitApp {
                     .child(if a { "A" } else { "B" })
             })
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
-        let file = tree_item(("file", id), trace.name.to_string(), a || b)
+        let file = tree_item(("file", id), trace.name.to_string(), a || b, a)
             .debug_selector(move || format!("trace-{id}"))
             .when(!visible, |el| {
                 el.opacity(THEME.opacity.hidden_trace)
@@ -205,13 +205,7 @@ impl AudioToolkitApp {
             .child(badge)
             .child(div().flex_1().truncate().child(trace.name.to_string()))
             .child(
-                div()
-                    .w(px(54.))
-                    .flex_none()
-                    .border_l_1()
-                    .border_color(rgb(THEME.colors.base))
-                    .text_size(px(THEME.font.compact))
-                    .text_right()
+                tree_value(54.)
                     .text_color(rgb(THEME.colors.label))
                     .child(format!("{:.2} ms", trace.arrival)),
             );

@@ -17,7 +17,9 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
 
         click(&mut ui, "capture-sweep");
         finish_capture(&cx);
+
         assert!(ui.debug_bounds("rate-mismatch-1").is_none());
+
         click(&mut ui, "audio-device");
         cx.run_until_parked();
         click(&mut ui, "project-rate");
@@ -32,7 +34,9 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
         assert!(ui.debug_bounds("rate-mismatch-2").is_none());
         assert!(ui.debug_bounds("44,100 Hz").is_some());
         assert!(ui.debug_bounds("Output 1 → Input 2").is_some());
+
         click(&mut ui, "sweep-1");
+
         assert!(ui.debug_bounds("48,000 Hz").is_some());
         assert!(ui.debug_bounds("Output 1 → Input 1").is_some());
         assert!(ui.debug_bounds("Output 1 → Input 2").is_none());
@@ -61,17 +65,13 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
         }
         let source = window
             .update(&mut cx, |view, _, cx| {
-                let mut job = view.project.start().unwrap();
-                job.set_return_gain(40.);
-                let source = view.project.captured(job.run(|_| {})).unwrap();
-                let mut limited = audio_toolkit_measurement::SweepAnalysis::new(0);
-                limited.max_fft_points = 1;
-                view.project.analyzed(limited.analyze(&source));
+                let source = view.project.capture_with_analysis_failure();
                 cx.notify();
                 source
             })
             .unwrap();
         cx.run_until_parked();
+
         assert!(ui.debug_bounds("input-warning").is_some());
         assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
         assert!(ui.debug_bounds("magnitude").is_none());
@@ -114,4 +114,48 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     assert!(ui.debug_bounds("capture-error").is_some());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("sweep-2").is_none());
+}
+
+#[test]
+fn a_smaller_copy_of_the_project_tree_reveals_the_selected_sweep() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    for _ in 0..10 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+
+    click(&mut ui, "actions-project");
+    click(&mut ui, "Duplicate below");
+
+    let tree = ui.debug_bounds("pane-project").unwrap();
+    let last = ui.debug_bounds("sweep-10").unwrap();
+    assert!(last.bottom() <= tree.bottom());
+    assert!(last.top() > tree.top());
+}
+
+#[test]
+fn the_footer_does_not_offer_analysis_retry_for_a_new_capture_error() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "actions-inspector");
+    click(&mut ui, "Close tile");
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.project.capture_with_analysis_failure();
+            view.project.start().unwrap();
+            view.project.captured(Err(
+                audio_toolkit_measurement::CaptureError::RecordingTooLarge,
+            ));
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("capture-error").is_some());
+    assert!(ui.debug_bounds("retry-analysis").is_none());
+
+    click(&mut ui, "sweep-1");
+
+    assert!(ui.debug_bounds("retry-analysis").is_some());
 }
