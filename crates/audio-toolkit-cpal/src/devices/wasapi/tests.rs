@@ -133,36 +133,27 @@ fn verified_pair_still_requires_the_project_rate_and_selected_channels() {
 
 #[test]
 fn incomplete_or_nonphysical_parent_evidence_disables_the_pair() {
-    let valid = || properties(1);
-    for evidence in [
-        Properties {
-            container: 0,
-            parent_container: 0,
-            ..valid()
+    // Both endpoints must agree so a mismatch cannot mask an invalid property.
+    let cases: [fn(&mut Properties); 6] = [
+        |p| {
+            p.container = 0;
+            p.parent_container = 0;
         },
-        Properties {
-            parent_container: 2,
-            ..valid()
-        },
-        Properties {
-            usb_media: false,
-            ..valid()
-        },
-        Properties {
-            local: true,
-            ..valid()
-        },
-        Properties {
-            parent: String::new(),
-            ..valid()
-        },
-        Properties {
-            arrival: 0,
-            ..valid()
-        },
-    ] {
+        |p| p.parent_container = 2,
+        |p| p.usb_media = false,
+        |p| p.local = true,
+        |p| p.parent.clear(),
+        |p| p.arrival = 0,
+    ];
+    for invalidate in cases {
+        let endpoint = |direction| {
+            let mut evidence = properties(1);
+            invalidate(&mut evidence);
+            evidence.endpoint(direction)
+        };
         let mut host = Host::wasapi_fixture(42);
-        host.devices[0].wasapi = evidence.endpoint(DeviceDirection::Input);
+        host.devices[0].wasapi = endpoint(DeviceDirection::Input);
+        host.devices[1].wasapi = endpoint(DeviceDirection::Output);
 
         let route = host.route("mic", "speakers", 48_000, CHANNELS);
 
