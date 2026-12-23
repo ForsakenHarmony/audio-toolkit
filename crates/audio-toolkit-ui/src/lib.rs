@@ -29,4 +29,4 @@ pub use scale::{Linear, Logarithmic, Scale};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
-pub use tooltip::tooltip_label;
+pub use tooltip::{tooltip, tooltip_label};

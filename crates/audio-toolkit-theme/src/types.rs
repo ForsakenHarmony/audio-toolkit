@@ -46,7 +46,6 @@ pub struct Typography {
     pub small: f32,
     pub small_line: f32,
     pub meter_scale: f32,
-    pub meter_clip: f32,
     pub plot: f32,
     pub plot_line: f32,
     pub regular: gpui::FontWeight,
@@ -84,7 +83,7 @@ pub struct Opacity {
 pub struct MeterColors {
     pub clip: u32,
     pub warning: u32,
-    pub overload: u32,
+    pub signal: u32,
 }
 
 pub struct PlotColors {

@@ -143,3 +143,66 @@ fn holding_enter_does_not_reopen_the_editor_or_menu_after_confirming() {
         assert!(ui.debug_bounds(content).is_none(), "{content} reopened");
     }
 }
+
+#[test]
+fn clip_survives_silence_and_can_be_acknowledged_and_rearmed() {
+    let (cx, _window, mut ui) = setup();
+    let lit = |ui: &mut VisualTestContext| ui.debug_bounds("clip-lit-1").is_some();
+
+    click(&mut ui, "meter-hit");
+    assert!(lit(&mut ui));
+    assert!(ui.debug_bounds("clip-lit-2").is_none());
+    click(&mut ui, "meter-quiet");
+    assert!(lit(&mut ui));
+
+    click(&mut ui, "clip-lit-1");
+    click(&mut ui, "meter-quiet");
+    assert!(!lit(&mut ui));
+
+    ui.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    click(&mut ui, "meter-hit");
+    assert!(lit(&mut ui));
+    click(&mut ui, "meter-reset");
+    assert!(!lit(&mut ui));
+}
+
+#[test]
+fn meter_readings_follow_focus_and_hover_and_clip_is_keyboard_accessible() {
+    let (cx, _window, mut ui) = setup();
+    click(&mut ui, "meter-hit");
+
+    ui.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let light = ui.debug_bounds("clip-lit-1").unwrap();
+    ui.simulate_mouse_move(light.center(), None, Default::default());
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("clip-details").is_some());
+    assert!(ui.debug_bounds("In 1 0.0 dBFS · Clip").is_some());
+
+    let other = ui.debug_bounds("level-bar-2").unwrap();
+    ui.simulate_mouse_move(other.center(), None, Default::default());
+    assert!(ui.debug_bounds("In 2 0.0 dBFS").is_some());
+
+    ui.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
+    click(&mut ui, "meter-1");
+    ui.simulate_keystrokes("tab");
+    let keystroke = gpui::Keystroke::parse("enter").unwrap();
+    ui.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    ui.simulate_event(gpui::KeyUpEvent { keystroke });
+    assert!(ui.debug_bounds("clip-lit-1").is_none());
+    assert!(ui.debug_bounds("In 1 0.0 dBFS").is_some());
+
+    let output = ui.debug_bounds("level-bar-0").unwrap();
+    ui.simulate_mouse_move(output.center(), None, Default::default());
+    assert!(ui.debug_bounds("Out −30.0 dBFS").is_some());
+    ui.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
+    assert!(ui.debug_bounds("In 1 0.0 dBFS").is_some());
+}

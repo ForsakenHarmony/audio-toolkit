@@ -46,7 +46,6 @@ pub static THEME: Theme = Theme {
         small: 10.0,
         small_line: 12.0,
         meter_scale: 9.5,
-        meter_clip: 9.0,
         plot: 10.5,
         plot_line: 12.0,
         regular: FontWeight::NORMAL,
@@ -79,9 +78,9 @@ pub static THEME: Theme = Theme {
         caption_pressed: 0.06,
     },
     meter: MeterColors {
-        clip: 0xbc4043,
-        warning: 0xddaa00,
-        overload: 0xff3333,
+        clip: 0xff565c,
+        warning: 0xedbb4c,
+        signal: 0x76d997,
     },
     plot: PlotColors {
         cursor_rgba: 0xe5e5e5aa,

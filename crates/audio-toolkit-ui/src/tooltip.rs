@@ -13,7 +13,15 @@ pub fn tooltip_label(
         .role(gpui::Role::Label)
         .aria_description(description)
         .child(label)
-        .tooltip(move |_, cx| cx.new(|_| Tooltip { id, description }).into())
+        .tooltip(tooltip(id, description))
+}
+
+/// Shared tooltip presentation for controls that already own an accessible role.
+pub fn tooltip(
+    id: &'static str,
+    description: &'static str,
+) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView {
+    move |_, cx| cx.new(|_| Tooltip { id, description }).into()
 }
 
 struct Tooltip {

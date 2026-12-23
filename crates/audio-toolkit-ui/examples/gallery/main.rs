@@ -3,6 +3,7 @@ mod buttons;
 mod forms;
 mod inputs;
 mod menus;
+mod meters;
 mod navigation;
 mod sliders;
 mod theme;
@@ -24,6 +25,7 @@ fn main() {
 struct Gallery {
     focus: FocusHandle,
     count: usize,
+    meters: meters::Example,
     dropdown: Option<OpenDropdown>,
     inputs: inputs::Inputs,
     sliders: sliders::Sliders,
@@ -52,6 +54,7 @@ impl Gallery {
         Self {
             focus,
             count: 0,
+            meters: meters::Example::new(window, cx),
             dropdown: None,
             inputs: inputs::Inputs::new(cx),
             sliders: sliders::Sliders::default(),
@@ -97,7 +100,7 @@ fn section(name: &'static str) -> Div {
 }
 
 fn group() -> Div {
-    Form::new(false).group().gap(px(6.)).py(px(8.))
+    Form::new(false).group().gap(px(6.)).py(px(6.))
 }
 
 fn hint(text: &'static str) -> Div {
@@ -107,10 +110,12 @@ fn hint(text: &'static str) -> Div {
 impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let band = || div().flex().gap(px(28.));
-        let content = column(24.)
+        let compact = window.viewport_size().height <= px(Form::COMPACT_HEIGHT);
+        let content = column(if compact { 9. } else { 24. })
             .w_full()
             .max_w(px(1176.))
-            .p(px(24.))
+            .px(px(24.))
+            .py(px(if compact { 4. } else { 24. }))
             .whitespace_nowrap()
             .child(
                 band()
@@ -131,7 +136,8 @@ impl Render for Gallery {
                     .child(self.sliders(cx))
                     .child(self.forms(cx))
                     .child(theme::colors()),
-            );
+            )
+            .child(self.levels(cx));
         let root = shell::root(div())
             .track_focus(&self.focus)
             // Holding Enter or Space can reopen the menu or editor we just closed.
