@@ -62,6 +62,7 @@ pub fn tree_item(
 pub fn selection_tree<T: 'static>(
     id: &'static str,
     label: &'static str,
+    height: f32,
     selected: Option<usize>,
     rows: Vec<Div>,
     select: impl Fn(&mut T, usize, &mut Context<T>) + 'static,
@@ -93,21 +94,29 @@ pub fn selection_tree<T: 'static>(
                     window.prevent_default();
                 }))
         });
-    SelectionTree { tree, selected }
+    SelectionTree {
+        tree,
+        selected,
+        height,
+    }
 }
 
 #[derive(IntoElement)]
 struct SelectionTree {
     tree: Stateful<Div>,
+    height: f32,
     selected: Option<usize>,
 }
 
 impl RenderOnce for SelectionTree {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Copies of the tree share selection but can have different viewport sizes.
-        let state = window.use_state(cx, |_, _| (ScrollHandle::new(), std::cell::Cell::new(None)));
+        let state = window.use_state(cx, |_, _| {
+            (ScrollHandle::new(), std::cell::Cell::new((None, 0.)))
+        });
         let (scroll, previous) = state.read(cx);
-        if previous.replace(self.selected) != self.selected {
+        let (selection, height) = previous.replace((self.selected, self.height));
+        if selection != self.selected || self.height < height {
             if let Some(index) = self.selected {
                 scroll.scroll_to_item(index);
             }

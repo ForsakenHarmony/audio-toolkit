@@ -15,7 +15,7 @@ Measurement and the comparison demo share these controls. Names and layouts last
 
 ### Measurement
 
-Run `cargo run` from the repository root. Measurement opens with a Capture tile and empty Magnitude and Impulse plots. Choose **No project → New project…** to name the project.
+Run `cargo run` from the repository root. Measurement opens with **Project** and **Inspector** on the left, empty Magnitude and Impulse plots in the center and **Capture** on the right. Choose **No project → New project…** to name the project.
 
 Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Hardware selection checks compatibility only. Keep **Fake audio** selected to run a sweep.
 
@@ -23,9 +23,11 @@ Click the device name in **Capture** or the title bar to open [Audio setup](audi
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.
 3. When analysis finishes, inspect both traces together. Click the Magnitude plot to unpin the cursor, move across the trace to inspect it and click again to pin it. Choose a time range in the Impulse header to zoom. **Full** shows the full recorded tail. When no sweep is running, press **Esc** to restore a maximized tile.
 
-Each completed [recording](../GLOSSARY.md#capturing-measurements) stays in memory until the project closes, even if analysis fails.
+Each completed [recording](../GLOSSARY.md#capturing-measurements) gets one row in **Project** and stays in memory until the project closes. Select a sweep to see its traces and inspect its recording settings, channel roles and warnings in **Inspector**. Changing the project rate affects future sweeps. Earlier recordings keep their samples and show a rate beside their name only when it differs from the project rate.
 
-To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. Zooming cannot recover those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again.
+If analysis fails, choose **Retry analysis** in **Inspector** to analyze the same samples again without playing audio. When **Inspector** is hidden, the status bar offers the same action. You can select another sweep while analysis runs. The result stays with the original row.
+
+To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. Only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the one marked **Short tail**.
 
 ### Comparison demo
 

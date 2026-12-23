@@ -117,7 +117,7 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
 }
 
 #[test]
-fn a_smaller_copy_of_the_project_tree_reveals_the_selected_sweep() {
+fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
     let (cx, _, mut ui) = setup();
     click(&mut ui, "tail");
     ui.simulate_keystrokes("home enter");
@@ -133,6 +133,14 @@ fn a_smaller_copy_of_the_project_tree_reveals_the_selected_sweep() {
     let last = ui.debug_bounds("sweep-10").unwrap();
     assert!(last.bottom() <= tree.bottom());
     assert!(last.top() > tree.top());
+
+    // Duplicate selectors report the lower tile. Click the last visible row
+    // of the original tile to check which sweep is actually at its bottom.
+    let upper_bottom = tree.top() - px(GUTTER);
+    let upper_row = gpui::point(last.center().x, upper_bottom - last.size.height * 0.5);
+    ui.simulate_click(upper_row, Default::default());
+
+    assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
 }
 
 #[test]

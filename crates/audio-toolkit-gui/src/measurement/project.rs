@@ -16,7 +16,7 @@ impl MeasurementWorkspace {
         cx.notify();
     }
 
-    pub(super) fn project_tree(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn project_tree(&self, height: f32, cx: &mut Context<Self>) -> Div {
         let sweeps = self.project.sweeps();
         let tree = if sweeps.is_empty() {
             div()
@@ -33,6 +33,7 @@ impl MeasurementWorkspace {
             selection_tree(
                 "sweeps",
                 "Project sweeps",
+                height,
                 self.project.selection(),
                 rows,
                 Self::select_sweep,
