@@ -12,14 +12,12 @@ mod traces;
 mod tests;
 
 use crate::capture::{analyze, Project};
+use audio_toolkit_audio_ui::CLIPPING_TOOLTIP;
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
 use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
 use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
 use gpui::{div, prelude::*, Context, FocusHandle, KeyBinding, KeyDownEvent, Window};
 use pane::View;
-
-const CLIPPING_TOOLTIP: &str =
-    "The input reached full scale. Reduce the input gain to avoid distortion.";
 
 pub(crate) struct MeasurementWorkspace {
     focus: FocusHandle,

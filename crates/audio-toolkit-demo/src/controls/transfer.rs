@@ -1,5 +1,6 @@
-use super::{form, meter};
+use super::form;
 use crate::{comparison::signed, AudioToolkitApp};
+use audio_toolkit_audio_ui::meter_scale;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::DropdownHost;
 use audio_toolkit_ui::{field, form_body, shortcut_button, Dropdown};
@@ -44,7 +45,7 @@ impl AudioToolkitApp {
                             .reference
                             .render("Ref · IN 4".into(), true, cx),
                     )
-                    .child(meter::scale()),
+                    .child(meter_scale()),
             )
             .child(
                 spacing.heading("Reference delay · ms").child(

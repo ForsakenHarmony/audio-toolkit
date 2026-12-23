@@ -12,6 +12,8 @@ unicode-segmentation = "1"
 gpui-base = { version = "1", default-features = false, features = ["gpui-fast"] }
 
 [dev-dependencies]
+audio-toolkit-audio-ui.workspace = true
+audio-toolkit-units.workspace = true
 audio-toolkit-shell.workspace = true
 gpui_platform = { workspace = true, features = ["test-support"] }
 
