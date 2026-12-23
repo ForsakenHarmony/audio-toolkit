@@ -148,7 +148,7 @@ pub trait WorkspaceHost: Host {
             let row = row
                 .child(project)
                 .child(crate::title_bar::title_divider())
-                .child(self.layouts(&menus, cx))
+                .child(self.layouts(cx))
                 .child(crate::drag_space())
                 .child({
                     let device = match self.device_label() {
@@ -299,8 +299,7 @@ trait BarInteractions: WorkspaceHost {
         cx.notify();
     }
 
-    fn layouts(&self, menus: &Entity<Menus>, cx: &mut Context<Self>) -> impl IntoElement {
-        let menus = menus.clone();
+    fn layouts(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = div()
             .id("layouts")
             .role(gpui::Role::TabList)
@@ -377,11 +376,6 @@ trait BarInteractions: WorkspaceHost {
             .rounded(px(THEME.radius.control))
             .bg(rgb(THEME.colors.subtle))
             .text_color(rgb(THEME.colors.caption))
-            .capture_any_mouse_down(move |_, window, cx| {
-                if menus.read(cx).open() {
-                    Menus::set(&menus, None, window, cx);
-                }
-            })
             .child(tabs)
             .child(
                 div()

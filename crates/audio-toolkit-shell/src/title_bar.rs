@@ -46,6 +46,7 @@ pub fn title_bar(
 
 pub fn drag_space() -> Div {
     div()
+        .debug_selector(|| "title-drag-space".into())
         .flex_1()
         .h_full()
         .window_control_area(WindowControlArea::Drag)

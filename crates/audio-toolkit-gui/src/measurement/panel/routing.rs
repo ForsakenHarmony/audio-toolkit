@@ -25,6 +25,7 @@ impl MeasurementWorkspace {
             .on_click(move |_, window, cx| Menus::set(&menus, Some(Menu::Device), window, cx));
         let group = form
             .group()
+            .debug_selector(|| "capture-routing".into())
             .gap(px(form.gap))
             .child(field("Device", shortcut));
         let (inputs, outputs, status) = match setup.devices {
@@ -46,27 +47,21 @@ impl MeasurementWorkspace {
                             highest_input: setup.input,
                             highest_output: setup.output,
                         };
-                        match host.route(&input.id, &output.id, rate, channels) {
-                            Ok(route) => div()
-                                .debug_selector(|| "route-compatible".into())
-                                .text_color(rgb(THEME.colors.signal))
-                                .child(if route.check_physical_routing {
-                                    "Formats compatible · Check physical routing"
-                                } else {
-                                    "Compatible"
-                                }),
-                            Err(error) => div()
-                                .debug_selector(|| "route-unavailable".into())
-                                .text_color(rgb(THEME.colors.accent))
-                                .child(error.to_string()),
-                        }
+                        host.route(&input.id, &output.id, rate, channels)
+                            .err()
+                            .map(|error| {
+                                div()
+                                    .debug_selector(|| "route-unavailable".into())
+                                    .text_color(rgb(THEME.colors.accent))
+                                    .child(error.to_string())
+                            })
                     }
-                    _ => div().child("Choose input and output in Audio setup."),
+                    _ => Some(div().child("Choose input and output in Audio setup.")),
                 };
                 (
                     input.map_or(0, |d| channel_count(&d.input, rate)),
                     output.map_or(0, |d| channel_count(&d.output, rate)),
-                    Some(status),
+                    status,
                 )
             }
         };

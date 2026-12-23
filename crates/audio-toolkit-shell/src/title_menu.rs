@@ -36,6 +36,8 @@ impl Menu {
         div()
             .debug_selector(|| name.to_owned())
             .id(name)
+            // Let the trigger toggle or switch menus without dismissing on press.
+            .occlude()
             .role(gpui::Role::Button)
             .aria_label(label)
             .aria_expanded(open)
@@ -70,10 +72,6 @@ impl Menu {
 }
 
 impl Menus {
-    pub(super) fn open(&self) -> bool {
-        self.open.is_some()
-    }
-
     pub(super) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         cx.observe_window_bounds(window, |this, window, cx| {
             if this.open.take().is_some() {
@@ -118,6 +116,10 @@ impl Menus {
         content: impl FnOnce(Menu) -> gpui::AnyElement,
     ) -> Div {
         let Some(menu) = self.open else { return row };
+        let title = menus.clone();
+        let row = row.capture_any_mouse_down(move |_, window, cx| {
+            Self::set(&title, None, window, cx);
+        });
         let backdrop = menus.clone();
         let keys = menus.clone();
         let popup = div()

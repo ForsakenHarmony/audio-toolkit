@@ -14,6 +14,12 @@ pub struct OpenDropdown {
     bounds: Bounds<Pixels>,
 }
 
+impl OpenDropdown {
+    pub fn id(&self) -> &'static str {
+        self.id
+    }
+}
+
 /// A controlled list of choices. The caller supplies the visible trigger and
 /// receives a selection only when the user confirms an option.
 #[derive(Clone, Copy)]

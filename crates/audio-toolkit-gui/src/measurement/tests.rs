@@ -683,10 +683,24 @@ fn switching_to_hardware_keeps_the_recorded_device_in_the_legend() {
 }
 
 #[test]
+fn a_valid_hardware_route_needs_no_extra_status_row() {
+    let (cx, _, mut ui) = setup();
+    let height = ui.debug_bounds("capture-routing").unwrap().size.height;
+
+    select_hardware(&cx, &mut ui);
+
+    assert!(ui.debug_bounds("input").is_some());
+    assert!(ui.debug_bounds("output").is_some());
+    assert_eq!(
+        ui.debug_bounds("capture-routing").unwrap().size.height,
+        height
+    );
+}
+
+#[test]
 fn hardware_routing_never_runs_the_fake_sweep() {
     let (cx, window, mut ui) = setup();
     select_hardware(&cx, &mut ui);
-    assert!(ui.debug_bounds("route-compatible").is_some());
     assert!(ui.debug_bounds("shortcut-C").is_none());
 
     ui.simulate_keystrokes("c");
@@ -727,6 +741,36 @@ fn the_device_chip_and_settings_open_the_same_audio_setup() {
     assert!(ui.debug_bounds("audio-host").is_some());
     click(&mut ui, "empty-measurement");
     assert!(ui.debug_bounds("audio-setup").is_none());
+}
+
+#[test]
+fn title_bar_click_dismisses_audio_setup_and_its_nested_menu() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    click(&mut ui, "audio-host");
+    assert!(ui.debug_bounds("audio-host-option-1").is_some());
+
+    click(&mut ui, "title-drag-space");
+
+    assert!(ui.debug_bounds("audio-setup").is_none());
+    assert!(ui.debug_bounds("audio-host-option-1").is_none());
+}
+
+#[test]
+fn title_menu_triggers_still_toggle_and_switch_directly() {
+    let (_, _, mut ui) = setup();
+    click(&mut ui, "audio-device");
+
+    click(&mut ui, "audio-device");
+
+    assert!(ui.debug_bounds("audio-setup").is_none());
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "settings");
+
+    assert!(ui.debug_bounds("audio-setup").is_none());
+    assert!(ui.debug_bounds("Audio device…").is_some());
 }
 
 #[test]
@@ -820,7 +864,7 @@ fn changing_rate_rechecks_the_chosen_channel_without_replacing_it() {
 
     click(&mut ui, "output");
     click(&mut ui, "output-option-0");
-    assert!(ui.debug_bounds("route-compatible").is_some());
+    assert!(ui.debug_bounds("route-unavailable").is_none());
 }
 
 #[test]
@@ -832,7 +876,7 @@ fn resizing_dismisses_the_dropdown_but_keeps_the_device() {
     cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
     cx.run_until_parked();
 
-    assert!(ui.debug_bounds("route-compatible").is_some());
+    assert!(ui.debug_bounds("output").is_some());
     assert!(ui.debug_bounds("output-option-1").is_none());
 }
 
@@ -856,7 +900,7 @@ fn keyboard_selection_scrolls_to_the_last_channel_and_escape_dismisses_the_dropd
     click(&mut ui, "output");
     ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("output-option-15").is_none());
-    assert!(ui.debug_bounds("route-compatible").is_some());
+    assert!(ui.debug_bounds("route-unavailable").is_none());
 }
 
 #[test]
@@ -896,6 +940,65 @@ fn device_discovery_starts_even_if_the_trigger_loses_focus() {
 
     click(&mut ui, "audio-host");
     assert!(ui.debug_bounds("audio-host-option-1").is_some());
+}
+
+#[test]
+fn rescan_keeps_the_panel_stable_and_only_shows_progress_for_slow_scans() {
+    let (mut cx, window, mut ui) = setup();
+    select_hardware(&cx, &mut ui);
+    click(&mut ui, "audio-device");
+    let panel = ui.debug_bounds("audio-setup").unwrap();
+    let picker = ui.debug_bounds("shared-device").unwrap();
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.refresh(std::future::pending(), cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(ui.debug_bounds("audio-setup"), Some(panel));
+    assert_eq!(ui.debug_bounds("shared-device"), Some(picker));
+    assert!(ui.debug_bounds("device-scan").is_none());
+
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+
+    assert_eq!(ui.debug_bounds("audio-setup"), Some(panel));
+    assert_eq!(ui.debug_bounds("shared-device"), Some(picker));
+    assert!(ui.debug_bounds("device-scan").is_some());
+}
+
+#[test]
+fn rescan_does_not_interrupt_a_project_rate_edit() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    let delay = cx.executor().timer(std::time::Duration::from_secs(1));
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.refresh(
+                async move {
+                    delay.await;
+                    Ok(Vec::new())
+                },
+                cx,
+            );
+        })
+        .unwrap();
+
+    click(&mut ui, "project-rate");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    click(&mut ui, "project-rate-option-1");
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
+        44_100
+    );
+    assert!(ui.debug_bounds("device-scan").is_none());
 }
 
 #[test]
@@ -970,7 +1073,6 @@ fn rescan_invalidates_hardware_channels_but_keeps_the_project_rate() {
     let setup = cx.read(|cx| window.read(cx).unwrap().project.setup);
     assert_eq!(setup.rate_hz(), 44_100);
     assert_eq!((setup.input, setup.output), (0, 0));
-    assert!(ui.debug_bounds("route-compatible").is_none());
     assert!(ui.debug_bounds("output").is_none());
 }
 

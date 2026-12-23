@@ -11,34 +11,36 @@ use audio_toolkit_measurement::devices::Host;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{button, field, Dropdown, Form, OpenDropdown};
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Task, Window};
-use std::{future::Future, io};
+use std::{future::Future, io, time::Duration};
 #[cfg(test)]
 use tests::discover;
 
 #[derive(Default)]
 pub(super) struct Discovery {
     pub(super) hosts: Vec<Host>,
-    scan: Scan,
+    result: ScanResult,
+    pending: Option<PendingScan>,
     pub(super) menu: Option<OpenDropdown>,
 }
 
 #[derive(Default)]
-enum Scan {
+enum ScanResult {
     #[default]
     Idle,
-    Pending {
-        _task: Task<()>,
-    },
     Complete,
     Failed(String),
 }
 
+struct PendingScan {
+    _task: Task<()>,
+    progress_delay: Option<Task<()>>,
+}
+
 impl Discovery {
     pub(super) fn missing_host_message(&self) -> &'static str {
-        match self.scan {
-            Scan::Idle | Scan::Pending { .. } => "Looking for audio devices…",
-            Scan::Failed(_) => "Device scan failed. Retry in Audio setup.",
-            Scan::Complete => "Select an audio host in Audio setup.",
+        match self.result {
+            ScanResult::Failed(_) => "Device scan failed. Retry in Audio setup.",
+            _ => "Select an audio host in Audio setup.",
         }
     }
 }
@@ -76,7 +78,7 @@ impl MeasurementWorkspace {
     pub(super) fn ensure_discovered(&mut self, cx: &mut Context<Self>) {
         self.dropdown = None;
         self.audio.menu = None;
-        if matches!(self.audio.scan, Scan::Idle) {
+        if matches!(self.audio.result, ScanResult::Idle) {
             self.refresh(discover(), cx);
         }
     }
@@ -86,31 +88,56 @@ impl MeasurementWorkspace {
         discovery: impl Future<Output = io::Result<Vec<Host>>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.audio.scan, Scan::Pending { .. }) {
+        if self.audio.pending.is_some() {
             return;
         }
-        if let Devices::Hardware(_) = self.project.setup.devices {
-            self.project
-                .setup
-                .select_devices(Devices::Hardware(Hardware::default()));
-        }
         self.audio.menu = None;
-        self.audio.hosts.clear();
         let scan = cx.background_spawn(discovery);
+
+        // Start immediately, but don't flash a busy state for a fast probe.
+        let delay = cx.background_executor().timer(Duration::from_millis(200));
+        let progress_delay = cx.spawn(async move |this, cx| {
+            delay.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(scan) = &mut this.audio.pending {
+                    scan.progress_delay = None;
+                    cx.notify();
+                }
+            });
+        });
         let task = cx.spawn(async move |this, cx| {
             let result = scan.await;
             let _ = this.update(cx, |this, cx| {
-                this.audio.scan = match result {
+                // Replace the snapshot and invalidate indices in the same frame.
+                this.audio.pending = None;
+                if matches!(this.project.setup.devices, Devices::Hardware(_)) {
+                    this.project
+                        .setup
+                        .select_devices(Devices::Hardware(Hardware::default()));
+                    this.dropdown
+                        .take_if(|(_, menu)| matches!(menu.id(), "input" | "output"));
+                }
+                this.audio
+                    .menu
+                    .take_if(|menu| !matches!(menu.id(), "project-rate" | "device"));
+
+                this.audio.result = match result {
                     Ok(hosts) => {
                         this.audio.hosts = hosts;
-                        Scan::Complete
+                        ScanResult::Complete
                     }
-                    Err(error) => Scan::Failed(format!("Could not scan audio devices: {error}")),
+                    Err(error) => {
+                        this.audio.hosts.clear();
+                        ScanResult::Failed(format!("Could not scan audio devices: {error}"))
+                    }
                 };
                 cx.notify();
             });
         });
-        self.audio.scan = Scan::Pending { _task: task };
+        self.audio.pending = Some(PendingScan {
+            _task: task,
+            progress_delay: Some(progress_delay),
+        });
         cx.notify();
     }
 
@@ -143,6 +170,11 @@ impl MeasurementWorkspace {
     pub(super) fn audio_setup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let form = Form::for_window(window);
         let setup = self.project.setup;
+        let scanning = self
+            .audio
+            .pending
+            .as_ref()
+            .is_some_and(|s| s.progress_delay.is_none());
         let mut panel = div()
             .debug_selector(|| "audio-setup".into())
             .flex()
@@ -155,11 +187,12 @@ impl MeasurementWorkspace {
             .line_height(px(THEME.font.body_line))
             .child(
                 form.heading("Audio setup").child(
-                    button("rescan", "Rescan")
-                        .w(px(61.))
-                        .disabled(
-                            matches!(self.audio.scan, Scan::Pending { .. }) || self.project.busy(),
-                        )
+                    button("rescan", if scanning { "Scanning…" } else { "Rescan" })
+                        .when(scanning, |button| {
+                            button.debug_selector(|| "device-scan".into())
+                        })
+                        .w(px(76.))
+                        .disabled(scanning || self.project.busy())
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(discover(), cx))),
                 ),
             );
@@ -170,10 +203,7 @@ impl MeasurementWorkspace {
             Devices::Fake(_) => 0,
             Devices::Hardware(d) if d.host < hosts.len() => d.host + 1,
             Devices::Hardware(_) => {
-                names.push(match self.audio.scan {
-                    Scan::Pending { .. } => "Scanning…",
-                    _ => "Unavailable",
-                });
+                names.push("Unavailable");
                 names.len() - 1
             }
         };
@@ -219,15 +249,8 @@ impl MeasurementWorkspace {
                 |this, i| this.project.setup.select_devices(Devices::Fake(i)),
             )));
         }
-        match &self.audio.scan {
-            Scan::Idle | Scan::Pending { .. } => {
-                return panel.child(
-                    div()
-                        .debug_selector(|| "device-scan".into())
-                        .child(self.audio.missing_host_message()),
-                )
-            }
-            Scan::Failed(error) => {
+        match &self.audio.result {
+            ScanResult::Failed(error) => {
                 return panel.child(
                     div()
                         .debug_selector(|| "device-scan-error".into())
@@ -235,10 +258,10 @@ impl MeasurementWorkspace {
                         .child(error.clone()),
                 )
             }
-            Scan::Complete if hosts.is_empty() => {
+            ScanResult::Complete if hosts.is_empty() => {
                 return panel.child("No hardware hosts available")
             }
-            Scan::Complete => {}
+            _ => {}
         }
         if let Devices::Hardware(devices) = setup.devices {
             if let Some(host) = self.hardware_host(devices) {
