@@ -78,7 +78,8 @@ impl MeasurementWorkspace {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "c" if !event.is_held
+            "c" if matches!(self.project.setup.devices, crate::capture::Devices::Fake(_))
+                && !event.is_held
                 && !event.keystroke.modifiers.modified()
                 && self.drag.is_none()
                 && !self.tiling().dragging() =>
@@ -112,7 +113,10 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
-        let Some(job) = self.project.start() else {
+        if self.audio.scanning_hardware(self.project.setup) {
+            return;
+        }
+        let Some(job) = self.project.start(&self.audio.hosts) else {
             return;
         };
         self.meters.update(cx, |meters, cx| meters.reset(cx));
@@ -158,10 +162,15 @@ impl MeasurementWorkspace {
         }
 
         let progress = self.project.capture_progress()?;
+        // The final snapshot still carries Clip hits, but its peaks are no longer live.
+        let live_peak = |peak| match progress.progress {
+            Progress::Recording { .. } => peak,
+            _ => Default::default(),
+        };
         self.meters.update(cx, |meters, cx| {
-            meters.set_playback(progress.playback, cx);
+            meters.set_playback(live_peak(progress.playback), cx);
             for (ordinal, input) in progress.inputs.iter().enumerate() {
-                meters.set_input(ordinal, input.peak, input.full_scale_blocks, cx);
+                meters.set_input(ordinal, live_peak(input.peak), input.full_scale_blocks, cx);
             }
         });
         Some(progress.progress)

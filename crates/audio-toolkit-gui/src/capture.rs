@@ -1,19 +1,61 @@
 mod fake;
+mod hardware;
 mod setup;
 #[cfg(test)]
 mod tests;
 
 use audio_toolkit_analysis::{AnalysisError, Measurement, SweepAnalysis};
+use audio_toolkit_cpal::devices::Host;
 use audio_toolkit_measurement::{
-    CaptureControl, CaptureError, CaptureProgress, FakeError, Progress, RecordedInput,
-    SweepRecording,
+    CaptureControl, CaptureError, CaptureProgress, Progress, RecordedInput, SweepRecording,
 };
 use std::sync::Arc;
 
 #[cfg(test)]
 pub use fake::FakeInput;
-pub use fake::Job;
 pub use setup::{Devices, Hardware, Setup};
+
+pub enum Job {
+    Fake(fake::Job, Setup),
+    Hardware(hardware::Job),
+}
+
+pub enum Failure {
+    Cancelled,
+    Failed(String),
+}
+
+impl Failure {
+    fn from_capture<E>(
+        error: CaptureError<E>,
+        context: &str,
+        backend: impl FnOnce(E) -> String,
+    ) -> Self {
+        match error {
+            CaptureError::Cancelled => Self::Cancelled,
+            CaptureError::Backend(cause) => Self::Failed(backend(cause)),
+            CaptureError::TailTooShort { .. } => Self::Failed(format!(
+                "Prepare sweep · {context} · {error}. Select a longer tail."
+            )),
+            CaptureError::FrameCount { .. } => {
+                Self::Failed(format!("Stream audio · {context} · {error}"))
+            }
+            _ => Self::Failed(format!("Prepare sweep · {context} · {error}")),
+        }
+    }
+}
+
+impl Job {
+    pub fn run(
+        self,
+        wait: impl Fn(std::time::Duration) + Copy,
+    ) -> Result<Arc<SweepRecording>, Failure> {
+        match self {
+            Self::Fake(job, setup) => job.run(wait).map_err(|error| setup.capture_failure(error)),
+            Self::Hardware(job) => job.run(wait),
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Project {
@@ -170,17 +212,24 @@ impl Project {
         .into()
     }
 
-    pub fn start(&mut self) -> Option<Job> {
+    pub fn start(&mut self, hosts: &[Host]) -> Option<Job> {
         if self.busy() {
             return None;
         }
-        let Devices::Fake(index) = self.setup.devices else {
-            return None;
+        let (control, job) = match self.setup.devices {
+            Devices::Fake(index) => {
+                let job = self.setup.job(index);
+                #[cfg(test)]
+                let job = job.with_input(std::mem::take(&mut self.next_input));
+                (job.capture.control(), Job::Fake(job, self.setup))
+            }
+            Devices::Hardware(_) => {
+                let route = self.setup.route(hosts).ok()?;
+                let job = hardware::Job::new(self.setup, route);
+                (job.capture.control(), Job::Hardware(job))
+            }
         };
-        let job = self.setup.job(index);
-        #[cfg(test)]
-        let job = job.with_input(std::mem::take(&mut self.next_input));
-        self.state = State::Capturing(job.capture.control());
+        self.state = State::Capturing(control);
         Some(job)
     }
 
@@ -203,7 +252,7 @@ impl Project {
 
     pub fn captured(
         &mut self,
-        result: Result<Arc<SweepRecording>, CaptureError<FakeError>>,
+        result: Result<Arc<SweepRecording>, Failure>,
     ) -> Option<Arc<SweepRecording>> {
         match result {
             Ok(recording) => {
@@ -224,8 +273,8 @@ impl Project {
             }
             Err(error) => {
                 self.state = match error {
-                    CaptureError::Cancelled => State::Cancelled,
-                    _ => State::Failed(self.setup.capture_failure(error)),
+                    Failure::Cancelled => State::Cancelled,
+                    Failure::Failed(reason) => State::Failed(reason),
                 };
                 None
             }

@@ -41,27 +41,24 @@ impl Setup {
         }
     }
 
-    pub(super) fn capture_failure(self, error: CaptureError<FakeError>) -> String {
+    pub(super) fn capture_failure(self, error: CaptureError<FakeError>) -> super::Failure {
         let super::Devices::Fake(index) = self.devices else {
-            return error.to_string();
+            unreachable!("fake job requires fake devices")
         };
-        let (operation, reason) = match error {
-            CaptureError::Backend(cause @ FakeError::BlockSize) => {
-                ("Stream audio", cause.to_string())
-            }
-            CaptureError::Backend(cause @ FakeError::DelayTooLong) => {
-                ("Prepare sweep", cause.to_string())
-            }
-            CaptureError::FrameCount { .. } => ("Stream audio", error.to_string()),
-            _ => ("Prepare sweep", error.to_string()),
-        };
-        format!(
-            "{operation} · {} · {} · Out {} → In {} · {reason}",
+        let context = format!(
+            "{} · {} · Out {} → In {}",
             Self::DEVICES[index].0,
             audio_toolkit_plots::format_hz(self.rate_hz() as f32),
             self.output + 1,
             self.input + 1
-        )
+        );
+        super::Failure::from_capture(error, &context, |cause| {
+            let operation = match cause {
+                FakeError::BlockSize => "Stream audio",
+                FakeError::DelayTooLong => "Prepare sweep",
+            };
+            format!("{operation} · {context} · {cause}")
+        })
     }
 
     pub(super) fn job(self, index: usize) -> Job {

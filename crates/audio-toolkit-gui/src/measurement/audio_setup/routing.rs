@@ -1,5 +1,4 @@
 use audio_toolkit_cpal::devices::{Capabilities, Device, Host};
-use audio_toolkit_measurement::RequiredChannels;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{field, switch, Form};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
@@ -41,7 +40,8 @@ impl MeasurementWorkspace {
     ) -> Div {
         let shared = Direction::Shared.devices(host).next().is_some();
         let mut group = form.group().gap(px(form.gap));
-        if shared
+        if !self.project.busy()
+            && shared
             && (Direction::Input.devices(host).count() > 1
                 || Direction::Output.devices(host).count() > 1)
         {
@@ -71,28 +71,14 @@ impl MeasurementWorkspace {
                 .child(self.device(host, devices, Direction::Input, cx))
                 .child(self.device(host, devices, Direction::Output, cx));
         }
-        if host.name == "WASAPI" {
-            group = group.children(self.route_error(host, devices, "setup-route-error"));
+        if host.name == "WASAPI" && devices.input.is_some() && devices.output.is_some() {
+            group = group.children(self.route_error("setup-route-error"));
         }
         group
     }
 
-    pub(in crate::measurement) fn route_error(
-        &self,
-        host: &Host,
-        devices: Hardware,
-        selector: &'static str,
-    ) -> Option<Div> {
-        let setup = self.project.setup;
-        let channels = RequiredChannels {
-            highest_input: setup.input,
-            highest_output: setup.output,
-        };
-        let input = &host.devices[devices.input?];
-        let output = &host.devices[devices.output?];
-        let error = host
-            .route(&input.id, &output.id, setup.rate_hz(), channels)
-            .err()?;
+    pub(in crate::measurement) fn route_error(&self, selector: &'static str) -> Option<Div> {
+        let error = self.project.setup.route(&self.audio.hosts).err()?;
         Some(
             div()
                 .debug_selector(move || selector.into())

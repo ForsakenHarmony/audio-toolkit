@@ -12,9 +12,12 @@ workspace = true
 audio-toolkit-measurement.workspace = true
 cpal = "0.18.2"
 futures-channel = "0.3"
-rtrb = "0.3"
+rtrb = "0.4"
 thiserror = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_Devices_DeviceAndDriverInstallation"] }
 windows-collections = "0.3"
+
+[dev-dependencies]
+tempfile = "3"

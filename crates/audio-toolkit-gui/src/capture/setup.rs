@@ -21,6 +21,12 @@ pub struct Hardware {
     pub output: Option<usize>,
 }
 
+impl Hardware {
+    fn same_input_device(self, other: Self) -> bool {
+        self.host == other.host && self.input == other.input
+    }
+}
+
 #[derive(Default, Clone, Copy)]
 pub struct Setup {
     pub devices: Devices,
@@ -42,7 +48,7 @@ impl Setup {
 
     pub fn select_devices(&mut self, devices: Devices) {
         if let (Devices::Hardware(old), Devices::Hardware(new)) = (self.devices, devices) {
-            if old.host != new.host || old.input != new.input {
+            if !old.same_input_device(new) {
                 self.input = 0;
             }
             if old.host != new.host || old.output != new.output {
@@ -56,7 +62,11 @@ impl Setup {
     }
 
     pub fn same_input(self, other: Self) -> bool {
-        self.devices == other.devices && self.input == other.input
+        let same_device = match (self.devices, other.devices) {
+            (Devices::Hardware(a), Devices::Hardware(b)) => a.same_input_device(b),
+            _ => self.devices == other.devices,
+        };
+        same_device && self.input == other.input
     }
 
     pub fn rate_hz(self) -> u32 {

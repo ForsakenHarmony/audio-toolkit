@@ -53,16 +53,35 @@ fn levels_follow_the_selected_input_above_the_sweep_action() {
 
 #[test]
 fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
+    check_hidden_stop(false);
+}
+
+#[test]
+fn hardware_levels_and_hidden_stop_follow_the_selected_cable_during_recording() {
+    check_hidden_stop(true);
+}
+
+fn check_hidden_stop(hardware: bool) {
     let (mut cx, window, mut ui) = setup();
     ui.simulate_accessibility_activation();
-    click(&mut ui, "input");
-    ui.simulate_keystrokes("end enter");
+    if hardware {
+        super::devices::select_hardware(&cx, &mut ui);
+        super::devices::select_test_cable(&mut ui);
+    } else {
+        click(&mut ui, "input");
+        ui.simulate_keystrokes("end enter");
+    }
     click(&mut ui, "peak");
     ui.simulate_keystrokes("end");
     let job = start_interactive_sweep(&mut cx, window, FakeInput::Normal);
     let stop = ui.debug_bounds("stop").unwrap().center();
     let ui = RefCell::new(ui);
     let status = || cx.read(|cx| window.read(cx).unwrap().project.status());
+    let stop_at = if hardware {
+        "Playing and recording · 50%"
+    } else {
+        "Playing and recording · 96%"
+    };
 
     let result = job.run(|_| {
         let mut ui = ui.borrow_mut();
@@ -71,7 +90,11 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
             cx.run_until_parked();
             let readings = accessible_readings(&mut ui);
             assert!(readings.contains("Out −6.0 dBFS"));
-            assert!(readings.contains("In 2 −8.5 dBFS"));
+            assert!(readings.contains(if hardware {
+                "In 2 −6.0 dBFS"
+            } else {
+                "In 2 −8.5 dBFS"
+            }));
             assert!(ui.debug_bounds("clip-clear-1").is_some());
             assert!(ui.debug_bounds("Playing and recording · 50%").is_some());
             click(&mut ui, "actions-capture");
@@ -83,22 +106,20 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
             assert!(ui.debug_bounds("pane-capture").is_none());
             assert!(ui.debug_bounds("Playing and recording · 50%").is_some());
         }
-        if status() == "Playing and recording · 96%" {
+        if status() == stop_at {
             ui.update(|window, cx| window.simulate_next_frame(cx));
             cx.run_until_parked();
             assert!(ui.debug_bounds("pane-capture").is_none());
-            assert!(ui.debug_bounds("Playing and recording · 96%").is_some());
+            assert!(ui.debug_bounds(stop_at).is_some());
             assert!(ui.debug_bounds("stop").unwrap().contains(&stop));
             ui.simulate_click(stop, Default::default());
         }
     });
 
-    assert!(matches!(
-        result,
-        Err(audio_toolkit_measurement::CaptureError::Cancelled)
-    ));
+    assert!(matches!(result, Err(crate::capture::Failure::Cancelled)));
     window
         .update(&mut cx, |view, _, cx| {
+            view.update_levels(cx);
             assert!(view.project.captured(result).is_none());
             assert_eq!(view.project.status(), "Cancelled");
             cx.notify();
@@ -107,7 +128,15 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
     cx.run_until_parked();
     let mut ui = ui.into_inner();
     assert!(ui.debug_bounds("sweep-1").is_none());
-    ui.simulate_keystrokes("c");
+    if hardware {
+        ui.dispatch_action(shell::ResetLayout);
+        let readings = accessible_readings(&mut ui);
+        assert!(readings.contains("Out −∞ dBFS"));
+        assert!(readings.contains("In 2 −∞ dBFS"));
+        click(&mut ui, "capture-sweep");
+    } else {
+        ui.simulate_keystrokes("c");
+    }
     finish_capture(&cx);
     assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
 }
@@ -178,6 +207,59 @@ fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_roundin
 }
 
 #[test]
+fn completed_sweep_clears_the_bars_but_keeps_a_last_frame_clip() {
+    let (mut cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
+    window
+        .update(&mut cx, |view, _, _| {
+            let last = view.project.setup.stimulus().frames() - 1;
+            view.project.next_input = FakeInput::FullScaleAtFrame(last);
+        })
+        .unwrap();
+
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    let readings = accessible_readings(&mut ui);
+    assert!(readings.contains("Out −∞ dBFS"));
+    assert!(readings.contains("In 1 −∞ dBFS · Clip"));
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+    assert!(ui.debug_bounds("clipping-warning").is_some());
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        let recording = &project.selected().unwrap().recording;
+        assert_eq!(recording.inputs()[0].samples.last(), Some(&1.));
+    });
+}
+
+#[test]
+fn changing_only_the_hardware_output_keeps_the_input_clip_indicator() {
+    let (mut cx, window, mut ui) = setup();
+    super::devices::select_separate_devices(&cx, &mut ui);
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.meters.update(cx, |meters, cx| {
+                meters.set_input(0, Default::default(), 1, cx);
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "output-device");
+    click(&mut ui, "output-device-option-0");
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "input-device");
+    click(&mut ui, "input-device-option-0");
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("clip-clear-1").is_some());
+}
+
+#[test]
 fn a_hit_between_frames_stays_lit_until_the_next_sweep() {
     let (mut cx, window, mut ui) = setup();
     click(&mut ui, "input");
@@ -227,7 +309,7 @@ fn start_interactive_sweep(
     let job = window
         .update(cx, |view, _, cx| {
             view.project.next_input = signal;
-            let job = view.project.start().unwrap();
+            let job = view.project.start(&view.audio.hosts).unwrap();
             cx.notify();
             job
         })
