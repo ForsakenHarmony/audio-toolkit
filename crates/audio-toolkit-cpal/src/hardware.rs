@@ -145,7 +145,10 @@ impl DuplexBackend for CpalBackend {
             })
             .map_err(PrepareError::Backend)?;
         if config.host == "CoreAudio" {
-            native::verify_core_audio(&handles[&config.input_device], &stream.info)
+            let verified = native::verify_core_audio(&handles[&config.input_device], &stream.info);
+            stream
+                .worker
+                .after_driver_call(verified)
                 .map_err(|failure| PrepareError::Backend(stream.error(failure)))?;
         }
         Ok(stream)
@@ -205,29 +208,22 @@ impl CpalBackend {
                 matches!(config.host.as_str(), "CoreAudio" | "WASAPI"),
             );
 
-            // A device can disappear as soon as its callback is registered.
-            // Keep that cause even if opening the other stream also fails.
-            let mut open_checked = |device: &str, config, format, callbacks| {
-                let stream = open(device, config, format, callbacks);
-                worker.check_callbacks()?;
-                stream
-            };
-            let adc = open_checked(
+            let adc = worker.after_driver_call(open(
                 &input_device.id,
                 input.config,
                 route.input.sample_format(),
                 Callbacks::Input(capture),
-            )?;
-            let dac = open_checked(
+            ))?;
+            let dac = worker.after_driver_call(open(
                 &output_device.id,
                 output.config,
                 route.output.sample_format(),
                 Callbacks::Output(playback),
-            )?;
-            input.verify(&adc, "input")?;
-            output.verify(&dac, "output")?;
+            ))?;
+            worker.after_driver_call(input.verify(&adc, "input"))?;
+            worker.after_driver_call(output.verify(&dac, "output"))?;
             if config.host == "ALSA" {
-                alsa::verify(&route)?;
+                worker.after_driver_call(alsa::verify(&route))?;
             }
 
             Ok(CpalStream {
@@ -312,13 +308,17 @@ impl CpalStream {
         if !self.started {
             // Warm up the output device in silence. Starting input first can
             // fill the queues while a slow driver is starting playback.
-            self.output
-                .play()
-                .map_err(|e| Failure::Native("start output", e))?;
+            self.worker.after_driver_call(
+                self.output
+                    .play()
+                    .map_err(|e| Failure::Native("start output", e)),
+            )?;
             self.worker.wait_for_output_start()?;
-            self.input
-                .play()
-                .map_err(|e| Failure::Native("start input", e))?;
+            self.worker.after_driver_call(
+                self.input
+                    .play()
+                    .map_err(|e| Failure::Native("start input", e)),
+            )?;
             self.started = true;
         }
         self.worker.receive(input)?;

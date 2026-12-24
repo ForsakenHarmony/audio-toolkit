@@ -147,7 +147,7 @@ fn hardware_alerts_leave_room_for_the_channels_at_minimum_width() {
     ] {
         let (mut cx, window, mut ui) = setup();
         super::devices::select_hardware(&cx, &mut ui);
-        let route = format!("{host} · 192,000 Hz · Out 3 → In 2 · USB");
+        let route = format!("{host} · 192,000 Hz · Out 16 → In 16");
         let cause = CpalError {
             configuration: "device ID usb-0".into(),
             failure,

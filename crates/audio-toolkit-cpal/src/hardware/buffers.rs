@@ -314,7 +314,14 @@ impl Worker {
         })
     }
 
-    pub fn check_callbacks(&self) -> Result<(), Failure> {
+    // A disconnect callback can fire during setup or startup. Preserve its
+    // cause even when the driver call also reports a secondary failure.
+    pub fn after_driver_call<T>(&self, result: Result<T, Failure>) -> Result<T, Failure> {
+        self.check_callbacks()?;
+        result
+    }
+
+    fn check_callbacks(&self) -> Result<(), Failure> {
         self.wait("callback error", |_| true)
     }
 

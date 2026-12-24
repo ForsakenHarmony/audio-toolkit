@@ -41,13 +41,13 @@ pub(super) fn resolve(
             .map_err(|e| Failure::Native("describe device", e))?;
         let inputs = if input {
             devices::input_layouts(&device, description.direction())
-                .map_err(|e| Failure::Native("query input layouts", e))?
+                .map_err(|e| Failure::Native("list input modes", e))?
         } else {
             vec![]
         };
         let outputs = if output {
             devices::output_layouts(&device, description.direction())
-                .map_err(|e| Failure::Native("query output layouts", e))?
+                .map_err(|e| Failure::Native("list output modes", e))?
         } else {
             vec![]
         };
@@ -83,8 +83,8 @@ fn identified_devices<T>(
 // Building the streams can change the nominal rate and with it the channel
 // count. Recheck both directions on the shared device before either plays.
 pub(super) fn verify_core_audio(device: &cpal::Device, info: &DuplexInfo) -> Result<(), Failure> {
-    let input = |e| Failure::Native("recheck CoreAudio input", e);
-    let output = |e| Failure::Native("recheck CoreAudio output", e);
+    let input = |e| Failure::Native("recheck input", e);
+    let output = |e| Failure::Native("recheck output", e);
     if !core_audio_matches(
         &info.input,
         device.default_input_config().map_err(input)?.sample_rate(),
