@@ -18,6 +18,7 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
     let device = |id: &str, input, output| Device {
         name: id.into(),
         id: id.into(),
+        alsa: None,
         wasapi: None,
         interface: InterfaceType::Usb,
         input: Ok(input),

@@ -16,6 +16,7 @@ fn device(id: &str) -> Device {
     Device {
         id: id.into(),
         name: "USB Audio".into(),
+        alsa: Some(Default::default()),
         wasapi: None,
         interface: InterfaceType::Usb,
         input: Ok(vec![stereo()]),
@@ -337,4 +338,23 @@ fn higher_precision_cannot_displace_a_usable_period() {
     let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
 
     assert_eq!(route.input.sample_format(), SampleFormat::I16);
+}
+
+#[test]
+fn alsa_requires_a_known_connection_for_both_directions() {
+    let input = "hw:CARD=1,DEV=0";
+    let output = "hw:CARD=1,DEV=2";
+    let mut host = split("ALSA", input, output);
+    host.devices[1].alsa = None;
+
+    assert_eq!(
+        host.route(input, output, 48_000, CHANNELS),
+        Err(RouteError::UnverifiedAlsa)
+    );
+
+    host.devices[0].alsa = None;
+    assert_eq!(
+        host.route(input, output, 48_000, CHANNELS),
+        Err(RouteError::UnverifiedAlsa)
+    );
 }

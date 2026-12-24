@@ -71,7 +71,7 @@ impl CpalBackend {
 
     fn verify_route(&self, route: &Route) -> Result<(), Failure> {
         match &self.selected {
-            Some(selected) if selected == route => Ok(()),
+            Some(selected) if selected.same_selection(route) => Ok(()),
             None if route.config.host == "CoreAudio" => Ok(()),
             _ => Err(Failure::RouteChanged),
         }

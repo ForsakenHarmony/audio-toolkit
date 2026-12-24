@@ -1,10 +1,14 @@
 //! CPAL 0.18 can choose a non-native PCM byte order without reporting it.
 //! Read Linux's metadata for the streams CPAL prepared, before calling play.
 use super::{Failure, Route};
+use crate::devices::{card_dir, AlsaConnection};
 use cpal::{SampleFormat, SupportedStreamConfig};
 use std::{fs, path::Path};
 
 pub(super) fn verify(route: &Route) -> Result<(), Failure> {
+    if AlsaConnection::identify(&route.config.input_device) != route.alsa {
+        return Err(Failure::RouteChanged);
+    }
     let owner =
         fs::read_link("/proc/thread-self").map_err(|_| Failure::AlsaConfiguration("duplex"))?;
     let tid = owner
@@ -33,14 +37,7 @@ fn matches_stream(
     let Ok((card, pcm)) = crate::devices::alsa_pcm(id) else {
         return false;
     };
-    let card = if card.bytes().all(|b| b.is_ascii_digit()) {
-        format!("card{card}")
-    } else if card
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    {
-        card.to_owned()
-    } else {
+    let Some(card) = card_dir(card) else {
         return false;
     };
     let Ok(entries) = fs::read_dir(root.join(card).join(format!("pcm{pcm}{suffix}"))) else {

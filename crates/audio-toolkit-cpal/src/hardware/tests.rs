@@ -56,6 +56,7 @@ fn host_with_input(format: SampleFormat) -> Host {
         vec![Device {
             id: "usb".into(),
             name: "USB interface".into(),
+            alsa: None,
             wasapi: None,
             interface: InterfaceType::Unknown,
             input: Ok(vec![layout(format)]),
@@ -620,6 +621,7 @@ fn alsa_rechecks_the_layout_before_opening_streams() {
     snapshot.name = "ALSA".into();
     let id = "hw:CARD=PCH,DEV=0";
     snapshot.devices[0].id = id.into();
+    snapshot.devices[0].alsa = Some(Default::default());
     let route = snapshot.route(id, id, 44_100, STEREO).unwrap();
     let config = route.config.clone();
     snapshot.devices[0].output = snapshot.devices[0].input.clone();
@@ -708,5 +710,56 @@ fn wasapi_includes_the_gap_between_input_and_output_callbacks_in_playback_covera
     assert!(matches!(
         stream.worker.send(&[]),
         Err(Failure::LatePlayback)
+    ));
+}
+
+#[test]
+fn core_audio_can_repeat_a_sweep_when_the_range_changes_but_the_period_still_fits() {
+    let mut snapshot = host();
+    let route = snapshot.route("usb", "usb", 44_100, STEREO).unwrap();
+    let mut with_minimum = |min| {
+        snapshot.devices[0].output = Ok(vec![SupportedStreamConfigRange::new(
+            2,
+            44_100,
+            48_000,
+            SupportedBufferSize::Range { min, max: 4096 },
+            SampleFormat::F32,
+        )]);
+        snapshot.route("usb", "usb", 44_100, STEREO).unwrap()
+    };
+
+    let backend = CpalBackend::with_route(route);
+
+    assert!(backend.verify_route(&with_minimum(14)).is_ok());
+    assert!(matches!(
+        backend.verify_route(&with_minimum(512)),
+        Err(Failure::RouteChanged)
+    ));
+}
+
+#[test]
+fn alsa_rejects_reuse_of_the_same_pcm_id_and_layout_by_another_card() {
+    let mut snapshot = host();
+    snapshot.name = "ALSA".into();
+    let id = "hw:CARD=1,DEV=0";
+    snapshot.devices[0].id = id.into();
+    snapshot.devices[0].alsa = Some(Default::default());
+    let route = snapshot.route(id, id, 44_100, STEREO).unwrap();
+    let config = route.config.clone();
+    snapshot.devices[0].alsa.as_mut().unwrap().inode += 1;
+
+    let result = CpalBackend::with_route(route).open(
+        &snapshot,
+        &config,
+        STEREO,
+        |_, _, _, _| -> Result<Handle, _> { panic!("opened replacement hardware") },
+    );
+
+    assert!(matches!(
+        result,
+        Err(CpalError {
+            failure: Failure::RouteChanged,
+            ..
+        })
     ));
 }

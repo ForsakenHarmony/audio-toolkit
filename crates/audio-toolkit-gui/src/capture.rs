@@ -180,22 +180,20 @@ impl Project {
         if self.busy() {
             return None;
         }
-        let job = match self.setup.devices {
+        let (control, job) = match self.setup.devices {
             Devices::Fake(index) => {
                 let job = self.setup.job(index);
                 #[cfg(test)]
                 let job = job.with_input(std::mem::take(&mut self.next_input));
-                Job::Fake(job, self.setup)
+                (job.capture.control(), Job::Fake(job, self.setup))
             }
             Devices::Hardware(_) => {
                 let route = self.setup.route(hosts).ok()?;
-                Job::Hardware(hardware::Job::new(self.setup, route))
+                let job = hardware::Job::new(self.setup, route);
+                (job.capture.control(), Job::Hardware(job))
             }
         };
-        self.state = State::Capturing(match &job {
-            Job::Fake(job, _) => job.capture.control(),
-            Job::Hardware(job) => job.capture.control(),
-        });
+        self.state = State::Capturing(control);
         Some(job)
     }
 

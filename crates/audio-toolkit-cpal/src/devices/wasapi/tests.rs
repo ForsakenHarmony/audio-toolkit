@@ -33,6 +33,7 @@ fn endpoint(id: &str, direction: DeviceDirection, unit: u128) -> Device {
         id: id.into(),
         name: "USB Audio".into(),
         interface: InterfaceType::Unknown,
+        alsa: None,
         wasapi: properties(unit).endpoint(direction),
         input: Ok(vec![layout]),
         output: Ok(vec![layout]),
