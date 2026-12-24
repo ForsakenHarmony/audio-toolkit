@@ -105,6 +105,13 @@ impl Job {
         _wait: impl Fn(std::time::Duration) + Copy,
     ) -> Result<Arc<SweepRecording>, Failure> {
         let context = self.context;
+        // The coordinator can reject a sweep without producing a CPAL error.
+        // Keep the selected IDs before the backend takes ownership of the route.
+        let config = &self.route.config;
+        let device_ids = format!(
+            "Output device ID {} · Input device ID {}",
+            config.output_device, config.input_device
+        );
         #[cfg(not(test))]
         let result = self
             .capture
@@ -114,7 +121,7 @@ impl Job {
             .with_input(self.input)
             .run(_wait);
         result.map_err(|error| {
-            Failure::from_capture(error, &context, |cause| {
+            Failure::from_capture(error, &context, Some(device_ids), |cause| {
                 #[cfg(test)]
                 let cause = super::fake::cable_failure(cause);
                 Report::hardware(&context, cause)

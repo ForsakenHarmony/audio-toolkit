@@ -28,6 +28,7 @@ pub enum FakeInput {
     FullScaleAtFrame(usize),
     I16Max,
     I32BelowMax,
+    MinimumRoundTrip(usize),
     SetupFailure,
     StreamFailure,
     FailNextBlock,
@@ -70,7 +71,7 @@ impl Job {
 impl FakeInput {
     pub(super) fn process(&mut self, input: &mut InputBlock<'_>) -> Result<(), FakeError> {
         let second = match std::mem::take(self) {
-            Self::Normal => return Ok(()),
+            Self::Normal | Self::MinimumRoundTrip(_) => return Ok(()),
             Self::FullScaleAtFrame(frame) => {
                 let channels = input.full_scale.len();
                 let frames = input.samples.len() / channels;

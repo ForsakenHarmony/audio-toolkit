@@ -43,6 +43,7 @@ impl Failure {
     fn from_capture<E>(
         error: CaptureError<E>,
         context: &str,
+        device_ids: Option<String>,
         backend: impl FnOnce(E) -> Report,
     ) -> Self {
         let message = match error {
@@ -54,7 +55,10 @@ impl Failure {
             CaptureError::FrameCount { .. } => format!("Stream audio · {context} · {error}"),
             _ => format!("Prepare sweep · {context} · {error}"),
         };
-        Self::Failed(message.into())
+        Self::Failed(Report {
+            details: device_ids.map(|ids| format!("{message}\n{ids}")),
+            summary: message,
+        })
     }
 }
 

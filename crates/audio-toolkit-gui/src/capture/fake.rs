@@ -48,7 +48,7 @@ impl Setup {
             unreachable!("fake job requires fake devices")
         };
         let context = self.route_summary(Self::DEVICES[index].0);
-        super::Failure::from_capture(error, &context, |cause| {
+        super::Failure::from_capture(error, &context, None, |cause| {
             let operation = match cause {
                 FakeError::BlockSize => "Stream audio",
                 FakeError::DelayTooLong => "Prepare sweep",
@@ -95,6 +95,8 @@ impl Job {
     ) -> Result<Arc<SweepRecording>, CaptureError<FakeError>> {
         self.capture.run(&mut Paced {
             inner: self.backend,
+            #[cfg(test)]
+            reported: None,
             deadline: Instant::now(),
             wait,
             #[cfg(test)]
@@ -106,6 +108,8 @@ impl Job {
 // Pace just the desktop fake. Headless captures can still run at full speed.
 struct Paced<T, F> {
     inner: T,
+    #[cfg(test)]
+    reported: Option<DuplexInfo>,
     deadline: Instant,
     wait: F,
     #[cfg(test)]
@@ -125,8 +129,17 @@ impl<F: Fn(Duration) + Copy> DuplexBackend for Paced<FakeBackend, F> {
         if matches!(self.input, FakeInput::SetupFailure) {
             return Err(PrepareError::Backend(FakeError::DelayTooLong));
         }
+        let inner = self.inner.prepare(config, required)?;
         Ok(Paced {
-            inner: self.inner.prepare(config, required)?,
+            #[cfg(test)]
+            reported: match self.input {
+                FakeInput::MinimumRoundTrip(frames) => Some(DuplexInfo {
+                    minimum_round_trip_frames: Some(frames),
+                    ..inner.streams().clone()
+                }),
+                _ => None,
+            },
+            inner,
             deadline: self.deadline,
             wait: self.wait,
             #[cfg(test)]
@@ -139,6 +152,10 @@ impl<F: Fn(Duration) + Copy> DuplexStream for Paced<FakeStream, F> {
     type Error = FakeError;
 
     fn streams(&self) -> &DuplexInfo {
+        #[cfg(test)]
+        if let Some(info) = &self.reported {
+            return info;
+        }
         self.inner.streams()
     }
 

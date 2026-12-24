@@ -136,6 +136,51 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
 }
 
 #[test]
+fn a_short_hardware_tail_identifies_the_selected_device_and_allows_retry() {
+    let (mut cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
+    super::devices::select_hardware(&cx, &mut ui);
+    window
+        .update(&mut cx, |view, _, _| {
+            view.audio.hosts[0].devices[0].id = "usb-42".into();
+        })
+        .unwrap();
+    let mut capture_with_prefill = |ui: &mut VisualTestContext| {
+        window
+            .update(&mut cx, |view, _, _| {
+                view.project.next_input = FakeInput::MinimumRoundTrip(1024);
+            })
+            .unwrap();
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+    };
+
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("home enter");
+    capture_with_prefill(&mut ui);
+
+    let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(alert.contains("Prepare sweep · CoreAudio · 48,000 Hz · Out 1 → In 1 · USB"));
+    assert!(alert.contains("240 frames"));
+    assert!(alert.contains("Select a longer tail"));
+    assert!(alert.contains("device ID usb-42"));
+    assert!(ui.debug_bounds("sweep-1").is_none());
+
+    click(&mut ui, "tail");
+    ui.simulate_keystrokes("end enter");
+    capture_with_prefill(&mut ui);
+
+    assert!(ui.debug_bounds("capture-error").is_none());
+    assert!(ui.debug_bounds("sweep-1").is_some());
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        let recording = &project.selected().unwrap().recording;
+        assert_eq!(recording.config().input_device, "usb-42");
+        assert_eq!(recording.streams().minimum_round_trip_frames, Some(1024));
+    });
+}
+
+#[test]
 fn hardware_alerts_leave_room_for_the_channels_at_minimum_width() {
     use crate::capture::{Failure, Report};
     use audio_toolkit_cpal::{CpalError, CpalFailure};
