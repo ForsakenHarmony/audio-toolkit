@@ -56,6 +56,12 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
         18.
     );
     click(&mut ui, "range");
+
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::default_window_size());
+    cx.run_until_parked();
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
+
     click(&mut ui, "range-option-2");
     click(&mut ui, "wrap");
     ui.simulate_keystrokes("end enter");
@@ -96,6 +102,14 @@ fn trace_context_menu_supports_keyboard_and_pointer() {
         Some(5)
     );
     open(&mut ui);
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::default_window_size());
+    cx.run_until_parked();
+
+    let popup = ui.debug_bounds("popup-menu").unwrap();
+    assert!((popup.left() - point.x).abs() <= gpui::px(1.));
+    assert!((popup.top() - point.y).abs() <= gpui::px(1.));
     click(&mut ui, "Solo trace");
     assert_eq!(
         cx.read(|cx| window

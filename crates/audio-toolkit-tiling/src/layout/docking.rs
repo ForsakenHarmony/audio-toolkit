@@ -160,7 +160,7 @@ pub struct Target<P: Pane> {
 }
 
 pub struct Targets<P: Pane> {
-    viewport: Viewport,
+    pub(crate) viewport: Viewport,
     original: Geometry<P>,
     base: Layout<P>,
     moving: Tile<P>,

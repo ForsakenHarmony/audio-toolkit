@@ -131,7 +131,6 @@ type Finish<A> = Box<dyn Fn(&Option<A>, &mut Window, &mut App)>;
 
 pub struct MenuSpec<A> {
     pub label: &'static str,
-    pub position: Point<Pixels>,
     pub width: f32,
     pub items: Vec<MenuItem<A>>,
     pub highlighted: Option<usize>,
@@ -193,7 +192,8 @@ impl<A: 'static> gpui::Focusable for PopupMenu<A> {
 
 impl<A: Copy + 'static> Render for PopupMenu<A> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = menu_surface()
+        menu_surface()
+            .debug_selector(|| "popup-menu".into())
             .id(self.spec.label)
             .role(Role::Menu)
             .aria_label(self.spec.label)
@@ -237,12 +237,16 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                         s.child(div().my(px(3.)).h(px(1.)).bg(rgb(THEME.colors.border)))
                     })
                     .child(row)
-            }));
-        deferred(
-            anchored()
-                .position(self.spec.position)
-                .snap_to_window_with_margin(px(4.))
-                .child(list),
-        )
+            }))
     }
+}
+
+/// Place the existing focused menu at the trigger's current window position.
+pub fn popup_at(position: Point<Pixels>, menu: impl IntoElement) -> impl IntoElement {
+    deferred(
+        anchored()
+            .position(position)
+            .snap_to_window_with_margin(px(4.))
+            .child(menu),
+    )
 }

@@ -123,10 +123,8 @@ impl Host for MeasurementWorkspace {
         &self.focus
     }
 
-    fn menu_open(&self, trigger: MenuTrigger) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.trigger == Some(trigger))
+    fn menu(&self) -> Option<&OpenMenu> {
+        self.menu.as_ref()
     }
 
     fn dismiss_menu(&mut self) {
@@ -145,7 +143,7 @@ impl Host for MeasurementWorkspace {
     ) {
         self.tiling_mut().cancel_drag();
         self.dismiss_menu();
-        self.menu = Some(OpenMenu::new(Some(trigger), spec, run, window, cx));
+        self.menu = Some(OpenMenu::new(trigger, spec, run, window, cx));
     }
 
     fn body(
@@ -160,7 +158,7 @@ impl Host for MeasurementWorkspace {
             View::Project => frame.child(self.project_tree(tile.id, rect, cx)),
             View::Inspector => frame.child(self.inspector(rect.w)),
             View::Capture => frame.child(self.panel(tile.id, window, cx)),
-            View::Magnitude => frame.child(self.magnitude(tile, rect, cx)),
+            View::Magnitude => frame.child(self.magnitude(tile, cx)),
             View::Impulse => frame.child(self.impulse(tile)),
         }
     }

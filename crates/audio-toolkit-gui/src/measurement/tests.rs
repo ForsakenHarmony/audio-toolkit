@@ -163,7 +163,7 @@ fn closing_the_last_tile_offers_the_measurement_views() {
 }
 
 #[test]
-fn settings_only_offer_relevant_shortcuts_and_resize_dismisses_the_menu() {
+fn settings_only_offer_relevant_shortcuts_and_stay_open_across_resizes() {
     let (cx, window, mut ui) = setup();
 
     click(&mut ui, "settings");
@@ -176,6 +176,8 @@ fn settings_only_offer_relevant_shortcuts_and_resize_dismisses_the_menu() {
     cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
     cx.run_until_parked();
 
+    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("Show status bar shortcuts").is_none());
     ui.simulate_keystrokes("enter");
     ui.simulate_event(gpui::KeyUpEvent {
@@ -607,13 +609,23 @@ fn one_click_displays_both_traces_even_at_minimum_size() {
         assert!(bounds.size.height > px(150.));
         assert_eq!(bounds, ui.debug_bounds(tile).unwrap());
     }
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
+
     let calibration = ui.debug_bounds("calibration").unwrap();
     assert!(calibration.top() >= ui.debug_bounds("pane-impulse").unwrap().bottom());
     ui.simulate_mouse_move(calibration.center(), None, Default::default());
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    assert!(ui.debug_bounds("calibration-details").is_some());
+
+    let tooltip = ui.debug_bounds("calibration-details").unwrap();
+    assert!(
+        (tooltip.right() - calibration.center().x).abs() <= px(2.),
+        "{tooltip:?} {calibration:?}"
+    );
+    assert!(tooltip.bottom() <= calibration.center().y);
 }
 
 #[test]
@@ -698,4 +710,141 @@ fn editing_capture_in_a_layout_copy_updates_the_shared_setup() {
     assert!(ui.debug_bounds("magnitude").is_some());
     click(&mut ui, "layout-1");
     assert!(ui.debug_bounds("impulse").is_some());
+}
+
+#[test]
+fn the_painted_cursor_follows_clicks_across_display_scales() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        for scale in [1., 1.25, 1.5, 2.] {
+            ui.simulate_scale_factor_change(scale);
+            cx.run_until_parked();
+            let plot = ui.debug_bounds("magnitude").unwrap();
+            let target = gpui::point(plot.right() - px(61.5), plot.center().y);
+
+            ui.simulate_click(target, Default::default());
+
+            let cursor =
+                ui.update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
+            let expected = target.x.scale(scale).0;
+            assert!(
+                (cursor - expected).abs() <= 1.,
+                "{scale}x at {size:?}: {cursor} vs {expected}"
+            );
+        }
+    }
+}
+
+// GPUI may put a pane with rounded corners in its own layer.
+fn cursor_x(scene: &gpui::Scene) -> Option<f32> {
+    let color = gpui::rgba(audio_toolkit_theme::THEME.plot.cursor_rgba).into();
+    scene
+        .quads
+        .iter()
+        .find(|quad| quad.background.as_solid() == Some(color))
+        .map(|quad| quad.bounds.center().x.0)
+        .or_else(|| {
+            scene
+                .layers
+                .frames
+                .iter()
+                .find_map(|layer| cursor_x(layer.content.scene()?))
+        })
+}
+
+#[test]
+fn tile_menus_follow_the_header_when_a_display_move_changes_the_viewport() {
+    for trigger in ["actions-impulse", "name-impulse"] {
+        let (cx, window, mut ui) = setup();
+        click(&mut ui, trigger);
+
+        let scale = 1.25;
+        ui.simulate_scale_factor_change(scale);
+        cx.simulate_window_resize(window.into(), shell::default_window_size());
+        cx.run_until_parked();
+
+        let button = ui.debug_bounds(trigger).unwrap();
+        let popup = ui.debug_bounds("popup-menu").unwrap();
+        let button = button.to_device_pixels(scale);
+        let popup = popup.to_device_pixels(scale);
+        let gap = if trigger == "actions-impulse" {
+            popup.right() - button.right()
+        } else {
+            popup.left() - button.left()
+        };
+        assert!(gap.0.abs() <= 1, "{button:?} {popup:?}");
+        assert!((0..=4).contains(&(popup.top() - button.bottom()).0));
+        ui.simulate_keystrokes("escape");
+        assert!(ui.debug_bounds("popup-menu").is_none());
+    }
+}
+
+#[test]
+fn a_narrower_display_keeps_an_open_range_usable_and_restores_shortcuts() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    for _ in 0..2 {
+        click(&mut ui, "actions-magnitude");
+        click(&mut ui, "Duplicate to right");
+    }
+    click(&mut ui, "range");
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), size(px(1300.), px(800.)));
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width <= px(215.));
+    assert!(ui.debug_bounds("range-options").is_some());
+    ui.simulate_keystrokes("escape c");
+    assert!(ui.debug_bounds("range-options").is_none());
+    assert!(cx.read(|cx| window.read(cx).unwrap().project.busy()));
+}
+
+#[test]
+fn the_divider_stays_under_the_pointer_on_a_smaller_display() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    let start = ui.debug_bounds("divider-Project").unwrap().center();
+    let end = start + gpui::point(px(100.), px(0.));
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), shell::minimum_window_size());
+    cx.run_until_parked();
+    ui.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+
+    let divider = ui.debug_bounds("divider-Project").unwrap();
+    assert!(
+        (divider.center().x - end.x).abs() <= px(1.),
+        "{divider:?} vs {end:?}"
+    );
+    ui.simulate_keystrokes("ctrl-z");
+    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.tiling().can_undo()));
+}
+
+#[test]
+fn playback_peak_uses_the_moved_track_during_a_drag() {
+    let (cx, window, mut ui) = setup();
+    let start = ui.debug_bounds("peak").unwrap().center();
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    let midpoint = ui.debug_bounds("peak").unwrap().center();
+    ui.simulate_mouse_move(midpoint, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(midpoint, gpui::MouseButton::Left, Default::default());
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup().sweep.peak_dbfs),
+        -33.
+    );
 }

@@ -5,18 +5,13 @@ use crate::{
 use gpui::{prelude::*, Context, Div, Window};
 
 impl AudioToolkitApp {
-    pub(crate) fn cursor_surface(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
-        audio_toolkit_plots::cursor_surface(
-            self.comparison.pinned,
-            move |x| rect.x_fraction(x.into()),
-            cx,
-            |this, hz, pinned, cx| {
-                this.edit(cx, |c| {
-                    c.cursor_hz = hz;
-                    c.pinned = pinned;
-                });
-            },
-        )
+    pub(crate) fn cursor_surface(&self, cx: &mut Context<Self>) -> Div {
+        audio_toolkit_plots::cursor_surface(self.comparison.pinned, cx, |this, hz, pinned, cx| {
+            this.edit(cx, |c| {
+                c.cursor_hz = hz;
+                c.pinned = pinned;
+            });
+        })
     }
 
     pub(crate) fn pane(
@@ -43,7 +38,7 @@ impl AudioToolkitApp {
                     )
                     .into_any_element(),
                 };
-                frame.child(self.cursor_surface(rect, cx).size_full().child(graph))
+                frame.child(self.cursor_surface(cx).size_full().child(graph))
             }
             Pane::Impulse => frame.child(plots::impulse_plot(
                 &self.comparison,

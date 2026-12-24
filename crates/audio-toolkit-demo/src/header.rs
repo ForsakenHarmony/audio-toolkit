@@ -11,7 +11,7 @@ use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 impl AudioToolkitApp {
     pub(crate) fn header(&self, head: Div, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> Div {
-        if rect.w <= COMPACT_WIDTH {
+        if rect.w <= COMPACT_WIDTH && !self.has_open_dropdown(tile.id) {
             return head.child(div().flex_1());
         }
         let pane = tile.pane;
@@ -126,7 +126,7 @@ impl AudioToolkitApp {
                     ))
                 })
                 .child(div().flex_1())
-                .when(rect.w > 218., |s| {
+                .when(rect.w > 218. || self.has_open_dropdown(id), |s| {
                     s.child(self.dropdown(
                         id,
                         Dropdown::new("duration", "Impulse time range", LABELS, selected),

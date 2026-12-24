@@ -43,15 +43,7 @@ impl MeasurementWorkspace {
         audio_toolkit_ui::init(cx);
         let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
         window.set_window_title(&workspace.title());
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
-        // A sweep can finish while a transient control such as Stop has focus.
-        cx.on_focus_lost(window, |_, window, cx| {
-            if let Some(target) = window.focus_lost_restore_target(cx) {
-                target.focus(window, cx);
-            }
-        })
-        .detach();
+        let focus = shell::workspace_focus(window, cx);
         cx.bind_keys([
             KeyBinding::new(
                 "cmd-z",
@@ -64,22 +56,12 @@ impl MeasurementWorkspace {
                 Some("Measurement && !TitleMenu"),
             ),
         ]);
-        cx.observe_window_bounds(window, |this, window, cx| {
-            this.audio.menu = None;
-            let dragging = this.tiling_mut().cancel_drag();
-            if dragging || this.menu.is_some() || this.dropdown.is_some() || this.drag.is_some() {
-                this.dismiss_menu();
-                window.focus(&this.focus, cx);
-                cx.notify();
-            }
-        })
-        .detach();
 
         let project = Project::default();
         Self {
             focus,
             workspace,
-            title: TitleBar::new(window, cx),
+            title: TitleBar::new(cx),
             menu: None,
             show_shortcuts: true,
             meters: cx.new(|cx| LevelMeters::new(&[project.setup().input], cx)),
@@ -245,7 +227,7 @@ impl Render for MeasurementWorkspace {
             .busy()
             .then(|| progress.map_or_else(|| self.project.status(), capture_status));
         let root = shell::root(div());
-        let root = if let Some(drag) = self.drag {
+        let root = if let Some(drag) = self.drag.clone() {
             drag.track(root, cx, Self::set_level, |this| this.drag = None)
         } else {
             root
@@ -256,7 +238,7 @@ impl Render for MeasurementWorkspace {
         let tiles = surface(
             self,
             viewport,
-            |panes| {
+            |_, panes| {
                 project_visible = panes.iter().any(|(tile, _)| tile.pane == View::Project);
                 inspector_visible = panes.iter().any(|(tile, _)| tile.pane == View::Inspector);
                 div()
@@ -278,7 +260,7 @@ impl Render for MeasurementWorkspace {
                 },
             )
             .child(self.titlebar(true, window, cx))
-            .child(tiles.when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())))
+            .child(tiles)
             .child(self.footer(inspector_visible, project_visible, activity, cx))
     }
 }

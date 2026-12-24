@@ -192,7 +192,7 @@ impl AudioToolkitApp {
     pub(crate) fn history_view(&self, id: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
         let history = &self.history;
         let plot = self
-            .cursor_surface(rect, cx)
+            .cursor_surface(cx)
             .flex_1()
             .relative()
             .overflow_hidden()

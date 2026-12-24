@@ -73,16 +73,7 @@ impl Menu {
 }
 
 impl Menus {
-    pub(super) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        cx.observe_window_bounds(window, |this, window, cx| {
-            if this.open.take().is_some() {
-                if let Some(previous) = this.previous.take() {
-                    window.focus(&previous, cx);
-                }
-                cx.notify();
-            }
-        })
-        .detach();
+    pub(super) fn new(cx: &mut gpui::Context<Self>) -> Self {
         Self {
             open: None,
             focus: cx.focus_handle(),

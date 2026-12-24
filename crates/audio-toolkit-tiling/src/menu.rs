@@ -3,13 +3,13 @@ use audio_toolkit_ui::{MenuSpec, PopupMenu};
 use gpui::{AnyView, AppContext, Context, Focusable, Window};
 
 pub struct OpenMenu {
-    pub trigger: Option<MenuTrigger>,
-    pub view: AnyView,
+    pub(crate) trigger: MenuTrigger,
+    pub(crate) view: AnyView,
 }
 
 impl OpenMenu {
     pub fn new<H: Host, A: Copy + 'static>(
-        trigger: Option<MenuTrigger>,
+        trigger: MenuTrigger,
         spec: MenuSpec<A>,
         run: impl Fn(&mut H, A, &mut Context<H>) + 'static,
         window: &mut Window,

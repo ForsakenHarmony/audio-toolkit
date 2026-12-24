@@ -267,7 +267,7 @@ fn changing_rate_rechecks_the_chosen_channel_without_replacing_it() {
 }
 
 #[test]
-fn resizing_dismisses_the_dropdown_but_keeps_the_device() {
+fn resizing_keeps_the_output_dropdown_open_until_an_outside_click() {
     let (cx, window, mut ui) = setup();
     select_hardware(&cx, &mut ui);
     click(&mut ui, "output");
@@ -275,6 +275,10 @@ fn resizing_dismisses_the_dropdown_but_keeps_the_device() {
 
     cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
     cx.run_until_parked();
+
+    assert!(ui.debug_bounds("output-option-1").is_some());
+    click(&mut ui, "title-drag-space");
+    assert!(ui.debug_bounds("output-option-1").is_none());
 
     let devices = cx.read(|cx| window.read(cx).unwrap().project.setup().devices);
     assert!(matches!(
@@ -286,7 +290,6 @@ fn resizing_dismisses_the_dropdown_but_keeps_the_device() {
             separate: false,
         })
     ));
-    assert!(ui.debug_bounds("output-option-1").is_none());
 }
 
 #[test]
@@ -716,5 +719,38 @@ fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
         click(&mut ui, "capture-sweep");
         assert!(ui.debug_bounds("stop-sweep").is_none());
         assert!(ui.debug_bounds("pipewire-warning").is_some());
+    }
+}
+
+#[test]
+fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        click(&mut ui, "project-rate");
+        ui.simulate_keystrokes("down");
+
+        for scale in [1., 1.25, 1.5, 2., 1.5, 1.25, 1.] {
+            ui.simulate_scale_factor_change(scale);
+            cx.run_until_parked();
+            // Windows can report the move first and the whole-pixel client size later.
+            let rounded = size.to_device_pixels(scale).to_pixels(scale);
+            cx.simulate_window_resize(window.into(), rounded);
+            cx.run_until_parked();
+
+            let field = ui.debug_bounds("project-rate").unwrap();
+            let list = ui.debug_bounds("project-rate-options").unwrap();
+            assert!((list.right() - field.right()).abs() <= px(1. / scale));
+            assert!(list.top() >= field.bottom());
+        }
+
+        ui.simulate_keystrokes("enter escape");
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
+            44_100
+        );
     }
 }

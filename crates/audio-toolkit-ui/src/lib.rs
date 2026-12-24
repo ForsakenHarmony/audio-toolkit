@@ -34,7 +34,7 @@ pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
 pub use navigation::Navigation;
 pub use popover::preview_popover;
 pub use popup_menu::{
-    menu_chevron, menu_row, menu_surface, menu_trigger, MenuItem, MenuSpec, PopupMenu,
+    menu_chevron, menu_row, menu_surface, menu_trigger, popup_at, MenuItem, MenuSpec, PopupMenu,
 };
 pub use scale::{Linear, Logarithmic, Scale};
 pub use scroll::{scrollable, tracked_scrollable};

@@ -42,8 +42,9 @@ impl MeasurementWorkspace {
                     .unwrap(),
             )
         };
-        let legend = self.legend(tile.pane, width);
-        head.child(legend).when(width > 215., |head| {
+        let show_scale = width > 215. || self.has_open_dropdown(tile.id);
+        let legend = self.legend(tile.pane, width, show_scale);
+        head.child(legend).when(show_scale, |head| {
             head.child(self.dropdown(
                 tile.id,
                 scale,
@@ -62,7 +63,7 @@ impl MeasurementWorkspace {
         })
     }
 
-    fn legend(&self, pane: View, width: f32) -> Div {
+    fn legend(&self, pane: View, width: f32, show_scale: bool) -> Div {
         let legend = row()
             .flex_1()
             .min_w_0()
@@ -85,7 +86,7 @@ impl MeasurementWorkspace {
 
         // Reserve the tile title, scale and actions. Drop readings before
         // abbreviating names, then reserve space for the overflow count.
-        let available = (width - if width > 215. { 185. } else { 105. }).max(48.);
+        let available = (width - if show_scale { 185. } else { 105. }).max(48.);
         let values = count as f32 * 135. <= available;
         let compact = count as f32 * 78. > available;
         let limit = if count as f32 * 48. > available {

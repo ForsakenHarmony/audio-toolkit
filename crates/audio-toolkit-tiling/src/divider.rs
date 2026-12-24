@@ -7,8 +7,8 @@ use gpui::{
 
 #[derive(Clone, Copy)]
 pub(crate) struct Resize {
-    divider: Divider,
-    start: Point<Pixels>,
+    pub(crate) id: SplitId,
+    offset: Point<Pixels>,
     moved: bool,
 }
 
@@ -22,10 +22,7 @@ fn cursor(axis: Axis) -> CursorStyle {
 impl<H: Host> Dividers for H {}
 pub(crate) trait Dividers: Host {
     fn divider(&self, divider: Divider, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let moving = self
-            .tiling()
-            .resize
-            .is_some_and(|r| r.divider.id == divider.id);
+        let moving = self.tiling().resize.is_some_and(|r| r.id == divider.id);
         // Extend the hit target two pixels into each neighbor, leaving the painted gutter unchanged.
         let (dx, dy) = match divider.axis {
             Axis::X => (2., 0.),
@@ -60,8 +57,8 @@ pub(crate) trait Dividers: Host {
                             .edit_layout(|layout| layout.reset_divider(divider));
                     } else {
                         this.tiling_mut().resize = Some(Resize {
-                            divider,
-                            start: event.position,
+                            id: divider.id,
+                            offset: event.position - gpui::point(px(rect.x), px(rect.y)),
                             moved: false,
                         });
                     }
@@ -71,18 +68,18 @@ pub(crate) trait Dividers: Host {
     }
 
     /// Keep the drag active without sending pointer events to neighboring panes.
-    fn resize_layer(&self, resize: Resize, viewport: Viewport, cx: &mut Context<Self>) -> Div {
+    fn resize_layer(&self, divider: Divider, viewport: Viewport, cx: &mut Context<Self>) -> Div {
         viewport
             .drag_layer()
-            .cursor(cursor(resize.divider.axis))
+            .cursor(cursor(divider.axis))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.dragging() {
                     let tiling = this.tiling_mut();
                     let Some(active) = &mut tiling.resize else {
                         return;
                     };
-                    let delta = event.position - active.start;
-                    let divider = active.divider;
+                    let origin = gpui::point(px(divider.rect.x), px(divider.rect.y));
+                    let delta = event.position - active.offset - origin;
                     let previous = (!active.moved).then(|| tiling.layout.clone());
                     let changed = tiling.layout.resize(
                         divider,

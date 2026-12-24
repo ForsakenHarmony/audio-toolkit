@@ -7,6 +7,11 @@ pub trait DropdownHost: Host {
     fn open_dropdown(&self) -> Option<&(TileId, OpenDropdown)>;
     fn set_dropdown(&mut self, menu: Option<(TileId, OpenDropdown)>);
 
+    /// A compact header still needs its active trigger for focus and dismissal.
+    fn has_open_dropdown(&self, tile: TileId) -> bool {
+        self.open_dropdown().is_some_and(|(id, _)| *id == tile)
+    }
+
     /// Keep focus on the trigger while moving through the options. Commit only
     /// on a click, Enter or Space, so Escape always restores the prior value.
     fn dropdown(

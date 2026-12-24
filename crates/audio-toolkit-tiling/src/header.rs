@@ -1,6 +1,6 @@
 use crate::{
     tile_menu::{MenuTrigger, TileMenu},
-    Host, Pane, Rect, Tile, Viewport, TILE_HEADER_HEIGHT,
+    Host, Pane, Rect, Tile, TILE_HEADER_HEIGHT,
 };
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::menu_chevron;
@@ -48,13 +48,7 @@ fn grip() -> Div {
 
 impl<H: Host> Header for H {}
 pub(crate) trait Header: Host {
-    fn header(
-        &self,
-        tile: Tile<Self::Pane>,
-        rect: Rect,
-        viewport: Viewport,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn header(&self, tile: Tile<Self::Pane>, rect: Rect, cx: &mut Context<Self>) -> Div {
         let pane = tile.pane;
         let id = tile.id;
         let active = self.tiling().layout().focused == Some(id);
@@ -77,7 +71,9 @@ pub(crate) trait Header: Host {
                     }),
                 )
             });
-        let picking = self.menu_open(MenuTrigger::Picker(id));
+        let picking = self
+            .menu()
+            .is_some_and(|m| matches!(m.trigger, MenuTrigger::Picker(tile) if tile == id));
         let name = row()
             .id(("name", id.0))
             .debug_selector(move || format!("name-{}", pane.key()))
@@ -93,7 +89,7 @@ pub(crate) trait Header: Host {
             name,
             format!("{} tile type", pane.name()),
             picking,
-            move |this, _, window, cx| this.open_picker(tile, rect, viewport, window, cx),
+            move |this, _, window, cx| this.open_picker(tile, window, cx),
             cx,
         );
         let head = row()
@@ -110,7 +106,7 @@ pub(crate) trait Header: Host {
                 gpui::MouseButton::Right,
                 cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    this.open_tile_menu(tile, e.position, false, window, cx);
+                    this.open_tile_menu(tile, Some(e.position), false, window, cx);
                 }),
             )
             .on_mouse_down(
@@ -124,6 +120,6 @@ pub(crate) trait Header: Host {
                 }),
             );
         self.header_controls(head, tile, rect, cx)
-            .child(self.tile_actions(tile, rect, viewport, cx))
+            .child(self.tile_actions(tile, cx))
     }
 }

@@ -136,7 +136,7 @@ impl AudioToolkitApp {
                         })),
                 )
             })
-            .when(width > 215., |s| {
+            .when(width > 215. || self.has_open_dropdown(tile.id), |s| {
                 s.child(self.dropdown(
                     tile.id,
                     scale,
