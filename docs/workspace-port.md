@@ -18,7 +18,7 @@ Measurement and the comparison demo share these controls. Names and layouts last
 
 Run `cargo run` from the repository root. Measurement opens with **Project** and **Inspector** on the left, empty Magnitude and Impulse plots in the center and **Capture** on the right. Choose **No project → New project…** to name the project.
 
-Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Keep **Fake audio** selected to try a sweep without playing sound.
+Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Keep **Fake audio** selected to try a sweep without playing sound. On Linux, check the [experimental PipeWire route](audio-devices.md#native-pipewire-on-linux) before enabling playback.
 
 1. Check the playback peak, then choose **Capture sweep** to run a five-second logarithmic sweep. With **Fake audio**, you can also press **C**. The simulated filtered return adds 10 ms of delay.
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.

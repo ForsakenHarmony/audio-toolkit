@@ -15,6 +15,12 @@ futures-channel = "0.3"
 rtrb = "0.4"
 thiserror = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", features = ["pipewire"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+pollster = "1"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_Devices_DeviceAndDriverInstallation"] }
 windows-collections = "0.3"

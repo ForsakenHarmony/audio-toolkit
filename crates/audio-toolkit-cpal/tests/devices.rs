@@ -16,6 +16,7 @@ fn device(id: &str) -> Device {
     Device {
         id: id.into(),
         name: "USB Audio".into(),
+        pipewire: None,
         alsa: Some(Default::default()),
         wasapi: None,
         interface: InterfaceType::Usb,
@@ -28,6 +29,50 @@ const CHANNELS: RequiredChannels = RequiredChannels {
     highest_input: 1,
     highest_output: 0,
 };
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "CI supplies isolated ALSA and PipeWire configurations"]
+fn alsa_discovery_and_pipewire_rescan() {
+    use std::{process::Command, thread, time::Duration};
+
+    let discover = || pollster::block_on(audio_toolkit_cpal::devices::discover()).unwrap();
+    let hosts = discover();
+
+    let pipewire = hosts.iter().find(|h| h.name == "PipeWire").unwrap();
+    assert!(pipewire.devices.is_empty());
+    assert!(!pipewire.warnings.is_empty());
+    let alsa = hosts.iter().find(|h| h.name == "ALSA").unwrap();
+    assert!(alsa.warnings.is_empty(), "{:?}", alsa.warnings);
+    // The test configuration maps this ID to a null PCM. Exercise both
+    // capability queries without requiring physical hardware on the runner.
+    let fixture = alsa
+        .devices
+        .iter()
+        .find(|d| d.id == "hw:CARD=AtkFixture,DEV=0")
+        .unwrap();
+    assert!(!fixture.input.as_ref().unwrap().is_empty());
+    assert!(!fixture.output.as_ref().unwrap().is_empty());
+
+    // Keep the same process so a cached negative socket lookup is observable.
+    let mut server = Command::new("pipewire").spawn().unwrap();
+    let sink = (0..50).find_map(|_| {
+        thread::sleep(Duration::from_millis(100));
+        discover()
+            .into_iter()
+            .find(|host| host.name == "PipeWire")?
+            .devices
+            .into_iter()
+            .find(|device| device.id == "atk-test-sink")
+    });
+    let _ = server.kill();
+    server.wait().unwrap();
+
+    let sink = sink.expect("rescan should discover the PipeWire sink");
+    // Virtual sinks are discoverable but never eligible for a sweep.
+    assert!(sink.output.unwrap().is_empty());
+    assert!(sink.input.unwrap().is_empty());
+}
 
 #[test]
 fn shared_device_preserves_the_requested_rate_and_stream_capabilities() {
@@ -338,6 +383,72 @@ fn higher_precision_cannot_displace_a_usable_period() {
     let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
 
     assert_eq!(route.input.sample_format(), SampleFormat::I16);
+}
+
+#[test]
+fn pipewire_names_alone_never_authorize_a_pair_or_sink_monitor() {
+    let source = "alsa_input.usb-interface";
+    let sink = "alsa_output.usb-interface";
+    let host = Host::new("PipeWire", vec![device(source), device(sink)]);
+
+    for input in [source, sink] {
+        let error = host.route(input, sink, 48_000, CHANNELS).unwrap_err();
+
+        assert_eq!(error, RouteError::UnverifiedPipeWire);
+    }
+}
+
+#[test]
+fn experimental_pipewire_requires_a_source_and_sink_on_one_direct_card() {
+    use audio_toolkit_cpal::devices::{DeviceDirection, PipeWireNode};
+    let mut host = split("PipeWire", "source", "sink");
+    host.devices[0].pipewire =
+        PipeWireNode::new(DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0");
+    host.devices[1].pipewire =
+        PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,1");
+
+    let route = host.route("source", "sink", 48_000, CHANNELS).unwrap();
+
+    assert_eq!(route.config.input_device, "source");
+    assert_eq!(route.config.output_device, "sink");
+    assert_eq!(
+        host.route("source", "sink", 96_000, CHANNELS),
+        Err(RouteError::PipeWireRate("Input", 96_000))
+    );
+
+    let original = host.devices[1].alsa.take();
+    assert_eq!(
+        host.route("source", "sink", 48_000, CHANNELS),
+        Err(RouteError::UnverifiedAlsa)
+    );
+    host.devices[1].alsa = original;
+
+    for id in ["input_default", "unknown", "sink.monitor"] {
+        host.devices[0].id = id.into();
+        assert_eq!(
+            host.route(id, "sink", 48_000, CHANNELS),
+            Err(RouteError::UnverifiedPipeWire)
+        );
+    }
+    host.devices[0].id = "source".into();
+    host.devices.push(device("source"));
+    assert_eq!(
+        host.route("source", "sink", 48_000, CHANNELS),
+        Err(RouteError::Device("Input"))
+    );
+    host.devices.pop();
+
+    for (direction, factory, path) in [
+        (DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,0"),
+        (DeviceDirection::Duplex, "api.alsa.pcm.source", "hw:2,0"),
+        (DeviceDirection::Input, "api.alsa.pcm.source", "hw:3,0"),
+        (DeviceDirection::Input, "api.alsa.pcm.source", "plug:hw:2,0"),
+        (DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0,1"),
+        (DeviceDirection::Input, "support.null-audio-sink", "hw:2,0"),
+    ] {
+        host.devices[0].pipewire = PipeWireNode::new(direction, factory, path);
+        assert!(host.route("source", "sink", 48_000, CHANNELS).is_err());
+    }
 }
 
 #[test]

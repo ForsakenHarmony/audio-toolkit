@@ -1,4 +1,4 @@
-use audio_toolkit_cpal::devices::{Capabilities, Device, Host};
+use audio_toolkit_cpal::devices::{Capabilities, Device, Host, RouteError};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{field, switch, Form};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
@@ -79,13 +79,15 @@ impl MeasurementWorkspace {
 
     pub(in crate::measurement) fn route_error(&self, selector: &'static str) -> Option<Div> {
         let error = self.project.setup.route(&self.audio.hosts).err()?;
-        Some(
-            div()
-                .debug_selector(move || selector.into())
-                .whitespace_normal()
-                .text_color(rgb(THEME.colors.accent))
-                .child(error.to_string()),
-        )
+        Some(Self::route_warning(error, selector))
+    }
+
+    pub(super) fn route_warning(error: RouteError, selector: &'static str) -> Div {
+        div()
+            .debug_selector(move || selector.into())
+            .whitespace_normal()
+            .text_color(rgb(THEME.colors.accent))
+            .child(error.to_string())
     }
 
     fn device(

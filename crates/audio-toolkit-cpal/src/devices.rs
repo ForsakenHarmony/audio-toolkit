@@ -3,15 +3,19 @@
 
 mod alsa;
 mod discovery;
+mod pipewire;
 mod wasapi;
 pub(crate) use alsa::card_dir;
 pub use alsa::AlsaConnection;
 pub use discovery::discover;
-pub(crate) use discovery::{input_layouts, output_layouts};
+pub(crate) use discovery::{host_ids, input_layouts, output_layouts};
+pub use pipewire::PipeWireNode;
 pub use wasapi::WasapiEndpoint;
 
 use cpal::SupportedStreamConfig;
-pub use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
+pub use cpal::{
+    DeviceDirection, InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange,
+};
 use thiserror::Error;
 
 use audio_toolkit_measurement::{DuplexConfig, RequiredChannels};
@@ -23,6 +27,7 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub interface: InterfaceType,
+    pub pipewire: Option<PipeWireNode>,
     pub wasapi: Option<WasapiEndpoint>,
     pub alsa: Option<AlsaConnection>,
     pub input: Capabilities,
@@ -36,7 +41,27 @@ impl Device {
         input: Capabilities,
         output: Capabilities,
     ) -> Self {
+        let pipewire = PipeWireNode::identify(id, description);
+        // Keep monitor channels and software nodes out of device pickers.
+        let (input, output) = if id.host().name() == "PipeWire" {
+            let allowed = |role| pipewire.is_some_and(|node| node.allows(role));
+            (
+                if allowed(pipewire::Role::Source) {
+                    input
+                } else {
+                    Ok(vec![])
+                },
+                if allowed(pipewire::Role::Sink) {
+                    output
+                } else {
+                    Ok(vec![])
+                },
+            )
+        } else {
+            (input, output)
+        };
         Self {
+            pipewire,
             id: id.id().to_owned(),
             name: description.name().to_owned(),
             interface: description.interface_type(),
@@ -44,7 +69,7 @@ impl Device {
             alsa: if id.host().name() == "ALSA" {
                 AlsaConnection::identify(id.id())
             } else {
-                None
+                pipewire.and_then(|node| AlsaConnection::for_card(&node.card()))
             },
             input,
             output,
@@ -59,8 +84,9 @@ pub struct Host {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
+    pipewire: Option<[PipeWireNode; 2]>,
     wasapi: Option<wasapi::Interface>,
     pub(crate) alsa: Option<AlsaConnection>,
     pub config: DuplexConfig,
@@ -96,6 +122,10 @@ pub enum RouteError {
     UnverifiedAlsa,
     #[error("CPAL cannot confirm that these {0} devices share one physical interface")]
     Ambiguous(String),
+    #[error("Choose a physical PipeWire input and output with direct ALSA paths. Try the Pro Audio profile.")]
+    UnverifiedPipeWire,
+    #[error("{0} is unavailable at {1} Hz on PipeWire. Match the graph and interface to the project rate, then rescan.")]
+    PipeWireRate(&'static str, u32),
     #[error("Playback loopback cannot serve as a WASAPI microphone input")]
     Loopback,
     #[error("Windows cannot confirm a shared interface. Choose both devices on one external USB audio interface.")]
@@ -137,6 +167,7 @@ impl Host {
         let input = self.device(input, "Input")?;
         let output = self.device(output, "Output")?;
 
+        let mut pipewire = None;
         let wasapi = match self.name.as_str() {
             "ALSA" => {
                 if alsa_card(&input.id)? != alsa_card(&output.id)? {
@@ -151,11 +182,23 @@ impl Host {
                 None
             }
             "WASAPI" => Some(wasapi::pair(input, output)?),
+            "PipeWire" => {
+                pipewire = Some(pipewire::pair(input, output)?);
+                None
+            }
             _ => return Err(RouteError::Ambiguous(self.name.clone())),
         };
 
-        let input_layout = select(&input.input, "Input", rate_hz, channels.highest_input)?;
-        let output_layout = select(&output.output, "Output", rate_hz, channels.highest_output)?;
+        let layout = |caps: &Capabilities, direction, index| {
+            select(caps, direction, rate_hz, index).map_err(|error| match error {
+                RouteError::Rate(side, rate) if pipewire.is_some() => {
+                    RouteError::PipeWireRate(side, rate)
+                }
+                other => other,
+            })
+        };
+        let input_layout = layout(&input.input, "Input", channels.highest_input)?;
+        let output_layout = layout(&output.output, "Output", channels.highest_output)?;
         // At −60 dBFS every sample truncates to silence in eight-bit PCM.
         if output_layout.sample_format().bits_per_sample() < 16 {
             return Err(RouteError::Capabilities(
@@ -166,6 +209,7 @@ impl Host {
 
         Ok(Route {
             wasapi,
+            pipewire,
             alsa: input.alsa,
             channels,
             config: DuplexConfig {

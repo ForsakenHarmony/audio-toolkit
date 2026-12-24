@@ -54,6 +54,10 @@ impl Connections {
             // Indirect plugins remain listed but cannot form a route.
             return true;
         };
+        self.matches_card(card, current)
+    }
+
+    pub(super) fn matches_card(&self, card: &str, current: Option<AlsaConnection>) -> bool {
         let before = card_dir(card).and_then(|name| self.0.get(&name).copied());
         before == current
     }
@@ -62,6 +66,10 @@ impl Connections {
 impl AlsaConnection {
     pub(crate) fn identify(id: &str) -> Option<Self> {
         let (card, _) = alsa_pcm(id).ok()?;
+        Self::for_card(card)
+    }
+
+    pub(super) fn for_card(card: &str) -> Option<Self> {
         Self::read(Path::new(CARDS), Path::new(NODES), card)
     }
 

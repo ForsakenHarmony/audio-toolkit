@@ -3,7 +3,7 @@ use audio_toolkit_measurement::{
     CaptureControl, CaptureError, Channel, Progress, SweepCapture, SweepCaptureSettings,
     SweepSettings,
 };
-use cpal::{InterfaceType, SupportedBufferSize, SupportedStreamConfigRange};
+use cpal::{DeviceDirection, InterfaceType, SupportedBufferSize, SupportedStreamConfigRange};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use super::*;
@@ -56,6 +56,7 @@ fn host_with_input(format: SampleFormat) -> Host {
         vec![Device {
             id: "usb".into(),
             name: "USB interface".into(),
+            pipewire: None,
             alsa: None,
             wasapi: None,
             interface: InterfaceType::Unknown,
@@ -83,6 +84,7 @@ enum Scenario {
     Stop,
     LatePlayback,
     StartFailure,
+    StreamLost(DeviceDirection, cpal::ErrorKind),
 }
 
 #[derive(Default)]
@@ -144,8 +146,14 @@ where
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
         let ready = Rc::new(RefCell::new(None));
-        let host = host_with_input(T::FORMAT);
-        CpalBackend::default()
+        let (host, backend) = if config.host == "PipeWire" {
+            let host = pipewire_host();
+            let route = host.route("source", "sink", RATE, STEREO).unwrap();
+            (host, CpalBackend::with_route(route))
+        } else {
+            (host_with_input(T::FORMAT), CpalBackend::default())
+        };
+        backend
             .open(&host, config, required, |_, layout, format, callbacks| {
                 assert_eq!(layout.sample_rate, RATE);
                 assert_eq!(layout.channels, 2);
@@ -171,11 +179,11 @@ where
                                 .take()
                                 .expect("output must start before capture");
                             match scenario {
-                                Scenario::Loopback | Scenario::StopDuringDrain => {
-                                    let stop = matches!(scenario, Scenario::StopDuringDrain)
-                                        .then_some(control);
+                                Scenario::Loopback
+                                | Scenario::StopDuringDrain
+                                | Scenario::StreamLost(..) => {
                                     *playback.borrow_mut() = Some(std::thread::spawn(move || {
-                                        loopback(input, output, last_sample, stop)
+                                        loopback(input, output, last_sample, control, scenario)
                                     }));
                                 }
                                 Scenario::Stop => control.stop(),
@@ -229,7 +237,8 @@ fn loopback<T: InputSample + cpal::Sample + cpal::FromSample<f32>>(
     mut input: buffers::Input,
     mut output: buffers::Output,
     last_sample: Option<T>,
-    stop_during_drain: Option<CaptureControl>,
+    control: CaptureControl,
+    scenario: Scenario,
 ) -> Vec<f32> {
     // At 1 kHz each frame is one millisecond. The DAC holds another ten frames.
     let mut data = vec![99.; OUTPUT_SAMPLES];
@@ -266,7 +275,17 @@ fn loopback<T: InputSample + cpal::Sample + cpal::FromSample<f32>>(
             input.capture(part, input_at(8000 + captured as u64));
             captured += part.len() / 2;
         }
-        if let Some(control) = stop_during_drain.as_ref().filter(|_| captured >= FRAMES) {
+        if let Scenario::StreamLost(direction, kind) = scenario {
+            if chunk.iter().any(|sample| *sample != 0.) {
+                match direction {
+                    DeviceDirection::Input => input.error_callback()(kind.into()),
+                    DeviceDirection::Output => output.error_callback()(kind.into()),
+                    _ => unreachable!(),
+                }
+                break;
+            }
+        }
+        if matches!(scenario, Scenario::StopDuringDrain) && captured >= FRAMES {
             // Stall the DAC with silence still queued until the last input is visible.
             while matches!(control.progress(), Progress::Recording { frames, total } if frames < total)
             {
@@ -281,15 +300,19 @@ fn loopback<T: InputSample + cpal::Sample + cpal::FromSample<f32>>(
 }
 
 pub(super) fn sweep() -> SweepCapture {
+    sweep_on(DuplexConfig {
+        rate_hz: RATE,
+        ..request()
+    })
+}
+
+fn sweep_on(stream: DuplexConfig) -> SweepCapture {
     let channel = Channel {
         index: 1,
         description: "Second".into(),
     };
     SweepCapture::new(SweepCaptureSettings {
-        stream: DuplexConfig {
-            rate_hz: RATE,
-            ..request()
-        },
+        stream,
         output: channel.clone(),
         inputs: vec![channel],
         sweep: SweepSettings {
@@ -301,7 +324,10 @@ pub(super) fn sweep() -> SweepCapture {
 
 #[test]
 fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
-    let job = sweep();
+    let route = pipewire_host()
+        .route("source", "sink", RATE, STEREO)
+        .unwrap();
+    let job = sweep_on(route.config.clone());
     let mut driver = Driver {
         control: Some(job.control()),
         ..Driver::<i32>::default()
@@ -311,7 +337,11 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
     let output = driver.playback.borrow_mut().take().unwrap().join().unwrap();
 
     assert_eq!(*driver.closed.borrow(), [Progress::Finishing; 2]);
+    assert_eq!(recording.config(), &route.config);
     assert_eq!(recording.inputs().len(), 1);
+    assert_eq!(recording.inputs()[0].channel.index, 1);
+    assert_eq!(recording.playback().output.index, 1);
+    assert_eq!(recording.playback().samples.len(), FRAMES);
     let samples = &recording.inputs()[0].samples;
     assert_eq!(samples.len(), FRAMES);
     assert!(samples[..EXPECTED_DELAY].iter().all(|&sample| sample == 0.));
@@ -439,6 +469,45 @@ fn stop_during_capture_closes_both_streams_without_draining() {
 }
 
 #[test]
+fn disconnect_or_stream_invalidation_discards_partial_input_and_closes_both_streams() {
+    for (direction, kind, operation) in [
+        (
+            DeviceDirection::Input,
+            cpal::ErrorKind::DeviceNotAvailable,
+            "record input",
+        ),
+        (
+            DeviceDirection::Output,
+            cpal::ErrorKind::StreamInvalidated,
+            "play output",
+        ),
+        (
+            DeviceDirection::Input,
+            cpal::ErrorKind::UnsupportedConfig,
+            "record input",
+        ),
+    ] {
+        let route = pipewire_host()
+            .route("source", "sink", RATE, STEREO)
+            .unwrap();
+        let job = sweep_on(route.config);
+        let mut driver = Driver {
+            control: Some(job.control()),
+            scenario: Scenario::StreamLost(direction, kind),
+            ..Driver::<i32>::default()
+        };
+
+        let result = job.run(&mut driver);
+        driver.playback.borrow_mut().take().unwrap().join().unwrap();
+
+        assert!(matches!(result, Err(CaptureError::Backend(CpalError {
+            failure: Failure::Native(failed, error), ..
+        })) if failed == operation && error.kind() == kind));
+        assert_eq!(driver.closed.borrow().len(), 2);
+    }
+}
+
+#[test]
 fn rechecks_the_route_before_opening_either_stream() {
     let backend = CpalBackend::default();
     let mut snapshot = host();
@@ -460,6 +529,18 @@ fn rechecks_the_route_before_opening_either_stream() {
     assert!(matches!(
         rate,
         Failure::Route(RouteError::Rate("Input", 192_000))
+    ));
+
+    let mut pipewire = host();
+    pipewire.name = "PipeWire".into();
+    let config = DuplexConfig {
+        host: pipewire.name.clone(),
+        ..request()
+    };
+
+    assert!(matches!(
+        rejected(&pipewire, &config),
+        Failure::Route(RouteError::UnverifiedPipeWire)
     ));
 
     snapshot.devices.push(host().devices.remove(0));
@@ -711,6 +792,51 @@ fn wasapi_includes_the_gap_between_input_and_output_callbacks_in_playback_covera
         stream.worker.send(&[]),
         Err(Failure::LatePlayback)
     ));
+}
+
+fn pipewire_host() -> Host {
+    use crate::devices::PipeWireNode;
+    let mut source = host().devices.remove(0);
+    source.id = "source".into();
+    source.pipewire = PipeWireNode::new(DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0");
+    source.output = Ok(vec![]);
+    let mut sink = host().devices.remove(0);
+    sink.id = "sink".into();
+    sink.pipewire = PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,1");
+    sink.input = Ok(vec![]);
+    Host::new("PipeWire", vec![source, sink])
+}
+
+#[test]
+fn pipewire_requires_a_pinned_route_and_rechecks_the_pcm_before_open() {
+    let mut host = pipewire_host();
+    let route = host.route("source", "sink", RATE, STEREO).unwrap();
+    let config = route.config.clone();
+    let reject = |backend: &CpalBackend, host: &Host| {
+        let result = backend.open(host, &config, STEREO, |_, _, _, _| -> Result<Handle, _> {
+            panic!("opened without confirmation")
+        });
+        assert!(matches!(
+            result,
+            Err(CpalError {
+                failure: Failure::RouteChanged,
+                ..
+            })
+        ));
+    };
+
+    reject(&CpalBackend::default(), &host);
+    let backend = CpalBackend::with_route(route);
+    let mut reconnected = pipewire_host();
+    for device in &mut reconnected.devices {
+        device.alsa = Some(Default::default());
+    }
+    reject(&backend, &reconnected);
+
+    host.devices[1].pipewire =
+        crate::devices::PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,2");
+
+    reject(&backend, &host);
 }
 
 #[test]

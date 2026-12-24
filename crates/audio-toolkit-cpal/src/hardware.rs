@@ -63,6 +63,8 @@ pub struct CpalBackend {
 impl CpalBackend {
     /// Pin the route from the current scan. Preparation must find the same
     /// devices, channels, connection and layouts before opening either stream.
+    /// For experimental PipeWire capture, first obtain manual confirmation
+    /// of the ports and rate. CPAL cannot verify the live links or conversion.
     pub fn with_route(route: Route) -> Self {
         Self {
             selected: Some(route),

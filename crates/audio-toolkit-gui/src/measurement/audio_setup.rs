@@ -1,4 +1,5 @@
 mod capabilities;
+mod pipewire;
 mod routing;
 #[cfg(test)]
 mod tests;
@@ -96,6 +97,7 @@ impl MeasurementWorkspace {
             return;
         }
         self.audio.menu = None;
+        self.project.confirm_pipewire(None);
         let scan = cx.background_spawn(discovery);
 
         // Start immediately, but don't flash a busy state for a fast probe.
@@ -114,10 +116,20 @@ impl MeasurementWorkspace {
             let _ = this.update(cx, |this, cx| {
                 // Replace the snapshot and invalidate indices in the same frame.
                 this.audio.pending = None;
-                if matches!(this.project.setup.devices, Devices::Hardware(_)) {
+                if let Devices::Hardware(devices) = this.project.setup.devices {
+                    // Host positions can change between scans. Preserve the host
+                    // by name or show Unavailable instead of selecting another.
+                    let hosts = result.as_deref().unwrap_or_default();
+                    let host = this
+                        .hardware_host(devices)
+                        .and_then(|old| hosts.iter().position(|h| h.name == old.name))
+                        .unwrap_or(hosts.len());
                     this.project
                         .setup
-                        .select_devices(Devices::Hardware(Hardware::default()));
+                        .select_devices(Devices::Hardware(Hardware {
+                            host,
+                            ..Hardware::default()
+                        }));
                     this.dropdown
                         .take_if(|(_, menu)| matches!(menu.id(), "input" | "output"));
                 }
@@ -166,7 +178,10 @@ impl MeasurementWorkspace {
                 self.audio.menu.as_ref(),
                 cx,
                 |this, menu| this.audio.menu = menu,
-                move |this, index, _| choose(this, index),
+                move |this, index, _| {
+                    choose(this, index);
+                    this.project.invalidate_changed_route();
+                },
             ),
         )
     }
@@ -271,6 +286,9 @@ impl MeasurementWorkspace {
             if let Some(host) = self.hardware_host(devices) {
                 panel = panel
                     .child(self.device_fields(host, devices, &form, cx))
+                    .when(host.name == "PipeWire", |panel| {
+                        panel.child(self.pipewire_consent(devices, &form, cx))
+                    })
                     .child(capabilities::capabilities(
                         host,
                         devices.input,

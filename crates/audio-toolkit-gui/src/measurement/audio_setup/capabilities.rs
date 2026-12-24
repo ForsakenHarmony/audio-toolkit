@@ -19,8 +19,13 @@ pub(super) fn capabilities(
         .collect();
     let mut details = div().flex().flex_col();
     if !rows.is_empty() {
-        let height = rows.len().min(7) as f32 * 18.;
-        details = details.child(form.heading("Supported formats")).child(
+        let (title, limit) = if host.name == "PipeWire" {
+            ("Reported stream formats", 4)
+        } else {
+            ("Supported formats", 7)
+        };
+        let height = rows.len().min(limit) as f32 * 18.;
+        details = details.child(form.heading(title)).child(
             form.group()
                 .child(
                     columns(["I/O", "Ch", "Format", "Rate (Hz)", "Buffer (frames)"])

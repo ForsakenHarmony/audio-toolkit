@@ -614,3 +614,107 @@ fn a_rescan_blocks_capture_on_the_old_device_list() {
         "Idle"
     );
 }
+
+#[test]
+fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        for id in [
+            "audio-host",
+            "audio-host-option-3",
+            "project-rate",
+            "project-rate-option-1",
+            "input-device",
+            "input-device-option-1",
+            "output-device",
+            "output-device-option-1",
+        ] {
+            click(&mut ui, id);
+        }
+        click(&mut ui, "project-rate");
+        click(&mut ui, "project-rate-option-2");
+        assert!(ui.debug_bounds("confirm-pipewire").is_none());
+        assert!(ui.debug_bounds("setup-route-error").is_some());
+        click(&mut ui, "project-rate");
+        click(&mut ui, "project-rate-option-1");
+        let consent = ui.debug_bounds("confirm-pipewire").unwrap();
+        assert!(consent.bottom() <= px(height));
+        assert!(ui.debug_bounds("audio-setup").unwrap().bottom() <= px(height));
+        ui.simulate_keystrokes("escape");
+        ui.simulate_keystrokes("c");
+        click(&mut ui, "capture-sweep");
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.status()),
+            "Idle"
+        );
+
+        for id in [
+            "input",
+            "input-option-1",
+            "output",
+            "output-option-2",
+            "audio-device",
+            "confirm-pipewire",
+        ] {
+            click(&mut ui, id);
+        }
+        ui.simulate_keystrokes("escape");
+        ui.simulate_keystrokes("c");
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.status()),
+            "Idle"
+        );
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            let measurement = project.measurement().unwrap();
+            let recording = measurement.source();
+            assert!((measurement.impulse_peak().unwrap().seconds - 0.01).abs() < 0.00003);
+            assert_eq!(recording.config().host, "PipeWire");
+            assert_eq!(recording.config().rate_hz, 44_100);
+            assert_eq!(recording.playback().output.index, 2);
+            assert_eq!(recording.inputs()[0].channel.index, 1);
+        });
+        assert!(ui.debug_bounds("pipewire-warning").is_some());
+        assert!(ui.debug_bounds("Requested buffer").is_some());
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_some());
+        ui.simulate_keystrokes("escape");
+        finish_capture(&cx);
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.sweeps().len()),
+            1
+        );
+
+        for id in ["output", "output-option-0", "output", "output-option-2"] {
+            click(&mut ui, id);
+        }
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_none());
+        for id in ["audio-device", "confirm-pipewire", "rescan"] {
+            click(&mut ui, id);
+        }
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("confirm-pipewire").is_none());
+        assert!(ui.debug_bounds("input-device").is_some());
+        assert!(ui.debug_bounds("output-device").is_some());
+        cx.read(|cx| {
+            let view = window.read(cx).unwrap();
+            let Devices::Hardware(devices) = view.project.setup.devices else {
+                panic!("host lost")
+            };
+            assert_eq!(view.hardware_host(devices).unwrap().name, "PipeWire");
+            assert_eq!((devices.input, devices.output), (None, None));
+        });
+        ui.simulate_keystrokes("escape");
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_none());
+        assert!(ui.debug_bounds("pipewire-warning").is_some());
+    }
+}

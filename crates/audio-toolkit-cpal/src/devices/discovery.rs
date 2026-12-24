@@ -11,7 +11,17 @@ use super::{alsa::Connections, alsa_card, Capabilities, Device, Host};
 /// Return a snapshot without running any driver calls on the caller's executor.
 /// Dropping the future stops waiting, but cannot interrupt a driver call.
 pub async fn discover() -> io::Result<Vec<Host>> {
-    on_worker(|| cpal::available_hosts().into_iter().map(scan).collect()).await
+    on_worker(|| host_ids().map(scan).collect()).await
+}
+
+pub(crate) fn host_ids() -> impl Iterator<Item = HostId> {
+    // CPAL caches the first PipeWire socket lookup in available_hosts().
+    // Try the native host on every rescan, including after server startup.
+    #[cfg(target_os = "linux")]
+    let hosts = [HostId::Alsa, HostId::PipeWire];
+    #[cfg(not(target_os = "linux"))]
+    let hosts = cpal::available_hosts();
+    hosts.into_iter()
 }
 
 async fn on_worker(query: impl FnOnce() -> Vec<Host> + Send + 'static) -> io::Result<Vec<Host>> {
@@ -30,7 +40,7 @@ async fn on_worker(query: impl FnOnce() -> Vec<Host> + Send + 'static) -> io::Re
 
 fn scan(id: HostId) -> Host {
     let mut snapshot = Host::new(id.name(), Vec::new());
-    let connections = (id.name() == "ALSA").then(Connections::before_scan);
+    let connections = matches!(id.name(), "ALSA" | "PipeWire").then(Connections::before_scan);
     match cpal::host_from_id(id).and_then(|host| host.devices()) {
         Err(error) => snapshot
             .warnings
@@ -62,7 +72,10 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
     });
 
     let device = Device::from_description(&id, &description, input, output);
-    if connections.is_some_and(|before| !before.matches(&device.id, device.alsa)) {
+    if connections.is_some_and(|before| match device.pipewire {
+        Some(node) => !before.matches_card(&node.card(), device.alsa),
+        None => !before.matches(&device.id, device.alsa),
+    }) {
         return Err(format!(
             "{id} changed during discovery. Choose Rescan in Audio setup."
         ));
@@ -72,11 +85,31 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
 
 type Layouts = Result<Vec<cpal::SupportedStreamConfigRange>, cpal::Error>;
 
+// CPAL 0.18.2 lists exact rates, including PipeWire graph rates and
+// WASAPI playback rates that could require conversion. Intersect those
+// lists with the node or mix rate on every scan and before opening I/O.
+#[cfg(any(windows, target_os = "linux", test))]
+pub(super) fn reported_rate_layouts(
+    rate: u32,
+    layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
+) -> Vec<cpal::SupportedStreamConfigRange> {
+    layouts
+        .filter(|layout| layout.min_sample_rate() == rate && layout.max_sample_rate() == rate)
+        .collect()
+}
+
 pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
     // A WASAPI render device may allow loopback recording. Only query its
     // playback formats, even if a future CPAL release exposes loopback formats.
     match direction {
         DeviceDirection::Output => Ok(Vec::new()),
+        #[cfg(target_os = "linux")]
+        _ if matches!(device.as_inner(), cpal::platform::DeviceInner::PipeWire(_)) => {
+            Ok(reported_rate_layouts(
+                device.default_input_config()?.sample_rate(),
+                device.supported_input_configs()?,
+            ))
+        }
         _ => device.supported_input_configs().map(Iterator::collect),
     }
 }
@@ -84,12 +117,19 @@ pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -
 pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
     match direction {
         DeviceDirection::Input => Ok(Vec::new()),
+        #[cfg(target_os = "linux")]
+        _ if matches!(device.as_inner(), cpal::platform::DeviceInner::PipeWire(_)) => {
+            Ok(reported_rate_layouts(
+                device.default_output_config()?.sample_rate(),
+                device.supported_output_configs()?,
+            ))
+        }
         #[cfg(windows)]
         DeviceDirection::Output
             if matches!(device.as_inner(), cpal::platform::DeviceInner::Wasapi(_)) =>
         {
             let rate = device.default_output_config()?.sample_rate();
-            Ok(super::wasapi::playback_layouts(
+            Ok(reported_rate_layouts(
                 rate,
                 device.supported_output_configs()?,
             ))
