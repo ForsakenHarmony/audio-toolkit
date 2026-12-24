@@ -904,6 +904,20 @@ fn settings_tabs_keep_keyboard_focus_when_switching_pages() {
     assert!(ui.debug_bounds("audio-host-option-0").is_some());
 }
 
+fn copy_project_to(ui: &mut VisualTestContext, target: &'static str) {
+    let copy = gpui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let left = gpui::MouseButton::Left;
+    let start = ui.debug_bounds("grip-project").unwrap().center();
+    ui.simulate_mouse_down(start, left, copy);
+    ui.simulate_mouse_move(start + gpui::point(px(12.), px(0.)), left, copy);
+    let end = ui.debug_bounds(target).unwrap().center();
+    ui.simulate_mouse_move(end, left, copy);
+    ui.simulate_mouse_up(end, left, copy);
+}
+
 #[test]
 fn zoomed_docking_preserves_room_for_both_plots() {
     let (cx, window, mut ui) = setup();
@@ -915,18 +929,8 @@ fn zoomed_docking_preserves_room_for_both_plots() {
     ] {
         click(&mut ui, id);
     }
-    let copy = gpui::Modifiers {
-        alt: true,
-        ..Default::default()
-    };
-    let left = gpui::MouseButton::Left;
     for _ in 0..2 {
-        let start = ui.debug_bounds("grip-project").unwrap().center();
-        ui.simulate_mouse_down(start, left, copy);
-        ui.simulate_mouse_move(start + gpui::point(px(12.), px(0.)), left, copy);
-        let end = ui.debug_bounds("dock-Outer(Left)").unwrap().center();
-        ui.simulate_mouse_move(end, left, copy);
-        ui.simulate_mouse_up(end, left, copy);
+        copy_project_to(&mut ui, "dock-Outer(Left)");
         let impulse = ui.debug_bounds("pane-impulse").unwrap();
         // The zero line spans the whole impulse plot, even without a recording.
         assert!(
@@ -961,10 +965,7 @@ fn zoomed_docking_preserves_room_for_both_plots() {
         ui.simulate_keystrokes("escape");
     }
     let start = ui.debug_bounds("divider-Controls").unwrap().center();
-    let end = start - gpui::point(px(10.), px(0.));
-    ui.simulate_mouse_down(start, left, Default::default());
-    ui.simulate_mouse_move(end, left, Default::default());
-    ui.simulate_mouse_up(end, left, Default::default());
+    drag_controls(&mut ui, -10.);
     assert!(ui.debug_bounds("divider-Controls").unwrap().center().x < start.x);
     let peak = ui.debug_bounds("peak").unwrap();
     assert!(peak.size.width > px(40.), "{peak:?}");
@@ -1069,4 +1070,29 @@ fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
     let after = resize(&mut ui, 1155.);
     assert!((after - before).abs() <= px(2.), "{before:?} to {after:?}");
     assert_eq!(resize(&mut ui, 1154.), before);
+}
+
+#[test]
+fn docking_on_controls_uses_the_new_split_minimum_after_zoom() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    drag_controls(&mut ui, -1000.);
+
+    copy_project_to(&mut ui, "divider-Controls");
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < px(350.));
+
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    cx.simulate_window_resize(window.into(), size(px(1200.), px(900.)));
+    cx.run_until_parked();
+
+    let plot = ui.debug_bounds("pane-magnitude").unwrap();
+    assert_eq!(plot.size.width, px(152. * 1.5));
 }

@@ -85,6 +85,7 @@ impl<P: Pane> Layout<P> {
         node.children[1] = branch(id, edge.axis, ratio, [Node::Leaf(tile), b]);
         let min = minimum(edge.axis);
         node.minimum = [min, 2. * min + GUTTER];
+        node.compact_minimum = None;
         node.size = SplitSize::Ratio(first / edge.span.max(1.));
         node.initial_size = node.size;
     }
