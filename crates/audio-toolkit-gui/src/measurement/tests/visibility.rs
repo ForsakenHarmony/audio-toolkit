@@ -123,13 +123,6 @@ fn narrow_copies_keep_warnings_and_rate_markers_clear_of_the_peak_and_eye() {
     assert!(ui.debug_bounds("impulse").is_none());
 }
 
-fn press_space(ui: &mut VisualTestContext) {
-    ui.simulate_keystrokes("space");
-    ui.simulate_event(gpui::KeyUpEvent {
-        keystroke: gpui::Keystroke::parse("space").unwrap(),
-    });
-}
-
 #[test]
 fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     let (cx, window, mut ui) = setup();
@@ -141,7 +134,14 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     click(&mut ui, "Duplicate below");
     click(&mut ui, "sweep-3");
 
-    ui.simulate_keystrokes("tab shift-tab shift-tab");
+    let controls = ui.debug_bounds("show-all").unwrap();
+    let last = ui.debug_bounds("sweep-3").unwrap();
+    scroll_project(&cx, &mut ui, last.center(), 60.);
+    assert!(ui.debug_bounds("eye-3").unwrap().top() >= controls.top());
+
+    ui.simulate_keystrokes("tab");
+    assert!(ui.debug_bounds("eye-3").unwrap().bottom() <= controls.top());
+    ui.simulate_keystrokes("shift-tab shift-tab");
     let eye = ui.debug_bounds("eye-1").unwrap();
     let tile = ui.debug_bounds("pane-project").unwrap();
     assert!(
@@ -151,7 +151,6 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
 
     // Returning to the tree must reveal its active descendant even when
     // the navigation key leaves the selection unchanged.
-    let controls = ui.debug_bounds("show-all").unwrap();
     for key in ["end", "shift-tab"] {
         assert!(ui.debug_bounds("sweep-3").unwrap().bottom() > controls.top());
         ui.simulate_keystrokes(key);
@@ -178,6 +177,15 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     press_space(&mut ui);
     assert!(ui.debug_bounds("impulse-sweep-1").is_none());
     assert!(ui.debug_bounds("impulse-sweep-2").is_some());
+
+    // Shift-Tab can leave the eye for the tree on that same sweep.
+    let first = ui.debug_bounds("sweep-1").unwrap();
+    scroll_project(&cx, &mut ui, first.center(), -60.);
+    assert!(ui.debug_bounds("sweep-1").unwrap().top() < first.top());
+
+    ui.simulate_keystrokes("shift-tab");
+    assert_eq!(ui.debug_bounds("sweep-1").unwrap(), first);
+    ui.simulate_keystrokes("tab");
 
     // Capture moves the selection and scrolls the old eye out of view.
     ui.simulate_keystrokes("c");

@@ -171,22 +171,23 @@ struct SelectionTree {
     viewport: TreeViewport,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct TreeViewport {
     selected: Option<usize>,
-    focused: Option<usize>,
+    focused: Option<(usize, gpui::WeakFocusHandle)>,
     height: f32,
     has_detail: bool,
 }
 
 impl TreeViewport {
-    fn reveal_after(self, previous: Self, keyboard: bool) -> Option<usize> {
+    fn reveal_after(&self, previous: &Self, keyboard: bool) -> Option<usize> {
+        let focused_row = self.focused.as_ref().map(|(index, _)| *index);
         if self.selected != previous.selected {
             self.selected
         } else if self.height < previous.height || (self.has_detail && !previous.has_detail) {
-            self.focused.or(self.selected)
+            focused_row.or(self.selected)
         } else if keyboard && self.focused != previous.focused {
-            self.focused
+            focused_row
         } else {
             None
         }
@@ -215,16 +216,18 @@ impl RenderOnce for SelectionTree {
                         selected_row = Some(handle.clone());
                     }
                     if handle.contains_focused(window, cx) {
-                        viewport.focused = Some(i + 1);
-                        focused_row = Some(handle.clone());
+                        focused_row = Some((i + 1, handle.clone()));
                     }
                     tree_branch(row).track_focus(handle)
                 }));
-        // A focused tree points at its active descendant. Tab can move to a
-        // different row's controls without changing that selection.
-        if tree_focus.is_focused(window) {
-            viewport.focused = viewport.selected;
-        }
+        // A focused tree points at its active descendant. Track the actual
+        // control too, since Tab can move between controls on the same row.
+        let focus_index = if tree_focus.is_focused(window) {
+            viewport.selected
+        } else {
+            focused_row.as_ref().map(|(index, _)| *index)
+        };
+        viewport.focused = focus_index.zip(window.focused(cx).map(|handle| handle.downgrade()));
         let state = window.use_state(cx, |_, _| {
             (
                 ScrollHandle::new(),
@@ -232,16 +235,16 @@ impl RenderOnce for SelectionTree {
             )
         });
         let (scroll, previous) = state.read(cx);
-        let previous = previous.replace(viewport);
-        if let Some(index) = viewport.reveal_after(previous, window.last_input_was_keyboard()) {
+        let previous = previous.replace(viewport.clone());
+        if let Some(index) = viewport.reveal_after(&previous, window.last_input_was_keyboard()) {
             scroll.scroll_to_item(index);
         }
         let scroll = scroll.clone();
 
         // The tree reports its active descendant to screen readers. A row is
         // only a focus group for its controls. Leave an old control on capture.
-        if let Some(row) = focused_row
-            .filter(|row| row.is_focused(window) || previous.selected != viewport.selected)
+        if let Some((_, row)) = focused_row
+            .filter(|(_, row)| row.is_focused(window) || previous.selected != viewport.selected)
         {
             let tree = tree_focus.clone();
             window.defer(cx, move |window, cx| {

@@ -114,8 +114,7 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
     }
 }
 
-#[test]
-fn retry_click_keeps_a_partially_scrolled_row_still_until_mouse_up() {
+fn split_project_with_failed_sweeps() -> (TestAppContext, VisualTestContext) {
     let (mut cx, window, mut ui) = setup();
     window
         .update(&mut cx, |view, _, cx| {
@@ -132,16 +131,31 @@ fn retry_click_keeps_a_partially_scrolled_row_still_until_mouse_up() {
     click(&mut ui, "Duplicate below");
     click(&mut ui, "sweep-7");
     ui.simulate_keystrokes("home");
+    (cx, ui)
+}
+
+#[test]
+fn tab_between_recovery_controls_reveals_the_same_row_after_scrolling() {
+    let (cx, mut ui) = split_project_with_failed_sweeps();
+    ui.simulate_keystrokes("tab");
+    let retry = ui.debug_bounds("retry-analysis").unwrap();
+    scroll_project(&cx, &mut ui, retry.center(), -60.);
+    assert!(ui.debug_bounds("retry-analysis").unwrap().bottom() < retry.top());
+
+    ui.simulate_keystrokes("tab");
+    assert_eq!(ui.debug_bounds("retry-analysis").unwrap(), retry);
+
+    press_space(&mut ui);
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("eye-1").is_some());
+}
+
+#[test]
+fn retry_click_keeps_a_partially_scrolled_row_still_until_mouse_up() {
+    let (cx, mut ui) = split_project_with_failed_sweeps();
     click(&mut ui, "show-all");
     let retry = ui.debug_bounds("retry-analysis").unwrap();
-    ui.simulate_event(gpui::ScrollEvent {
-        position: retry.center(),
-        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-22.))),
-        modifiers: Default::default(),
-        touch_phase: gpui::TouchPhase::Moved,
-        source: gpui::ScrollSource::Pointer,
-    });
-    cx.run_until_parked();
+    scroll_project(&cx, &mut ui, retry.center(), -22.);
 
     let scrolled = ui.debug_bounds("retry-analysis").unwrap();
     assert!(scrolled.top() < retry.top(), "{retry:?} {scrolled:?}");

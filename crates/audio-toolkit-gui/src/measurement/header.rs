@@ -1,6 +1,6 @@
 use super::{traces::magnitude_at, MeasurementWorkspace, View};
 use audio_toolkit_analysis::{ChannelRole, Measurement};
-use audio_toolkit_audio_ui::{impulse_peak_readout, trace_key};
+use audio_toolkit_audio_ui::{impulse_peak_readout, magnitude_readout, trace_key};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
     header::{row, setting},
@@ -133,8 +133,7 @@ impl MeasurementWorkspace {
             let source = (count == 1 && width >= 385.).then(|| self.legend_name(m, width));
             let reading = values.then(|| {
                 if pane == View::Magnitude {
-                    magnitude_at(m.transfer_function(), self.cursor_hz)
-                        .map_or_else(|| "—".into(), |db| format!("{db:+.2} dB"))
+                    magnitude_readout(magnitude_at(m.transfer_function(), self.cursor_hz))
                 } else {
                     impulse_peak_readout(m.impulse_peak().map(|peak| peak.seconds))
                 }

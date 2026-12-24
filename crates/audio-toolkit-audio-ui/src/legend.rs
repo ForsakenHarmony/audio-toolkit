@@ -2,6 +2,11 @@ use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, swatch};
 use gpui::{div, prelude::*, px, rgb, Div};
 
+/// Magnitude at the cursor, omitted when the response has a gap.
+pub fn magnitude_readout(db: Option<f64>) -> String {
+    db.map_or_else(|| "—".into(), |db| format!("{db:+.2} dB"))
+}
+
 /// Peak time shared by the Project column and impulse legend.
 pub fn impulse_peak_readout(seconds: Option<f64>) -> String {
     seconds.map_or_else(|| "—".into(), |time| format!("{:.2} ms", time * 1000.))

@@ -25,6 +25,29 @@ fn click(ui: &mut VisualTestContext, selector: &'static str) {
     ui.simulate_click(point, Default::default());
 }
 
+fn press_space(ui: &mut VisualTestContext) {
+    ui.simulate_keystrokes("space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+}
+
+fn scroll_project(
+    cx: &TestAppContext,
+    ui: &mut VisualTestContext,
+    position: gpui::Point<gpui::Pixels>,
+    dy: f32,
+) {
+    ui.simulate_event(gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
+        modifiers: Default::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+}
+
 fn select_44_1_khz(cx: &TestAppContext, ui: &mut VisualTestContext) {
     click(ui, "audio-device");
     cx.run_until_parked();
