@@ -239,8 +239,11 @@ fn escape_restores_the_original_level_after_dragging_beyond_the_track() {
     assert_eq!(level(), initial);
 }
 
-#[test]
-fn tab_reveals_transfer_controls_at_maximum_zoom() {
+fn zoomed_setup() -> (
+    gpui::TestAppContext,
+    gpui::WindowHandle<crate::AudioToolkitApp>,
+    gpui::VisualTestContext,
+) {
     let (cx, window, mut ui) = setup();
     cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
     cx.run_until_parked();
@@ -249,10 +252,16 @@ fn tab_reveals_transfer_controls_at_maximum_zoom() {
         "interface-scale",
         "interface-scale-option-4",
         "settings-done",
-        "align",
     ] {
         click(&mut ui, id);
     }
+    (cx, window, ui)
+}
+
+#[test]
+fn tab_reveals_transfer_controls_at_maximum_zoom() {
+    let (_cx, _, mut ui) = zoomed_setup();
+    click(&mut ui, "align");
     let pane = ui.debug_bounds("pane-transfer").unwrap();
     for (key, id) in [
         ("tab", "avg"),
@@ -272,19 +281,7 @@ fn tab_reveals_transfer_controls_at_maximum_zoom() {
     }
 }
 
-#[test]
-fn tab_reveals_level_in_a_short_live_tile() {
-    let (cx, window, mut ui) = setup();
-    cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
-    cx.run_until_parked();
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+fn dock_project_copy(ui: &mut gpui::VisualTestContext, target: &'static str) {
     let copy = gpui::Modifiers {
         alt: true,
         ..Default::default()
@@ -292,10 +289,52 @@ fn tab_reveals_level_in_a_short_live_tile() {
     let start = ui.debug_bounds("grip-project").unwrap().center();
     ui.simulate_mouse_down(start, MouseButton::Left, copy);
     ui.simulate_mouse_move(start + point(px(12.), px(0.)), MouseButton::Left, copy);
-    let top = ui.debug_bounds("dock-Outer(Top)").unwrap().center();
-    ui.simulate_mouse_move(top, MouseButton::Left, copy);
-    ui.simulate_mouse_up(top, MouseButton::Left, copy);
+    let end = ui.debug_bounds(target).unwrap().center();
+    ui.simulate_mouse_move(end, MouseButton::Left, copy);
+    ui.simulate_mouse_up(end, MouseButton::Left, copy);
+}
 
+#[test]
+fn narrow_live_and_transfer_controls_fit_after_copying_project() {
+    let (cx, window, mut ui) = zoomed_setup();
+    for _ in 0..2 {
+        dock_project_copy(&mut ui, "dock-Outer(Left)");
+    }
+
+    for (pane, id) in [
+        ("pane-transport", "pause"),
+        ("pane-transport", "noise"),
+        ("pane-transfer", "mic-clip"),
+        ("pane-transfer", "ref-clip"),
+        ("pane-transfer", "align"),
+    ] {
+        let bounds = ui.debug_bounds(pane).unwrap();
+        let control = ui.debug_bounds(id).unwrap();
+        assert!(
+            control.left() >= bounds.left() && control.right() <= bounds.right(),
+            "{id}: {control:?} {bounds:?}"
+        );
+    }
+
+    click(&mut ui, "noise");
+    assert!(!cx.read(|cx| window.read(cx).unwrap().transport.generated));
+    click(&mut ui, "noise");
+    let track = ui.debug_bounds("output").unwrap();
+    assert!(track.size.width > track.size.height * 1.5, "{track:?}");
+    assert!(track.bottom() <= ui.debug_bounds("pane-transport").unwrap().bottom() + px(1.));
+    click(&mut ui, "output");
+    assert_eq!(cx.read(|cx| window.read(cx).unwrap().transport.level), -27);
+    click(&mut ui, "align");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().comparison.trace(0).delay),
+        2.94
+    );
+}
+
+#[test]
+fn tab_reveals_level_in_a_short_live_tile() {
+    let (_cx, _, mut ui) = zoomed_setup();
+    dock_project_copy(&mut ui, "dock-Outer(Top)");
     click(&mut ui, "pause");
     ui.simulate_keystrokes("tab tab");
     let pane = ui.debug_bounds("pane-transport").unwrap();
@@ -323,17 +362,7 @@ fn clicking_a_form_caption_keeps_the_space_shortcut() {
 
 #[test]
 fn tab_from_a_partly_scrolled_section_reveals_the_next_field() {
-    let (cx, window, mut ui) = setup();
-    cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
-    cx.run_until_parked();
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    let (cx, _, mut ui) = zoomed_setup();
     let pane = ui.debug_bounds("pane-transfer").unwrap();
     let avg = ui.debug_bounds("avg").unwrap();
     ui.simulate_event(gpui::ScrollEvent {

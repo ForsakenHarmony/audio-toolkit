@@ -150,7 +150,7 @@ impl AudioToolkitApp {
             }))
     }
 
-    pub(super) fn delay(&self, tile: TileId, cx: &mut Context<Self>) -> Div {
+    pub(super) fn delay(&self, tile: TileId, narrow: bool, cx: &mut Context<Self>) -> Div {
         let active = self.workspace.layout().focused() == Some(tile)
             && (self.delay_edit.is_some()
                 || matches!(self.drag, Some(Drag::Delay { moved: true, .. })));
@@ -181,8 +181,13 @@ impl AudioToolkitApp {
                         )
                     }),
             )
-            .child(button("align", "Find & align").w(ui(73.)).on_click(
-                cx.listener(|this, _, _, cx| this.edit(cx, |c| c.set_delay(c.trace(0).arrival))),
-            ))
+            .child(
+                button("align", if narrow { "Align" } else { "Find & align" })
+                    .accessibility_label("Find & align")
+                    .w(ui(if narrow { 38. } else { 73. }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit(cx, |c| c.set_delay(c.trace(0).arrival))
+                    })),
+            )
     }
 }

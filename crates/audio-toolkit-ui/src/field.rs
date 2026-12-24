@@ -58,6 +58,7 @@ pub fn slider_field(
         row().child(label).child(slider).child(
             div()
                 .w(ui(61.))
+                .max_w(gpui::relative(0.4))
                 .text_right()
                 .text_size(ui(THEME.font.caption))
                 .child(value),

@@ -14,6 +14,7 @@ impl AudioToolkitApp {
     pub(crate) fn transfer(
         &self,
         tile: crate::layout::TileId,
+        narrow: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -22,6 +23,15 @@ impl AudioToolkitApp {
         let live = c.trace(0);
         let delay = live.delay;
         let offset = live.arrival - delay;
+        let samples = (delay * 48.).round();
+        let (heading, units) = if narrow {
+            ("Delay · ms", format!("{samples:.0} smp"))
+        } else {
+            (
+                "Reference delay · ms",
+                format!("{samples:.0} smp · {:.2} m", delay * 0.343),
+            )
+        };
         scrollable_form("transfer-fields")
             .child(
                 spacing
@@ -35,42 +45,46 @@ impl AudioToolkitApp {
                         |this, i, cx| this.edit(cx, |c| c.set_input(i as u8 + 1)),
                     ))
                     .child(div().mt(ui(spacing.gap)).child(self.transport.mic.render(
-                        format!("Meas · IN {}", live.input),
+                        if narrow {
+                            format!("In {}", live.input)
+                        } else {
+                            format!("Meas · IN {}", live.input)
+                        },
                         false,
                         cx,
                     )))
-                    .child(
-                        self.transport
-                            .reference
-                            .render("Ref · IN 4".into(), true, cx),
-                    )
+                    .child(self.transport.reference.render(
+                        if narrow { "Ref 4" } else { "Ref · IN 4" }.into(),
+                        true,
+                        cx,
+                    ))
                     .child(meter_scale()),
             )
             .child(
-                spacing.heading("Reference delay · ms").child(
+                spacing.heading(heading).child(
                     div()
                         .min_w_0()
                         .truncate()
                         .text_size(ui(THEME.font.caption))
                         .text_color(rgb(THEME.colors.value))
                         .font_weight(THEME.font.regular)
-                        .child(format!(
-                            "{:.0} smp · {:.2} m",
-                            (delay * 48.).round(),
-                            delay * 0.343
-                        )),
+                        .child(units),
                 ),
             )
             .child(
-                spacing.group().pb_0().child(self.delay(tile, cx)).child(
-                    field(
-                        "Offset",
-                        div()
-                            .text_color(rgb(THEME.colors.value))
-                            .child(format!("{} ms", signed(offset, 2))),
-                    )
-                    .h(ui(21.)),
-                ),
+                spacing
+                    .group()
+                    .pb_0()
+                    .child(self.delay(tile, narrow, cx))
+                    .child(
+                        field(
+                            "Offset",
+                            div()
+                                .text_color(rgb(THEME.colors.value))
+                                .child(format!("{} ms", signed(offset, 2))),
+                        )
+                        .h(ui(21.)),
+                    ),
             )
             .child(spacing.heading("Analysis"))
             .child(
@@ -80,7 +94,7 @@ impl AudioToolkitApp {
                     .child(
                         self.field(
                             tile,
-                            ("avg", "Averaging"),
+                            ("avg", if narrow { "Avg" } else { "Averaging" }),
                             &["1", "4", "8", "16"],
                             AVERAGES
                                 .iter()
@@ -93,7 +107,7 @@ impl AudioToolkitApp {
                     .child(
                         self.field(
                             tile,
-                            ("smooth", "Smoothing"),
+                            ("smooth", if narrow { "Smooth" } else { "Smoothing" }),
                             &["Off", "1/24 oct", "1/12 oct", "1/3 oct"],
                             SMOOTHING
                                 .iter()
