@@ -1,10 +1,10 @@
 # Audio Toolkit
 
-Audio Toolkit is a Rust desktop workspace for loudspeaker development and system tuning. The Measurement workspace starts empty. Neither the application nor the demo starts an audio stream.
+Audio Toolkit is a Rust desktop workspace for loudspeaker development and system tuning. The Measurement workspace starts empty. Startup is silent. Linux users can opt into experimental PipeWire sweep capture.
 
 ## Run
 
-Use Rust 1.100 or newer. For the desktop app and CPAL backend on Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
+Use Rust 1.100 or newer. Linux builds of the desktop app and CPAL backend need ALSA, PipeWire 0.3.53 or newer, pkg-config and libclang. On Debian or Ubuntu install `libasound2-dev libpipewire-0.3-dev pkg-config libclang-dev`. See [Linux audio setup](docs/audio-devices.md#native-pipewire-on-linux) for runtime requirements and capture limitations.
 
 Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response. To play and record a sweep on an audio interface, select a compatible route in [Audio setup](docs/audio-devices.md) and **Capture**.
 
@@ -40,7 +40,7 @@ The demo supplies pane types, settings and presets to the tiling library. Tiling
 
 ## Headless capture
 
-Fake capture and offline analysis build without GPUI, CPAL or ALSA development packages. Run `cargo run -p audio-toolkit-analysis --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-analysis/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
+Fake capture and offline analysis build without GPUI, CPAL or system audio development packages. Run `cargo run -p audio-toolkit-analysis --example headless` to send a sweep through a simulated cable. The [example](crates/audio-toolkit-analysis/examples/headless.rs) recovers a 1 ms delay and a gain of 0.5.
 
 A caller can run `SweepCapture::run` inline or on its own worker. A GUI or remote command handler can hold a clone of `CaptureControl` for that run, read `progress()` at its own pace and request `stop()`. Stop takes effect at block boundaries, including the one after the final block. Once the coordinator enters `Progress::Finishing`, Stop leaves the recording intact. The caller owns threading, command delivery and storage.
 

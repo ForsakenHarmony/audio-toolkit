@@ -15,7 +15,7 @@ impl MeasurementWorkspace {
     ) -> Div {
         let layout = self.workspace.layout();
         let active = layout.active().map(|tile| tile.pane);
-        let fake = matches!(self.project.setup.devices, Devices::Fake(_));
+        let fake = matches!(self.project.setup().devices, Devices::Fake(_));
         let capture_error = self.project.capture_error();
         let fallback = self
             .project

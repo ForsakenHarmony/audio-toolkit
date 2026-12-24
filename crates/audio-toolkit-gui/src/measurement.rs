@@ -82,8 +82,8 @@ impl MeasurementWorkspace {
             title: TitleBar::new(window, cx),
             menu: None,
             show_shortcuts: true,
-            meters: cx.new(|cx| LevelMeters::new(&[project.setup.input], cx)),
-            meter_setup: project.setup,
+            meters: cx.new(|cx| LevelMeters::new(&[project.setup().input], cx)),
+            meter_setup: project.setup(),
             project,
             measurements_collapsed: false,
             audio: audio_setup::Discovery::default(),
@@ -96,8 +96,10 @@ impl MeasurementWorkspace {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "c" if matches!(self.project.setup.devices, crate::capture::Devices::Fake(_))
-                && !event.is_held
+            "c" if matches!(
+                self.project.setup().devices,
+                crate::capture::Devices::Fake(_)
+            ) && !event.is_held
                 && !event.keystroke.modifiers.modified()
                 && self.drag.is_none()
                 && !self.tiling().dragging() =>
@@ -131,7 +133,7 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
-        if self.audio.scanning_hardware(self.project.setup) {
+        if self.audio.scanning_hardware(self.project.setup()) {
             return;
         }
         let Some(job) = self.project.start(&self.audio.hosts) else {
@@ -173,7 +175,7 @@ impl MeasurementWorkspace {
     }
 
     fn update_levels(&mut self, cx: &mut Context<Self>) -> Option<Progress> {
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         if !setup.same_input(self.meter_setup) {
             self.meter_setup = setup;
             self.meters = cx.new(|cx| LevelMeters::new(&[setup.input], cx));

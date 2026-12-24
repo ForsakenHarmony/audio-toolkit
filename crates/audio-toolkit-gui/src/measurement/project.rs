@@ -153,7 +153,7 @@ impl MeasurementWorkspace {
         } else {
             div().flex_1().min_w_0().truncate().child(name.clone())
         }))
-        .when(rate != self.project.setup.rate_hz(), |row| {
+        .when(rate != self.project.setup().rate_hz(), |row| {
             let rate = format!("{} kHz", rate as f64 / 1000.);
             let marker = div()
                 .debug_selector(move || format!("rate-mismatch-{number}"))

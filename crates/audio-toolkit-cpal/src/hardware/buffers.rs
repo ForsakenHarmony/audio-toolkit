@@ -70,13 +70,13 @@ pub(super) struct Worker {
 }
 
 pub(super) struct Input {
-    pub status: Arc<Status>,
+    status: Arc<Status>,
     channels: usize,
     samples: Producer<(f32, bool)>,
 }
 
 pub(super) struct Output {
-    pub status: Arc<Status>,
+    status: Arc<Status>,
     channels: usize,
     samples: Consumer<f32>,
     bound: Option<PlaybackBound>,
@@ -135,6 +135,11 @@ pub(super) fn buffers(
 }
 
 impl Input {
+    pub fn error_callback(&self) -> impl Fn(cpal::Error) + Send + 'static {
+        let status = self.status.clone();
+        move |error| status.fail(Failure::Native("record input", error))
+    }
+
     pub fn capture<T: InputSample>(&mut self, data: &[T], time: InputStreamTimestamp) {
         if data.is_empty() || !data.len().is_multiple_of(self.channels) {
             self.status.fail(Failure::ShortTransfer("input"));
@@ -179,6 +184,11 @@ impl Input {
 }
 
 impl Output {
+    pub fn error_callback(&self) -> impl Fn(cpal::Error) + Send + 'static {
+        let status = self.status.clone();
+        move |error| status.fail(Failure::Native("play output", error))
+    }
+
     fn playback_position(
         &mut self,
         capture: StreamInstant,

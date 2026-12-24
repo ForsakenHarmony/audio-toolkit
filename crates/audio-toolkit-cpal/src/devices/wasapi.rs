@@ -85,17 +85,3 @@ impl Properties {
         })
     }
 }
-
-// CPAL 0.18.2 advertises one exact rate per WASAPI layout, including
-// playback rates that would require automatic conversion.
-#[cfg(any(windows, test))]
-pub(super) fn playback_layouts(
-    mix_rate: u32,
-    layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
-) -> Vec<cpal::SupportedStreamConfigRange> {
-    layouts
-        .filter(|layout| {
-            layout.min_sample_rate() == mix_rate && layout.max_sample_rate() == mix_rate
-        })
-        .collect()
-}

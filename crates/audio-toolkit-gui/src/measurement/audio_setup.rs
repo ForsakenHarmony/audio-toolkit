@@ -1,4 +1,5 @@
 mod capabilities;
+mod pipewire;
 mod routing;
 #[cfg(test)]
 mod tests;
@@ -55,7 +56,7 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn device_name(&self) -> &str {
-        match self.project.setup.devices {
+        match self.project.setup().devices {
             Devices::Fake(index) => Setup::DEVICES[index].0,
             Devices::Hardware(devices) => {
                 match (self.hardware_host(devices), devices.input, devices.output) {
@@ -68,7 +69,7 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn device_summary(&self) -> SharedString {
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let name = match setup.devices {
             Devices::Fake(_) => "Fake audio",
             Devices::Hardware(d) if d.input != d.output => {
@@ -96,6 +97,7 @@ impl MeasurementWorkspace {
             return;
         }
         self.audio.menu = None;
+        self.project.confirm_pipewire(None);
         let scan = cx.background_spawn(discovery);
 
         // Start immediately, but don't flash a busy state for a fast probe.
@@ -114,10 +116,20 @@ impl MeasurementWorkspace {
             let _ = this.update(cx, |this, cx| {
                 // Replace the snapshot and invalidate indices in the same frame.
                 this.audio.pending = None;
-                if matches!(this.project.setup.devices, Devices::Hardware(_)) {
-                    this.project
-                        .setup
-                        .select_devices(Devices::Hardware(Hardware::default()));
+                if let Devices::Hardware(devices) = this.project.setup().devices {
+                    // Host positions can change between scans. Preserve the host
+                    // by name or show Unavailable instead of selecting another.
+                    let hosts = result.as_deref().unwrap_or_default();
+                    let host = this
+                        .hardware_host(devices)
+                        .and_then(|old| hosts.iter().position(|h| h.name == old.name))
+                        .unwrap_or(hosts.len());
+                    this.project.edit_setup(|setup| {
+                        setup.select_devices(Devices::Hardware(Hardware {
+                            host,
+                            ..Hardware::default()
+                        }))
+                    });
                     this.dropdown
                         .take_if(|(_, menu)| matches!(menu.id(), "input" | "output"));
                 }
@@ -152,7 +164,7 @@ impl MeasurementWorkspace {
         options: &[&str],
         selected: usize,
         cx: &Context<Self>,
-        choose: impl Fn(&mut Self, usize) + Copy + 'static,
+        choose: impl Fn(&mut Setup, &[Host], usize) + Copy + 'static,
     ) -> Div {
         let dropdown = Dropdown::new(id, label, options, selected)
             .with_popup_priority(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
@@ -166,14 +178,17 @@ impl MeasurementWorkspace {
                 self.audio.menu.as_ref(),
                 cx,
                 |this, menu| this.audio.menu = menu,
-                move |this, index, _| choose(this, index),
+                move |this, index, _| {
+                    this.project
+                        .edit_setup(|setup| choose(setup, &this.audio.hosts, index))
+                },
             ),
         )
     }
 
     pub(super) fn audio_setup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let form = Form::for_window(window);
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let scanning = self
             .audio
             .pending
@@ -220,7 +235,7 @@ impl MeasurementWorkspace {
                 &names,
                 current,
                 cx,
-                move |this, index| {
+                move |setup, _, index| {
                     if index == current {
                         return;
                     }
@@ -231,7 +246,7 @@ impl MeasurementWorkspace {
                             ..Hardware::default()
                         }),
                     };
-                    this.project.setup.select_devices(devices);
+                    setup.select_devices(devices);
                 },
             ))
             .child(self.picker(
@@ -240,7 +255,7 @@ impl MeasurementWorkspace {
                 &Setup::RATES.map(|(name, _)| name),
                 setup.rate,
                 cx,
-                |this, index| this.project.setup.rate = index,
+                |setup, _, index| setup.rate = index,
             ));
         panel = panel.child(settings);
         if let Devices::Fake(index) = setup.devices {
@@ -250,7 +265,7 @@ impl MeasurementWorkspace {
                 &Setup::DEVICES.map(|(name, _)| name),
                 index,
                 cx,
-                |this, i| this.project.setup.select_devices(Devices::Fake(i)),
+                |setup, _, i| setup.select_devices(Devices::Fake(i)),
             )));
         }
         match &self.audio.result {
@@ -271,6 +286,9 @@ impl MeasurementWorkspace {
             if let Some(host) = self.hardware_host(devices) {
                 panel = panel
                     .child(self.device_fields(host, devices, &form, cx))
+                    .when(host.name == "PipeWire", |panel| {
+                        panel.child(self.pipewire_consent(devices, &form, cx))
+                    })
                     .child(capabilities::capabilities(
                         host,
                         devices.input,
