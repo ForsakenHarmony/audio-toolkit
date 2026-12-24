@@ -582,6 +582,7 @@ dependencies = [
  "cpal",
  "futures-channel",
  "rtrb",
+ "tempfile",
  "thiserror 2.0.21",
  "windows",
  "windows-collections",

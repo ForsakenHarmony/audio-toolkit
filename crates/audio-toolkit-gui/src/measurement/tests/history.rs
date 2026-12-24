@@ -296,10 +296,10 @@ fn the_footer_does_not_offer_analysis_retry_for_a_new_capture_error() {
     window
         .update(&mut cx, |view, _, cx| {
             view.project.capture_with_analysis_failure();
-            view.project.start().unwrap();
-            view.project.captured(Err(
-                audio_toolkit_measurement::CaptureError::RecordingTooLarge,
-            ));
+            view.project.start(&[]).unwrap();
+            view.project.captured(Err(crate::capture::Failure::Failed(
+                "recording too large".into(),
+            )));
             cx.notify();
         })
         .unwrap();

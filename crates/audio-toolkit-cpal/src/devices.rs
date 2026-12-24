@@ -53,10 +53,6 @@ pub struct Host {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Route {
     wasapi: Option<wasapi::Interface>,
-    /// A shared CoreAudio UID identifies one device, but its type can be
-    /// unknown. Callers requiring a physical interface must verify it
-    /// separately when this flag is set.
-    pub check_physical_routing: bool,
     pub config: DuplexConfig,
     pub channels: RequiredChannels,
     pub input: SupportedStreamConfig,
@@ -121,13 +117,7 @@ impl Host {
                 }
                 None
             }
-            "CoreAudio"
-                if input.id == output.id
-                    && !matches!(
-                        input.interface,
-                        InterfaceType::Aggregate | InterfaceType::Virtual
-                    ) =>
-            {
+            "CoreAudio" if input.id == output.id && input.interface != InterfaceType::Aggregate => {
                 None
             }
             "WASAPI" => Some(wasapi::pair(input, output)?),
@@ -146,8 +136,6 @@ impl Host {
 
         Ok(Route {
             wasapi,
-            check_physical_routing: self.name == "CoreAudio"
-                && input.interface == InterfaceType::Unknown,
             channels,
             config: DuplexConfig {
                 host: self.name.clone(),

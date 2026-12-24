@@ -2,8 +2,11 @@ use super::*;
 
 impl crate::capture::Project {
     pub fn capture_with_analysis_failure(&mut self) -> Arc<SweepRecording> {
-        let mut job = self.start().unwrap();
-        job.backend.connections[0].impulse = vec![40.];
+        let mut job = self.start(&[]).unwrap();
+        let crate::capture::Job::Fake(fake, _) = &mut job else {
+            unreachable!()
+        };
+        fake.backend.connections[0].impulse = vec![40.];
         let source = self.captured(job.run(|_| {})).unwrap();
 
         self.fail_analysis(&source);

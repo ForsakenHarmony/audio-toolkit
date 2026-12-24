@@ -89,10 +89,7 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
         }
     });
 
-    assert!(matches!(
-        result,
-        Err(audio_toolkit_measurement::CaptureError::Cancelled)
-    ));
+    assert!(matches!(result, Err(crate::capture::Failure::Cancelled)));
     window
         .update(&mut cx, |view, _, cx| {
             assert!(view.project.captured(result).is_none());
@@ -223,7 +220,7 @@ fn start_interactive_sweep(
     let job = window
         .update(cx, |view, _, cx| {
             view.project.next_input = signal;
-            let job = view.project.start().unwrap();
+            let job = view.project.start(&[]).unwrap();
             cx.notify();
             job
         })

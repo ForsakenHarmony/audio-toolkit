@@ -28,8 +28,8 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
             "CoreAudio",
             vec![device(
                 "USB",
-                vec![layout(1, 44_100), layout(1, 48_000)],
-                vec![layout(1, 44_100), layout(16, 48_000)],
+                vec![layout(2, 44_100), layout(1, 48_000)],
+                vec![layout(4, 44_100), layout(16, 48_000)],
             )],
         ),
         Host::new(

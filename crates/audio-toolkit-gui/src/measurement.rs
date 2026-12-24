@@ -96,7 +96,8 @@ impl MeasurementWorkspace {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "c" if !event.is_held
+            "c" if matches!(self.project.setup.devices, crate::capture::Devices::Fake(_))
+                && !event.is_held
                 && !event.keystroke.modifiers.modified()
                 && self.drag.is_none()
                 && !self.tiling().dragging() =>
@@ -130,7 +131,10 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
-        let Some(job) = self.project.start() else {
+        if self.audio.scanning_hardware(self.project.setup) {
+            return;
+        }
+        let Some(job) = self.project.start(&self.audio.hosts) else {
             return;
         };
         self.meters.update(cx, |meters, cx| meters.reset(cx));

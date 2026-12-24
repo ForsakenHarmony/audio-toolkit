@@ -18,9 +18,9 @@ Measurement and the comparison demo share these controls. Names and layouts last
 
 Run `cargo run` from the repository root. Measurement opens with **Project** and **Inspector** on the left, empty Magnitude and Impulse plots in the center and **Capture** on the right. Choose **No project → New project…** to name the project.
 
-Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Hardware selection checks compatibility only. Keep **Fake audio** selected to run a sweep.
+Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Keep **Fake audio** selected to try a sweep without playing sound.
 
-1. Choose **Capture sweep** or press **C** to run a five-second logarithmic sweep through fake audio. The default filtered return adds 10 ms of delay.
+1. Check the playback peak, then choose **Capture sweep** to run a five-second logarithmic sweep. With **Fake audio**, you can also press **C**. The simulated filtered return adds 10 ms of delay.
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.
 3. When analysis finishes, inspect both traces together. Click the Magnitude plot to unpin the cursor, move across the trace to inspect it and click again to pin it. Choose a time range in the Impulse header to zoom. **Full** shows the full recorded tail. When no sweep is running, press **Esc** to restore a maximized tile.
 
@@ -34,7 +34,7 @@ If analysis fails, select the sweep in **Project**. Click its miniature waveform
 
 **Retry analysis** appears beside the waveform only when another attempt can help. If **Project** is hidden or **Measurements** is collapsed, the action moves to the status bar. It reuses the same samples without playing audio. You can select another sweep while analysis runs. The result stays with the original row.
 
-To try a truncated capture, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
+To try a truncated capture with **Fake audio**, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
 
 ### Comparison demo
 

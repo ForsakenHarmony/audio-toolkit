@@ -109,14 +109,17 @@ fn matching_names_and_rates_never_identify_hardware_or_turn_render_into_capture(
 }
 
 #[test]
-fn shared_uid_does_not_prove_a_physical_device() {
-    let mut device = device("uid");
-    device.interface = InterfaceType::Unknown;
-    let host = Host::new("CoreAudio", vec![device]);
+fn a_shared_core_audio_uid_accepts_intentional_loopbacks_and_unknown_device_types() {
+    for interface in [InterfaceType::Virtual, InterfaceType::Unknown] {
+        let mut device = device("uid");
+        device.interface = interface;
+        let host = Host::new("CoreAudio", vec![device]);
 
-    let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
+        let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
 
-    assert!(route.check_physical_routing);
+        assert_eq!(route.config.input_device, "uid");
+        assert_eq!(route.config.output_device, "uid");
+    }
 }
 
 fn with_caps(direction: &str, caps: Capabilities) -> Host {

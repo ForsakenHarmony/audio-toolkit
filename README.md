@@ -6,7 +6,7 @@ Audio Toolkit is a Rust desktop workspace for loudspeaker development and system
 
 Use Rust 1.100 or newer. For the desktop app and CPAL backend on Linux, install the ALSA development package (`libasound2-dev` on Debian or Ubuntu).
 
-Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response. Use [Audio setup](docs/audio-devices.md) to check hardware compatibility.
+Run `cargo run` from the repository root to open Measurement. Follow the [Measurement guide](docs/workspace-port.md#measurement) to capture a sweep with fake audio and inspect its magnitude and impulse response. To play and record a sweep on an audio interface, select a compatible route in [Audio setup](docs/audio-devices.md) and **Capture**.
 
 Run `cargo run -p audio-toolkit-demo` to explore the simulated comparison workspace. Changes last until you quit.
 

@@ -1,3 +1,4 @@
+mod alsa;
 mod buffers;
 mod native;
 
@@ -24,12 +25,10 @@ pub enum Failure {
     Host,
     #[error("recheck route: {0}")]
     Route(#[from] RouteError),
-    #[error("verify that the CoreAudio UID identifies a physical interface")]
-    Unverified,
-    #[error("verify native byte order for both selected ALSA PCM formats before opening streams")]
-    ByteOrder,
-    #[error("select the WASAPI route again after a device or configuration change")]
-    WasapiRoute,
+    #[error("recheck route: select the devices again after a device or configuration change")]
+    RouteChanged,
+    #[error("could not verify the ALSA {0} stream format and rate before playback")]
+    AlsaConfiguration(&'static str),
     #[error("{0}: {1}")]
     Native(&'static str, #[source] cpal::Error),
     #[error("unsupported PCM format {0}")]
@@ -58,67 +57,36 @@ mod tests;
 /// Resolve and open only explicitly selected hardware, on the capture worker.
 #[derive(Default)]
 pub struct CpalBackend {
-    verified: Option<Verification>,
-}
-
-enum Verification {
-    CoreAudioUid(String),
-    NativeEndianAlsa(Route),
-    Wasapi(Route),
+    selected: Option<Route>,
 }
 
 impl CpalBackend {
-    /// Use only after independently checking that this CoreAudio device is
-    /// physical. Some hosts supply a UID but no interface type.
-    pub fn with_verified_core_audio_uid(uid: String) -> Self {
+    /// Pin the route from the current scan. Preparation must find the same
+    /// devices, channels, connection and layouts before opening either stream.
+    pub fn with_route(route: Route) -> Self {
         Self {
-            verified: Some(Verification::CoreAudioUid(uid)),
-        }
-    }
-
-    /// Use only after independently verifying native byte order on both
-    /// hardware PCMs for this route. CPAL 0.18.2 does not report byte order.
-    /// Discard this confirmation when devices change or are rescanned.
-    pub fn with_verified_native_endian_alsa(route: Route) -> Self {
-        Self {
-            verified: Some(Verification::NativeEndianAlsa(route)),
-        }
-    }
-
-    /// Pin the route returned by Host::route at device selection. Preparation
-    /// must find the same interface, connection and layouts before opening I/O.
-    pub fn with_wasapi_route(route: Route) -> Self {
-        Self {
-            verified: Some(Verification::Wasapi(route)),
+            selected: Some(route),
         }
     }
 
     fn verify_route(&self, route: &Route) -> Result<(), Failure> {
-        match (&self.verified, route.config.host.as_str()) {
-            (Some(Verification::Wasapi(selected)), "WASAPI") if selected == route => Ok(()),
-            (Some(Verification::Wasapi(_)), _) | (_, "WASAPI") => Err(Failure::WasapiRoute),
-            (Some(Verification::NativeEndianAlsa(verified)), "ALSA") if verified == route => Ok(()),
-            (_, "ALSA") => Err(Failure::ByteOrder),
-            (Some(Verification::CoreAudioUid(uid)), "CoreAudio")
-                if uid == &route.config.input_device =>
-            {
-                Ok(())
-            }
-            _ if route.check_physical_routing => Err(Failure::Unverified),
-            _ => Ok(()),
+        match &self.selected {
+            Some(selected) if selected == route => Ok(()),
+            None if route.config.host == "CoreAudio" => Ok(()),
+            _ => Err(Failure::RouteChanged),
         }
     }
 }
 
 fn describe_request(config: &DuplexConfig, required: RequiredChannels) -> String {
     format!(
-        "{} at {} Hz, input {} through channel index {}, output {} through channel index {}",
+        "{} at {} Hz, input {} through channel {}, output {} through channel {}",
         config.host,
         config.rate_hz,
         config.input_device,
-        required.highest_input,
+        u32::from(required.highest_input) + 1,
         config.output_device,
-        required.highest_output
+        u32::from(required.highest_output) + 1
     )
 }
 
@@ -211,6 +179,9 @@ impl CpalBackend {
             )?;
             input.verify(&adc, "input")?;
             output.verify(&dac, "output")?;
+            if config.host == "ALSA" {
+                alsa::verify(&route)?;
+            }
 
             Ok(CpalStream {
                 info: DuplexInfo {
