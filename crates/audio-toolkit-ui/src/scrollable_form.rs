@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 #[derive(gpui::Action, Clone, PartialEq, Default)]
 #[action(no_json, no_register)]
-struct RevealFocus(Cell<Option<Bounds<Pixels>>>);
+pub(super) struct RevealFocus(Cell<Option<Bounds<Pixels>>>);
 
 /// Move between GPUI tab stops and ask the containing form to reveal the new one.
 /// Mouse focus and wheel scrolling must leave the form where the user put it.
@@ -26,6 +26,21 @@ pub(crate) fn report_bounds(row: Div) -> Div {
             request.0.set(Some(bounds.get()));
             cx.propagate();
         })
+}
+
+// Standalone actions have no field bounds. Reveal their enclosing section instead.
+pub(super) fn reveal_section(
+    scroll: ScrollHandle,
+    index: usize,
+) -> impl Fn(&RevealFocus, &mut Window, &mut App) {
+    move |request, window, cx| {
+        if let Some(bounds) = request.0.get() {
+            crate::scroll::reveal(&scroll, bounds, window, cx);
+        } else {
+            scroll.scroll_to_item(index);
+            window.refresh();
+        }
+    }
 }
 
 pub fn scrollable_form(id: &'static str) -> ScrollableForm {
@@ -61,14 +76,7 @@ impl RenderOnce for ScrollableForm {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .on_action(move |request: &RevealFocus, window, cx| {
-                        if let Some(bounds) = request.0.get() {
-                            crate::scroll::reveal(&scroll, bounds, window, cx);
-                        } else {
-                            scroll.scroll_to_item(index);
-                            window.refresh();
-                        }
-                    })
+                    .on_action(reveal_section(scroll, index))
                     .child(section),
             );
         }

@@ -160,10 +160,8 @@ impl Menus {
                             window.focus(&menus.settings_done.clone(), cx);
                         } else if dialog && !back && menus.settings_done.is_focused(window) {
                             window.focus(&menus.settings_tabs.clone(), cx);
-                        } else if back {
-                            window.focus_prev(cx);
                         } else {
-                            window.focus_next(cx);
+                            audio_toolkit_ui::tab_focus(back, window, cx);
                         }
                         if !keys.read(cx).focus.contains_focused(window, cx) {
                             Self::set(&keys, None, window, cx);

@@ -168,7 +168,7 @@ impl MeasurementWorkspace {
         choose: impl Fn(&mut Setup, &[Host], usize) + Copy + 'static,
     ) -> Div {
         let dropdown = Dropdown::new(id, label, options, selected)
-            .with_popup_priority(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
+            .in_popup(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
         if self.project.busy() {
             return field(label, dropdown.value().to_owned());
         }

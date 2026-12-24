@@ -47,7 +47,7 @@ pub struct Dropdown<'a> {
     label: &'static str,
     options: &'a [&'a str],
     selected: usize,
-    popup_priority: usize,
+    parent_popup: Option<usize>,
 }
 
 impl<'a> Dropdown<'a> {
@@ -64,13 +64,13 @@ impl<'a> Dropdown<'a> {
             label,
             options,
             selected,
-            popup_priority: 0,
+            parent_popup: None,
         }
     }
 
-    /// GPUI sorts deferred draws globally, even for lists inside another popup.
-    pub fn with_popup_priority(mut self, priority: usize) -> Self {
-        self.popup_priority = priority;
+    /// Draw above the enclosing popup and let it manage Tab traversal.
+    pub fn in_popup(mut self, priority: usize) -> Self {
+        self.parent_popup = Some(priority);
         self
     }
 
@@ -99,6 +99,7 @@ impl<'a> Dropdown<'a> {
         let open = active.filter(|menu| menu.id == id);
         let expanded = open.is_some();
         let keyboard = open.cloned();
+        let nested = self.parent_popup.is_some();
         let popup = move || {
             let scroll = ScrollHandle::new();
             scroll.scroll_to_item(self.selected);
@@ -157,8 +158,10 @@ impl<'a> Dropdown<'a> {
                 let key = event.keystroke.key.as_str();
                 if key == "tab" && expanded {
                     set_active(this, None);
-                    crate::tab_focus(event.keystroke.modifiers.shift, window, cx);
-                    cx.stop_propagation();
+                    if !nested {
+                        crate::tab_focus(event.keystroke.modifiers.shift, window, cx);
+                        cx.stop_propagation();
+                    }
                     cx.notify();
                     return;
                 }
@@ -201,7 +204,7 @@ impl<'a> Dropdown<'a> {
             label,
             options: labels,
             selected,
-            popup_priority,
+            parent_popup,
         } = self;
         let list = menu_surface()
             .id(format!("{id}-options"))
@@ -275,7 +278,12 @@ impl<'a> Dropdown<'a> {
                     window,
                     cx,
                 );
-                window.defer_draw(popup, Default::default(), popup_priority, None);
+                window.defer_draw(
+                    popup,
+                    Default::default(),
+                    parent_popup.unwrap_or_default(),
+                    None,
+                );
             },
             |_, _, _, _| {},
         )

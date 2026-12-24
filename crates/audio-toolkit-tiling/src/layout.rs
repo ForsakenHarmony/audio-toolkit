@@ -429,8 +429,8 @@ impl<P: Pane> Split<P> {
         bounds.split(self.axis, first)
     }
 
-    // Relax the leading pane first. Keep the same limits during layout
-    // and during drags, including after a change of interface scale.
+    // When the normal drag limits no longer fit, reserve each pane's
+    // share of the compact layout until the trailing pane has enough room.
     fn minimum_for(&self, bounds: Rect) -> [f32; 2] {
         let Some([compact_first, compact_second]) = self.compact_minimum else {
             return self.minimum;
@@ -439,16 +439,20 @@ impl<P: Pane> Split<P> {
         let [first, second] = self.minimum;
         if available >= first + second {
             self.minimum
-        } else if available >= compact_first + second {
-            [compact_first, second]
         } else {
-            [compact_first, compact_second]
+            let share = available * compact_second / (compact_first + compact_second);
+            [compact_first, share.clamp(compact_second, second)]
         }
     }
 
     fn first_size(&self, viewport: Viewport, bounds: Rect, size: SplitSize) -> f32 {
         let span = self.axis.span(bounds);
-        let minimum = self.minimum_for(bounds);
+        let mut minimum = self.minimum_for(bounds);
+        // The normal drag limit must not push an existing compact split
+        // across the window when the layout first grows large enough for it.
+        if let Some([compact_first, _]) = self.compact_minimum {
+            minimum[0] = compact_first;
+        }
         let first = match size {
             SplitSize::Measured {
                 first,

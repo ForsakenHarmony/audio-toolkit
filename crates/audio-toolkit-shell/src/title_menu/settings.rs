@@ -15,22 +15,23 @@ pub struct AudioSetup {
 
 impl AudioSetup {
     pub(crate) fn dropdown(self, form: &Form, window: &Window) -> impl IntoElement {
-        div()
-            .id("audio-setup")
-            .debug_selector(|| "audio-setup".into())
-            .flex()
-            .flex_col()
-            .w(ui(334.))
-            .max_h(
-                window.viewport_size().height
-                    - px(64.) * audio_toolkit_theme::interface_scale(window),
-            )
-            .overflow_y_scroll()
-            .px(ui(3.))
-            .pb(ui(3.))
-            .gap(ui(form.gap))
-            .child(form.heading("Audio setup").flex_none().child(self.action))
-            .child(self.fields.flex_none())
+        audio_toolkit_ui::scrollable_fields(
+            div()
+                .id("audio-setup")
+                .debug_selector(|| "audio-setup".into())
+                .flex()
+                .flex_col()
+                .w(ui(334.))
+                .max_h(
+                    window.viewport_size().height
+                        - px(64.) * audio_toolkit_theme::interface_scale(window),
+                )
+                .px(ui(3.))
+                .pb(ui(3.))
+                .gap(ui(form.gap))
+                .child(form.heading("Audio setup").flex_none().child(self.action))
+                .child(self.fields.flex_none()),
+        )
     }
 }
 
@@ -121,7 +122,7 @@ pub(crate) fn dialog<H: WorkspaceHost>(
         .flex_col()
         .min_w(ui(304.))
         .child(header)
-        .child(
+        .child(audio_toolkit_ui::scrollable_fields(
             div()
                 .id("settings-page")
                 .min_w(ui(304.))
@@ -131,12 +132,11 @@ pub(crate) fn dialog<H: WorkspaceHost>(
                     window.viewport_size().height
                         - px(96.) * audio_toolkit_theme::interface_scale(window),
                 )
-                .overflow_y_scroll()
                 .px(ui(7.))
                 .pt(ui(7.))
                 .pb(ui(4.))
                 .child(fields),
-        )
+        ))
         .child(
             row()
                 .h(ui(26.))
@@ -157,7 +157,7 @@ fn general<H: WorkspaceHost>(host: &H, form: &Form, cx: &Context<H>) -> Div {
         &options,
         InterfaceScale::index(cx),
     )
-    .with_popup_priority(DROPDOWN_PRIORITY);
+    .in_popup(DROPDOWN_PRIORITY);
     let picker = scale.render(
         dropdown_field(scale.value().to_owned()).w(ui(124.)),
         title.scale_menu.as_ref(),

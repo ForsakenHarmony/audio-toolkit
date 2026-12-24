@@ -1019,7 +1019,7 @@ fn settings_wraps_tab_in_both_directions() {
 
 #[test]
 fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
-    let (_, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
     let drag = |ui: &mut VisualTestContext, delta| {
         let start = ui.debug_bounds("divider-Controls").unwrap().center();
         let end = start + gpui::point(px(delta), px(0.));
@@ -1042,4 +1042,15 @@ fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
     assert!(capture.size.width >= px(204. * 1.5) - px(1.), "{capture:?}");
     drag(&mut ui, -30.);
     assert!(ui.debug_bounds("pane-capture").unwrap().size.width > capture.size.width);
+
+    drag(&mut ui, -180.);
+    let resize = |ui: &mut VisualTestContext, width| {
+        cx.simulate_window_resize(window.into(), size(px(width), px(610.)));
+        cx.run_until_parked();
+        ui.debug_bounds("pane-capture").unwrap().size.width
+    };
+    let before = resize(&mut ui, 1154.);
+    let after = resize(&mut ui, 1155.);
+    assert!((after - before).abs() <= px(2.), "{before:?} to {after:?}");
+    assert_eq!(resize(&mut ui, 1154.), before);
 }
