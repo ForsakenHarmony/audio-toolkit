@@ -209,11 +209,8 @@ fn host_options_paint_above_the_audio_setup_fields() {
     assert_eq!(background, Some(gpui::rgb(selected).into()));
 }
 
-#[test]
-fn unavailable_pair_keeps_both_channel_selectors() {
-    let (cx, window, mut ui) = setup();
-
-    click(&mut ui, "audio-device");
+pub(super) fn select_separate_devices(cx: &TestAppContext, ui: &mut VisualTestContext) {
+    click(ui, "audio-device");
     cx.run_until_parked();
     for id in [
         "audio-host",
@@ -223,9 +220,16 @@ fn unavailable_pair_keeps_both_channel_selectors() {
         "output-device",
         "output-device-option-1",
     ] {
-        click(&mut ui, id);
+        click(ui, id);
     }
     ui.simulate_keystrokes("escape");
+}
+
+#[test]
+fn unavailable_pair_keeps_both_channel_selectors() {
+    let (cx, window, mut ui) = setup();
+
+    select_separate_devices(&cx, &mut ui);
     for id in ["input", "input-option-1", "output", "output-option-1"] {
         click(&mut ui, id);
     }

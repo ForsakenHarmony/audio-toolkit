@@ -194,6 +194,33 @@ fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_roundin
 }
 
 #[test]
+fn changing_only_the_hardware_output_keeps_the_input_clip_indicator() {
+    let (mut cx, window, mut ui) = setup();
+    super::devices::select_separate_devices(&cx, &mut ui);
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.meters.update(cx, |meters, cx| {
+                meters.set_input(0, Default::default(), 1, cx);
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "output-device");
+    click(&mut ui, "output-device-option-0");
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "input-device");
+    click(&mut ui, "input-device-option-0");
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("clip-clear-1").is_some());
+}
+
+#[test]
 fn a_hit_between_frames_stays_lit_until_the_next_sweep() {
     let (mut cx, window, mut ui) = setup();
     click(&mut ui, "input");
