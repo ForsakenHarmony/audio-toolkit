@@ -1,8 +1,8 @@
-use crate::{control_bounds, menu_chevron, menu_row, menu_surface, row, Navigation};
+use crate::{menu_chevron, menu_row, menu_surface, row, Navigation};
 use audio_toolkit_theme::THEME;
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, relative, rgb, AccessibleAction, Anchor,
-    Bounds, Context, Div, KeyDownEvent, MouseButton, Pixels, Role, ScrollHandle,
+    anchored, canvas, div, point, prelude::*, px, relative, rgb, AccessibleAction, Anchor,
+    AvailableSpace, Context, Div, KeyDownEvent, MouseButton, Role, ScrollHandle,
 };
 
 /// Shared value and disclosure arrow for form fields and tile headers.
@@ -31,7 +31,6 @@ pub struct OpenDropdown {
     id: &'static str,
     highlighted: usize,
     scroll: ScrollHandle,
-    bounds: Bounds<Pixels>,
 }
 
 impl OpenDropdown {
@@ -95,18 +94,14 @@ impl<'a> Dropdown<'a> {
         let id = self.id;
         let count = self.options.len();
         let open = active.filter(|menu| menu.id == id);
-        let (bounds, probe) = control_bounds();
-        let click = bounds.clone();
-        let expand = bounds.clone();
         let expanded = open.is_some();
         let keyboard = open.cloned();
-        let popup = move |bounds| {
+        let popup = move || {
             let scroll = ScrollHandle::new();
             scroll.scroll_to_item(self.selected);
             OpenDropdown {
                 id,
                 highlighted: self.selected,
-                bounds,
                 scroll,
             }
         };
@@ -126,7 +121,6 @@ impl<'a> Dropdown<'a> {
             .cursor_pointer()
             .hover(|s| s.bg(rgb(THEME.colors.hover)))
             .when(expanded, |s| s.bg(rgb(THEME.colors.selected())))
-            .child(probe)
             .on_mouse_down(MouseButton::Left, |event, _, cx| {
                 // Keep double-clicks inside the control when its parent is also clickable.
                 if event.click_count > 1 {
@@ -135,7 +129,7 @@ impl<'a> Dropdown<'a> {
             })
             .on_a11y_action(AccessibleAction::Expand, {
                 let show = cx.listener(move |this, _: &(), _, cx| {
-                    set_active(this, Some(popup(expand.get())));
+                    set_active(this, Some(popup()));
                     cx.notify();
                 });
                 move |_, window, cx| show(&(), window, cx)
@@ -153,7 +147,7 @@ impl<'a> Dropdown<'a> {
                 if event.is_keyboard() {
                     return;
                 }
-                set_active(this, (!expanded).then(|| popup(click.get())));
+                set_active(this, (!expanded).then(popup));
                 cx.notify();
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
@@ -170,9 +164,7 @@ impl<'a> Dropdown<'a> {
                     return;
                 }
                 match (keyboard.clone(), key) {
-                    (None, "up" | "down" | "enter" | "space") => {
-                        set_active(this, Some(popup(bounds.get())))
-                    }
+                    (None, "up" | "down" | "enter" | "space") => set_active(this, Some(popup())),
                     (None, _) => return,
                     (Some(_), "escape") => set_active(this, None),
                     (Some(menu), "enter" | "space") => {
@@ -212,7 +204,6 @@ impl<'a> Dropdown<'a> {
             selected,
             popup_priority,
         } = self;
-        let bounds = menu.bounds;
         let list = menu_surface()
             .id(format!("{id}-options"))
             .debug_selector(move || format!("{id}-options"))
@@ -222,16 +213,6 @@ impl<'a> Dropdown<'a> {
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .aria_label(label)
-            .min_w(bounds.size.width)
-            .on_mouse_down_out(
-                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                    if bounds.contains(&event.position) {
-                        return;
-                    }
-                    set_active(this, None);
-                    cx.notify();
-                }),
-            )
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();
@@ -267,14 +248,39 @@ impl<'a> Dropdown<'a> {
                         cx.stop_propagation();
                     }))
             }));
-        deferred(
-            anchored()
-                .anchor(Anchor::TopRight)
-                .attach(bounds, Anchor::BottomRight)
-                .offset(point(px(0.), px(2.)))
-                .snap_to_window_with_margin(px(3.))
-                .child(list),
+        let dismiss = cx.listener(move |this, _: &(), _, cx| {
+            set_active(this, None);
+            cx.notify();
+        });
+
+        // A display move can snap the trigger to different edges while the list
+        // is open. Anchor and hit-test against the same frame's trigger bounds.
+        canvas(
+            move |bounds, window, cx| {
+                let list =
+                    list.min_w(bounds.size.width)
+                        .on_mouse_down_out(move |event, window, cx| {
+                            if !bounds.contains(&event.position) {
+                                dismiss(&(), window, cx);
+                            }
+                        });
+                let mut popup = anchored()
+                    .anchor(Anchor::TopRight)
+                    .attach(bounds, Anchor::BottomRight)
+                    .offset(point(px(0.), px(2.)))
+                    .snap_to_window_with_margin(px(3.))
+                    .child(list)
+                    .into_any_element();
+                popup.layout_as_root(
+                    gpui::size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
+                    window,
+                    cx,
+                );
+                window.defer_draw(popup, Default::default(), popup_priority, None);
+            },
+            |_, _, _, _| {},
         )
-        .with_priority(popup_priority)
+        .absolute()
+        .inset_0()
     }
 }

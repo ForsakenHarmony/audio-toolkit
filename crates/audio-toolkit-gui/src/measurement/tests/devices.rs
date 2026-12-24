@@ -529,8 +529,12 @@ fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
         click(&mut ui, "project-rate");
         ui.simulate_keystrokes("down");
 
-        for scale in [1., 1.25, 2.] {
+        for scale in [1., 1.25, 1.5, 2., 1.5, 1.25, 1.] {
             ui.simulate_scale_factor_change(scale);
+            cx.run_until_parked();
+            // Windows can report the move first and the whole-pixel client size later.
+            let rounded = size.to_device_pixels(scale).to_pixels(scale);
+            cx.simulate_window_resize(window.into(), rounded);
             cx.run_until_parked();
 
             let field = ui.debug_bounds("project-rate").unwrap();

@@ -571,14 +571,17 @@ fn one_click_displays_both_traces_even_at_minimum_size() {
         assert!(bounds.size.height > px(150.));
         assert_eq!(bounds, ui.debug_bounds(tile).unwrap());
     }
+
     ui.simulate_scale_factor_change(1.25);
     cx.run_until_parked();
+
     let calibration = ui.debug_bounds("calibration").unwrap();
     assert!(calibration.top() >= ui.debug_bounds("pane-impulse").unwrap().bottom());
     ui.simulate_mouse_move(calibration.center(), None, Default::default());
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
+
     let tooltip = ui.debug_bounds("calibration-details").unwrap();
     assert!(
         (tooltip.right() - calibration.center().x).abs() <= px(2.),

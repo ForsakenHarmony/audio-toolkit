@@ -43,7 +43,7 @@ impl Gallery {
         window.set_window_title("Component gallery · Audio Toolkit");
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        cx.observe_window_bounds(window, |this, window, cx| {
+        shell::observe_window_resize(window, cx, |this, window, cx| {
             if this.menu.take().is_some() {
                 window.focus(&this.menu_focus, cx);
             }

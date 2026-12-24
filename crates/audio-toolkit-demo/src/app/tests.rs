@@ -30,6 +30,9 @@ fn tree_and_stacked_plots_share_roles_and_cursor() {
     let eye = ui.debug_bounds("eye-0").unwrap().center();
     ui.simulate_click(eye, Modifiers::default());
     assert_eq!(pair(), (4, Some(3)));
+
+    ui.simulate_scale_factor_change(1.5);
+    cx.run_until_parked();
     let magnitude = ui.debug_bounds("pane-magnitude").unwrap();
     let phase = ui.debug_bounds("pane-phase").unwrap();
     let cursor = point(
@@ -231,19 +234,27 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
             ..Default::default()
         },
     );
+    let initial_size = size(px(1100.), px(702.));
+    cx.simulate_window_resize(window.into(), initial_size);
+    cx.run_until_parked();
     let pinned = state();
     let sidebar = ui.debug_bounds("divider-Sidebar").unwrap();
     assert_eq!(sidebar.size.width, px(7.));
     // Start on the extra hit area inside the Phase plot.
     let start = sidebar.center() + point(px(3.), px(0.));
     let end = start + point(px(100.), px(0.));
+
     ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
-    ui.simulate_scale_factor_change(1.25);
+    let scale = 1.25;
+    ui.simulate_scale_factor_change(scale);
+    let rounded = initial_size.to_device_pixels(scale).to_pixels(scale);
+    cx.simulate_window_resize(window.into(), rounded);
     cx.run_until_parked();
     ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
     ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
+
     let moved = ui.debug_bounds("divider-Sidebar").unwrap().left();
-    assert!((moved - sidebar.left() - px(100.)).abs() <= px(1. / 1.25));
+    assert!((moved - sidebar.left() - px(100.)).abs() <= px(1. / scale));
     assert_eq!(state(), pinned);
 
     let center = ui.debug_bounds("pane-magnitude").unwrap().center();
@@ -277,8 +288,11 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
         ui.debug_bounds("divider-Response").unwrap().center(),
         response
     );
+
     ui.simulate_scale_factor_change(2.);
+    cx.simulate_window_resize(window.into(), initial_size);
     cx.run_until_parked();
+
     assert_ne!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);
     ui.dispatch_action(crate::chrome::ResetLayout);
     assert_eq!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);

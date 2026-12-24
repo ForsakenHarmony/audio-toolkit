@@ -8,4 +8,4 @@ Extract the existing static theme and bundled fonts into `audio-toolkit-theme` s
 
 `audio-toolkit-shell` owns native window integration, standard window actions and the title bar and footer containers. Each application supplies its own content and commands so the measurement workflow can evolve independently of the demo's comparison workspace.
 
-`audio-toolkit-tiling` owns the conversion from window coordinates to pane coordinates and the space reserved for tile headers. A pane chooses whether its content starts below the header or extends underneath it. This keeps plot cursor positions and panel padding consistent when tile geometry changes.
+`audio-toolkit-tiling` owns the conversion from window coordinates to pane coordinates and the space reserved for tile headers. A pane chooses whether its content starts below the header or extends underneath it. Plots map the pointer to a frequency using their own laid-out bounds. At fractional display scales, GPUI can snap the plot edges to slightly different positions than the pane layout predicts.

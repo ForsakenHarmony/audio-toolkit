@@ -56,8 +56,10 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
         18.
     );
     click(&mut ui, "range");
+
     ui.simulate_scale_factor_change(1.25);
     cx.run_until_parked();
+
     click(&mut ui, "range-option-2");
     click(&mut ui, "wrap");
     ui.simulate_keystrokes("end enter");

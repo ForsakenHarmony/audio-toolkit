@@ -33,10 +33,23 @@ pub fn observe_window_resize<T: 'static>(
     mut on_resize: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Subscription {
     let mut size = window.viewport_size();
+    let mut scale = window.scale_factor();
     cx.observe_window_bounds(window, move |this, window, cx| {
         let next = window.viewport_size();
-        if next != size {
-            size = next;
+        if next == size {
+            return;
+        }
+
+        // A move can announce the new scale before Windows reports the rounded
+        // client size. Allow one device pixel at the coarser of the two scales.
+        let next_scale = window.scale_factor();
+        let tolerance = px(1. / scale.min(next_scale));
+        let rounding = scale != next_scale
+            && (next.width - size.width).abs() <= tolerance
+            && (next.height - size.height).abs() <= tolerance;
+        size = next;
+        scale = next_scale;
+        if !rounding {
             on_resize(this, window, cx);
         }
     })
