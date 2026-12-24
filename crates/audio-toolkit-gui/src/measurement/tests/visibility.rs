@@ -219,3 +219,58 @@ fn narrowest_plot_fits_a_double_digit_sweep_and_overflow_count() {
     assert!(more.right() <= legend.right(), "{legend:?} {more:?}");
     assert!(legend.right() <= ui.debug_bounds("actions-magnitude").unwrap().left());
 }
+
+#[test]
+fn single_sweep_legend_keeps_recording_details_off_both_plots_until_requested() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    select_44_1_khz(&cx, &mut ui);
+
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("rate-mismatch-1").is_some());
+        for selector in ["magnitude-sweep-1", "impulse-sweep-1"] {
+            let key = ui.debug_bounds(selector).unwrap();
+            assert!(key.size.width <= px(135.), "{selector} {key:?}");
+            assert!(ui.debug_bounds("trace-source-details").is_none());
+
+            ui.simulate_mouse_move(key.center(), None, Default::default());
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+            assert!(ui.debug_bounds("trace-source-details").is_some());
+
+            ui.simulate_mouse_move(gpui::point(px(1.), px(1.)), None, Default::default());
+            cx.run_until_parked();
+        }
+    }
+}
+
+#[test]
+fn tab_exposes_the_single_sweep_source_until_focus_leaves() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    for (scale, selector) in [
+        ("range", "magnitude-sweep-1"),
+        ("duration", "impulse-sweep-1"),
+    ] {
+        click(&mut ui, scale);
+        ui.simulate_keystrokes("escape shift-tab");
+
+        let key = ui.debug_bounds(selector).unwrap();
+        let tip = ui
+            .debug_bounds("trace-source-details")
+            .expect("keyboard tooltip");
+        assert!(
+            tip.top() >= key.bottom() && tip.top() < key.bottom() + px(12.),
+            "{tip:?}"
+        );
+
+        ui.simulate_keystrokes("tab");
+        assert!(ui.debug_bounds("trace-source-details").is_none());
+    }
+}

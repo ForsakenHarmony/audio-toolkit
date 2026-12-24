@@ -6,7 +6,7 @@ use audio_toolkit_tiling::{
     header::{row, setting},
     DropdownHost, Host, Pane, Tile,
 };
-use audio_toolkit_ui::Dropdown;
+use audio_toolkit_ui::{tooltip_label, Dropdown};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 const RANGES: [f32; 3] = [12., 18., 24.];
@@ -62,29 +62,6 @@ impl MeasurementWorkspace {
         })
     }
 
-    pub(super) fn legend_name(&self, m: &Measurement, width: f32) -> String {
-        let recording = m.source();
-        let hardware_selected = matches!(
-            self.project.setup.devices,
-            crate::capture::Devices::Hardware(_)
-        );
-        let mut name = m.channel(ChannelRole::Measurement).description.clone();
-        if width >= 540. || hardware_selected {
-            name = format!("{} · {name}", recording.streams().input.device_description);
-        }
-        if hardware_selected {
-            name = format!("{} · {name}", recording.config().host);
-        }
-        let rate = recording.config().rate_hz;
-        if rate != self.project.setup.rate_hz() {
-            name.push_str(&format!(
-                " · {}",
-                audio_toolkit_plots::format_hz(rate as f32)
-            ));
-        }
-        name
-    }
-
     fn legend(&self, pane: View, width: f32) -> Div {
         let legend = row()
             .flex_1()
@@ -130,7 +107,6 @@ impl MeasurementWorkspace {
             } else {
                 super::project::sweep_name(index)
             };
-            let source = (count == 1 && width >= 385.).then(|| self.legend_name(m, width));
             let reading = values.then(|| {
                 if pane == View::Magnitude {
                     magnitude_readout(magnitude_at(m.transfer_function(), self.cursor_hz))
@@ -138,9 +114,16 @@ impl MeasurementWorkspace {
                     impulse_peak_readout(m.impulse_peak().map(|peak| peak.seconds))
                 }
             });
-            trace_key(color, name, source, reading)
+            let key = trace_key(color, name, reading)
                 .debug_selector(move || format!("{}-sweep-{}", pane.key(), index + 1))
-                .when(count == 1, |key| key.min_w(px(48.)))
+                .when(count == 1, |key| key.min_w(px(48.)));
+            if count == 1 {
+                tooltip_label("trace-source", key, recorded_input(m))
+                    .focusable()
+                    .into_any_element()
+            } else {
+                key.into_any_element()
+            }
         });
         legend
             .debug_selector(|| "plot-legend".into())
@@ -160,4 +143,14 @@ impl MeasurementWorkspace {
                 )
             })
     }
+}
+
+pub(super) fn recorded_input(m: &Measurement) -> String {
+    let recording = m.source();
+    format!(
+        "{} · {} · {}",
+        recording.config().host,
+        recording.streams().input.device_description,
+        m.channel(ChannelRole::Measurement).description
+    )
 }

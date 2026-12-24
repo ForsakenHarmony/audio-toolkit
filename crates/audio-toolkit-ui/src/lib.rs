@@ -40,7 +40,7 @@ pub use scroll::{scrollable, tracked_scrollable};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
-pub use tooltip::{tooltip, tooltip_label};
+pub use tooltip::{tooltip, tooltip_label, TooltipLabel};
 pub use tree::{
     dim_tree_content, selection_tree, tree_action, tree_actions, tree_branch, tree_folder,
     tree_header, tree_item, tree_row, tree_value, TREE_GUTTER, TREE_VALUE_GAP,
