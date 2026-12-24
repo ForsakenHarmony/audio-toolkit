@@ -59,21 +59,11 @@ fn failed_operations_identify_the_route_and_allow_a_clean_recapture() {
 
 #[test]
 fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
-    for (fault, operation, size) in [
-        (
-            FakeInput::SetupFailure,
-            "recheck route",
-            shell::minimum_window_size(),
-        ),
-        (
-            FakeInput::StreamFailure,
-            "timed out waiting for input",
-            shell::default_window_size(),
-        ),
+    for (fault, operation) in [
+        (FakeInput::SetupFailure, "check input device"),
+        (FakeInput::StreamFailure, "input timeout"),
     ] {
         let (mut cx, window, mut ui) = setup();
-        cx.simulate_window_resize(window.into(), size);
-        cx.run_until_parked();
         ui.simulate_accessibility_activation();
         super::devices::select_hardware(&cx, &mut ui);
         super::devices::select_test_cable(&mut ui);
@@ -105,7 +95,7 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
         finish_capture(&cx);
 
         let error = ui.debug_bounds("capture-error").unwrap();
-        assert_eq!(error.center().x, size.width / 2.);
+        assert_eq!(error.center().x, shell::minimum_window_size().width / 2.);
         assert!(error.right() < ui.debug_bounds("calibration").unwrap().left());
         assert!(ui.debug_bounds("capture-cancelled").is_none());
         assert!(ui.debug_bounds("stop").is_none());
@@ -113,9 +103,23 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
         assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
         assert!(ui.debug_bounds("clipping-warning").is_some());
         let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
-        for detail in [operation, "CoreAudio", "44,100 Hz", "USB", "Out 3", "In 2"] {
-            assert!(alert.contains(detail), "missing {detail}");
-        }
+        let route = "CoreAudio · 44,100 Hz · Out 3 → In 2 · USB";
+        assert!(alert.contains(&format!("Failed · {operation} · {route}")));
+        assert!(alert.contains("device ID usb-0"));
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            let details = project.capture_error().unwrap().details.as_deref().unwrap();
+            assert!(details.contains(route));
+            assert!(details.contains("device ID usb-0"));
+        });
+
+        // The entire short route should fit even at the minimum window width.
+        let wider = shell::default_window_size();
+        cx.simulate_window_resize(window.into(), wider);
+        cx.run_until_parked();
+        let expanded = ui.debug_bounds("capture-error").unwrap();
+        assert_eq!(expanded.center().x, wider.width / 2.);
+        assert_eq!(error.size.width, expanded.size.width);
 
         ui.dispatch_action(shell::ResetLayout);
         click(&mut ui, "peak");

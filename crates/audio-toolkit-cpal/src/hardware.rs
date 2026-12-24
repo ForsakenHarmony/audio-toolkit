@@ -65,11 +65,16 @@ impl Failure {
                     ErrorKind::UnsupportedConfig => "Unsupported configuration",
                     ErrorKind::PermissionDenied => "Permission denied",
                     ErrorKind::Xrun => "Buffer underrun or overrun",
-                    _ => return self.to_string(),
+                    _ => return (*operation).into(),
                 };
                 format!("{operation} · {reason}")
             }
+            Self::Route(RouteError::Device(side)) => {
+                format!("check {} device", side.to_lowercase())
+            }
+            Self::Route(_) => "recheck route".into(),
             Self::RouteChanged => "recheck route · Rescan in Audio setup".into(),
+            Self::Timeout(operation) => format!("{operation} timeout"),
             _ => self.to_string(),
         }
     }

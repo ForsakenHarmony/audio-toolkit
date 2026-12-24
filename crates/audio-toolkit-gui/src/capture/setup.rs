@@ -73,6 +73,15 @@ impl Setup {
         Self::RATES[self.rate].1
     }
 
+    pub(super) fn route_summary(self, source: &str) -> String {
+        format!(
+            "{source} · {} · Out {} → In {}",
+            audio_toolkit_plots::format_hz(self.rate_hz() as f32),
+            self.output + 1,
+            self.input + 1,
+        )
+    }
+
     pub fn stimulus(self) -> audio_toolkit_measurement::Sweep {
         self.sweep
             .generator(self.rate_hz())

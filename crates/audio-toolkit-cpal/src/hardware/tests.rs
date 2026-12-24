@@ -147,6 +147,7 @@ where
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
         let ready = Rc::new(RefCell::new(None));
+        let mut disconnect_input = None;
         let (host, backend) = if config.host == "PipeWire" {
             let host = pipewire_host();
             let route = host.route("source", "sink", RATE, STEREO).unwrap();
@@ -168,7 +169,7 @@ where
                         let playback = self.playback.clone();
                         let control = control.clone();
                         if matches!(scenario, Scenario::InputLostDuringOpen) {
-                            input.error_callback()(cpal::ErrorKind::DeviceNotAvailable.into());
+                            disconnect_input = Some(input.error_callback());
                         }
                         if matches!(scenario, Scenario::StartFailure) {
                             return Ok(Handle {
@@ -201,7 +202,8 @@ where
                         })
                     }
                     Callbacks::Output(mut output) => {
-                        if matches!(self.scenario, Scenario::InputLostDuringOpen) {
+                        if let Some(disconnect) = disconnect_input.take() {
+                            disconnect(cpal::ErrorKind::DeviceNotAvailable.into());
                             return Err(Failure::Native(
                                 "open output",
                                 cpal::ErrorKind::DeviceBusy.into(),

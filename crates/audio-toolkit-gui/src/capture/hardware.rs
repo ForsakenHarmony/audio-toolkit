@@ -65,13 +65,7 @@ impl Job {
         } else {
             format!("{output} → {input}")
         };
-        let context = format!(
-            "{} · {} · Out {} → In {} · {path}",
-            route.config.host,
-            audio_toolkit_plots::format_hz(setup.rate_hz() as f32),
-            setup.output + 1,
-            setup.input + 1,
-        );
+        let context = format!("{} · {path}", setup.route_summary(&route.config.host));
         let channel = |direction, index: u16| Channel {
             description: format!("{direction} {}", index + 1),
             index,
@@ -113,10 +107,10 @@ impl Job {
         result.map_err(|error| {
             Failure::from_capture(error, &context, |cause| {
                 #[cfg(test)]
-                let cause = super::fake::cable_failure(cause, &context);
+                let cause = super::fake::cable_failure(cause);
                 Report {
                     summary: format!("{} · {context}", cause.failure.summary()),
-                    details: Some(cause.to_string()),
+                    details: Some(format!("{context}\n{cause}")),
                 }
             })
         })
