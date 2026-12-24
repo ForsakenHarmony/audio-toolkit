@@ -1,4 +1,4 @@
-use audio_toolkit_theme::{with_alpha, THEME};
+use audio_toolkit_theme::{ui, with_alpha, THEME};
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
@@ -99,10 +99,11 @@ impl RenderOnce for ImpulsePlot {
                 .children(edges.into_iter().enumerate().map(|(index, ms)| {
                     handle(state.clone(), index, ms, defaults[index], axis, margin)
                 }))
-                .on_mouse_move(move |event, _, cx| {
+                .on_mouse_move(move |event, window, cx| {
                     if let Some(edge) = drag.read(cx).dragging.filter(|_| event.dragging()) {
                         let rect = bounds.get();
-                        let margin = px(6.).min(rect.size.width / 2.);
+                        let margin = (px(6.) * audio_toolkit_theme::interface_scale(window))
+                            .min(rect.size.width / 2.);
                         let dx = (event.position.x - rect.origin.x)
                             .clamp(margin, rect.size.width - margin);
                         let t = dx / rect.size.width;
@@ -126,10 +127,10 @@ impl RenderOnce for ImpulsePlot {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(px(15.))
-                .mb(px(5.))
-                .px(px(8.))
-                .text_size(px(THEME.font.caption))
+                .h(ui(15.))
+                .mb(ui(5.))
+                .px(ui(8.))
+                .text_size(ui(THEME.font.caption))
                 .text_color(rgb(THEME.colors.caption))
                 .child(caption),
         )
@@ -163,10 +164,10 @@ fn handle(
             axis.fraction(axis.reference + ms)
                 .clamp(margin, 1. - margin),
         ))
-        .ml(px(-6.))
-        .w(px(12.))
-        .top(px(40.))
-        .bottom(px(19.))
+        .ml(ui(-6.))
+        .w(ui(12.))
+        .top(ui(40.))
+        .bottom(ui(19.))
         .cursor(CursorStyle::ResizeLeftRight)
         .on_key_down(move |event, _, cx| {
             let step = match event.keystroke.key.as_str() {
@@ -193,8 +194,8 @@ fn handle(
         .child(
             div()
                 .absolute()
-                .left(px(5.5))
-                .w(px(1.))
+                .left(ui(5.5))
+                .w(ui(1.))
                 .h_full()
                 .bg(linear_gradient(
                     180.,
@@ -212,10 +213,10 @@ fn handle(
             div()
                 .absolute()
                 .bottom_0()
-                .left(px(2.))
-                .w(px(8.))
-                .h(px(9.))
-                .rounded(px(THEME.radius.small))
+                .left(ui(2.))
+                .w(ui(8.))
+                .h(ui(9.))
+                .rounded(ui(THEME.radius.small))
                 .bg(rgb(THEME.plot.window_handle))
                 .hover(|style| style.bg(rgb(THEME.colors.emphasis))),
         )
@@ -228,13 +229,14 @@ fn draw(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
+    let zoom = audio_toolkit_theme::interface_scale(window);
+    let width = f32::from(bounds.size.width / zoom);
+    let height = f32::from(bounds.size.height / zoom);
     if width < 50. || height < 48. {
         return;
     }
-    let at = |x, y| bounds.origin + point(px(x), px(y));
-    let rect = |x, y, w, h| Bounds::new(at(x, y), size(px(w), px(h)));
+    let at = |x, y| bounds.origin + point(px(x), px(y)) * zoom;
+    let rect = |x, y, w, h| Bounds::new(at(x, y), size(px(w * zoom), px(h * zoom)));
     let axis = data.axis;
     let x = |ms| width * axis.fraction(ms);
     let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
@@ -259,7 +261,7 @@ fn draw(
     {
         let arrival = axis.peak(trace);
         let mut path = PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
-            line_width,
+            line_width: line_width * zoom,
             line_join: LineJoin::Round,
             ..Default::default()
         }));
@@ -291,18 +293,18 @@ fn draw(
         run.color = rgb(color).into();
         let line = window.text_system().shape_line(
             text.to_owned().into(),
-            px(THEME.font.plot),
+            px(THEME.font.plot) * zoom,
             &[run],
             None,
         );
         let offset = if center {
-            f32::from(line.width) / 2.
+            f32::from(line.width / zoom) / 2.
         } else {
             0.
         };
         let _ = line.paint(
             at(x - offset, y - THEME.font.plot_line / 2.),
-            px(THEME.font.plot_line),
+            px(THEME.font.plot_line) * zoom,
             TextAlign::Left,
             None,
             window,
@@ -348,9 +350,15 @@ fn draw(
 }
 
 pub(super) fn grid(bounds: Bounds<Pixels>, ticks: impl Iterator<Item = f32>, window: &mut Window) {
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
-    let rect = |x, y, w, h| Bounds::new(bounds.origin + point(px(x), px(y)), size(px(w), px(h)));
+    let zoom = audio_toolkit_theme::interface_scale(window);
+    let width = f32::from(bounds.size.width / zoom);
+    let height = f32::from(bounds.size.height / zoom);
+    let rect = |x, y, w, h| {
+        Bounds::new(
+            bounds.origin + point(px(x), px(y)) * zoom,
+            size(px(w * zoom), px(h * zoom)),
+        )
+    };
     let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
     for tick in ticks {
         window.paint_quad(fill(
@@ -369,9 +377,15 @@ pub(super) fn grid(bounds: Bounds<Pixels>, ticks: impl Iterator<Item = f32>, win
 }
 
 pub(super) fn fade_edges(bounds: Bounds<Pixels>, window: &mut Window) {
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
-    let rect = |x, y, w, h| Bounds::new(bounds.origin + point(px(x), px(y)), size(px(w), px(h)));
+    let zoom = audio_toolkit_theme::interface_scale(window);
+    let width = f32::from(bounds.size.width / zoom);
+    let height = f32::from(bounds.size.height / zoom);
+    let rect = |x, y, w, h| {
+        Bounds::new(
+            bounds.origin + point(px(x), px(y)) * zoom,
+            size(px(w * zoom), px(h * zoom)),
+        )
+    };
     for (bounds, angle) in [
         (rect(0., 0., 42., height), 90.),
         (rect(width - 42., 0., 42., height), 270.),

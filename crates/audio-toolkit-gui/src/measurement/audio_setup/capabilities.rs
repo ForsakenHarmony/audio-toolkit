@@ -1,7 +1,7 @@
 use audio_toolkit_cpal::devices::{Host, SupportedBufferSize};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{row, Form};
-use gpui::{div, prelude::*, px, rgb, uniform_list, Div};
+use gpui::{div, prelude::*, rgb, uniform_list, Div};
 
 pub(super) fn capabilities(
     host: &Host,
@@ -51,7 +51,7 @@ pub(super) fn capabilities(
                             })
                             .collect()
                     })
-                    .h(px(height)),
+                    .h(ui(height)),
                 ),
         );
     }
@@ -72,7 +72,7 @@ pub(super) fn capabilities(
         d.child(form.heading("Unavailable")).child(
             div()
                 .id("device-errors")
-                .max_h(px(72.))
+                .max_h(ui(72.))
                 .overflow_y_scroll()
                 .whitespace_normal()
                 .text_color(rgb(THEME.colors.muted))
@@ -90,10 +90,10 @@ fn interval(min: u32, max: u32) -> String {
 }
 
 fn columns(values: [&str; 5]) -> Div {
-    row().text_size(px(THEME.font.compact)).children(
+    row().text_size(ui(THEME.font.compact)).children(
         values
             .into_iter()
             .zip([23., 24., 44., 104., 94.])
-            .map(|(value, width)| div().w(px(width)).child(value.to_owned())),
+            .map(|(value, width)| div().w(ui(width)).child(value.to_owned())),
     )
 }

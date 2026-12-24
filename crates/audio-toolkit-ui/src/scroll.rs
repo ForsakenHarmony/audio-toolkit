@@ -1,4 +1,5 @@
 //! Vertical tile scrolling. The thumb overlays the edge without changing layout.
+use audio_toolkit_theme::interface_scale;
 use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, App, Div, Element, ScrollHandle, Stateful, Window};
 use gpui_base::{Scrollbar, ScrollbarMode};
@@ -37,24 +38,25 @@ impl RenderOnce for ScrollBody {
         });
         let hover = window.use_state(cx, |_, _| false);
         let hovered = *hover.read(cx);
+        let unit = |n| px(n) * interface_scale(window);
         let bar = Scrollbar::vertical(&handle)
             .mode(ScrollbarMode::Always)
             .styles(|s| {
-                s.track(|t| t.width(px(8.)))
+                s.track(|t| t.width(unit(8.)))
                     .thumb(|t| {
-                        t.radius(px(3.))
+                        t.radius(unit(3.))
                             // A split Project tile can have less than 48 px of track.
-                            .min_length(px(18.))
-                            .inset(px(2.))
-                            .width(px(if hovered { 5. } else { 2. }))
+                            .min_length(unit(18.))
+                            .inset(unit(2.))
+                            .width(unit(if hovered { 5. } else { 2. }))
                             .bg(rgb(if hovered {
                                 THEME.colors.faint
                             } else {
                                 THEME.colors.strong_border
                             }))
                     })
-                    .thumb_hover(|t| t.width(px(5.)).bg(rgb(THEME.colors.label)))
-                    .thumb_active(|t| t.width(px(5.)).bg(rgb(THEME.colors.text)))
+                    .thumb_hover(|t| t.width(unit(5.)).bg(rgb(THEME.colors.label)))
+                    .thumb_active(|t| t.width(unit(5.)).bg(rgb(THEME.colors.text)))
             });
         div()
             .id("scroll-viewport")

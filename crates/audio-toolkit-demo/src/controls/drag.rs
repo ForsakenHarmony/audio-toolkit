@@ -29,24 +29,26 @@ impl AudioToolkitApp {
                 moved,
             } => (start, original, step, moved),
         };
-        root.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-            if !event.dragging() {
-                this.drag = None;
-                cx.notify();
-                return;
-            }
-            let dx = event.position.x - start;
-            if !moved && dx.abs() < px(3.) {
-                return;
-            }
-            this.drag = Some(Drag::Delay {
-                start,
-                original,
-                step,
-                moved: true,
-            });
-            this.edit(cx, |c| c.set_delay(original + f32::from(dx).round() / 100.));
-        }))
+        root.on_mouse_move(
+            cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                if !event.dragging() {
+                    this.drag = None;
+                    cx.notify();
+                    return;
+                }
+                let dx = (event.position.x - start) / audio_toolkit_theme::interface_scale(window);
+                if !moved && dx.abs() < px(3.) {
+                    return;
+                }
+                this.drag = Some(Drag::Delay {
+                    start,
+                    original,
+                    step,
+                    moved: true,
+                });
+                this.edit(cx, |c| c.set_delay(original + f32::from(dx).round() / 100.));
+            }),
+        )
         .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_drag))
         .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_drag))
     }

@@ -6,6 +6,18 @@ use gpui::{px, rgb, App, Div, FontFeatureTag, FontFeatures, FontWeight, Styled};
 use std::borrow::Cow;
 pub use types::*;
 
+pub const BASE_REM: f32 = 16.;
+
+/// A design length at the user's interface scale. Keep measured window
+/// coordinates and device-pixel hairlines in GPUI pixels.
+pub fn ui(value: f32) -> gpui::Rems {
+    gpui::rems(value / BASE_REM)
+}
+
+pub fn interface_scale(window: &gpui::Window) -> f32 {
+    window.rem_size() / px(BASE_REM)
+}
+
 /// Colors use 0xRRGGBB or 0xRRGGBBAA for fields ending in `_rgba`.
 /// Sizes and line heights are in logical pixels.
 pub static THEME: Theme = Theme {
@@ -157,8 +169,8 @@ pub fn root_style(root: Div) -> Div {
             1,
         )]))
         .font_weight(THEME.font.regular)
-        .text_size(px(THEME.font.body))
-        .line_height(px(THEME.font.body_line))
+        .text_size(ui(THEME.font.body))
+        .line_height(ui(THEME.font.body_line))
         .text_color(rgb(THEME.colors.text))
         .bg(rgb(THEME.colors.base))
 }

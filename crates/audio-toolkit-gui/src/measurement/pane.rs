@@ -28,9 +28,10 @@ pub(super) fn layout() -> Layout<View> {
         "Controls",
         Axis::X,
         [350., 204.],
-        |viewport, bounds| bounds.w - (viewport.width * 0.2).clamp(249., 310.),
+        audio_toolkit_shell::controls_divider,
         [response, leaf(Capture)],
-    );
+    )
+    .allow_small_default();
     let history = Preset::split(
         "History",
         Axis::Y,

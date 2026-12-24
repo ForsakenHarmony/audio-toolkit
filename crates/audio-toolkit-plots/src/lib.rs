@@ -74,11 +74,12 @@ impl FrequencyPlot {
         canvas(
             |_, _, _| (),
             move |bounds, (), window, cx| {
-                if bounds.size.width < px(80.) || bounds.size.height < px(48.) {
+                let zoom = audio_toolkit_theme::interface_scale(window);
+                if bounds.size.width < px(80.) * zoom || bounds.size.height < px(48.) * zoom {
                     return;
                 }
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                    Plot::new(self, series, bounds).paint(window, cx);
+                    Plot::new(self, series, bounds, zoom).paint(window, cx);
                 });
             },
         )
@@ -90,6 +91,7 @@ struct Plot {
     scale: FrequencyPlot,
     series: Series,
     bounds: Bounds<Pixels>,
+    zoom: f32,
     width: f32,
     height: f32,
     top: f32,
@@ -99,9 +101,9 @@ struct Plot {
 }
 
 impl Plot {
-    fn new(scale: FrequencyPlot, series: Series, bounds: Bounds<Pixels>) -> Self {
-        let width = f32::from(bounds.size.width);
-        let height = f32::from(bounds.size.height).round();
+    fn new(scale: FrequencyPlot, series: Series, bounds: Bounds<Pixels>, zoom: f32) -> Self {
+        let width = f32::from(bounds.size.width / zoom);
+        let height = f32::from(bounds.size.height / zoom).round();
         let overlap = if series.is_phase() {
             ((height - 40.) * 0.12).min(18.)
         } else {
@@ -115,6 +117,7 @@ impl Plot {
         Self {
             series,
             bounds,
+            zoom,
             width,
             height,
             top,
@@ -125,13 +128,17 @@ impl Plot {
         }
     }
 
+    fn at(&self, x: f32, y: f32) -> gpui::Point<Pixels> {
+        self.bounds.origin + point(px(x), px(y)) * self.zoom
+    }
+
     fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
-        Bounds::new(self.bounds.origin + point(px(x), px(y)), size(px(w), px(h)))
+        Bounds::new(self.at(x, y), size(px(w * self.zoom), px(h * self.zoom)))
     }
 
     fn paint(&self, window: &mut Window, cx: &mut App) {
         let tag = label(window, format_hz(self.scale.cursor_hz), THEME.colors.accent);
-        let half = f32::from(tag.width) / 2. + 4.;
+        let half = f32::from(tag.width / self.zoom) / 2. + 4.;
         let margin = (half + 1.).min(self.width * 0.5);
         let tag_x = self.cursor.clamp(margin, self.width - margin);
         let inset = self.width * frequency_x(20.);
@@ -162,7 +169,7 @@ impl Plot {
         for (y, color) in dots {
             let radius = THEME.radius.cursor_dot;
             let dot = self.rect(self.cursor - radius, y - radius, radius * 2., radius * 2.);
-            window.paint_quad(fill(dot, rgb(color)).corner_radii(px(radius)));
+            window.paint_quad(fill(dot, rgb(color)).corner_radii(px(radius) * self.zoom));
         }
         let tag_height = THEME.font.plot_line + 6.;
         let chip = self.rect(
@@ -172,17 +179,18 @@ impl Plot {
             tag_height,
         );
         window.paint_quad(
-            fill(chip, rgb(THEME.colors.selected())).corner_radii(px(THEME.radius.control)),
+            fill(chip, rgb(THEME.colors.selected()))
+                .corner_radii(px(THEME.radius.control) * self.zoom),
         );
         for (text, x, y) in labels {
-            let origin = self.bounds.origin + point(px(x), px(y - THEME.font.plot_line / 2. - 0.5));
+            let origin = self.at(x, y - THEME.font.plot_line / 2. - 0.5);
             if matches!(self.series, Series::History { .. } | Series::Spectrum(_)) {
                 // Darken the outline behind the time and frequency scales on bright bins.
                 let outline = label(window, text.text.to_string(), THEME.colors.panel);
                 for (dx, dy) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)] {
                     let _ = outline.paint(
                         origin + point(px(dx), px(dy)),
-                        px(THEME.font.plot_line),
+                        px(THEME.font.plot_line) * self.zoom,
                         TextAlign::Left,
                         None,
                         window,
@@ -192,17 +200,17 @@ impl Plot {
             }
             let _ = text.paint(
                 origin,
-                px(THEME.font.plot_line),
+                px(THEME.font.plot_line) * self.zoom,
                 TextAlign::Left,
                 None,
                 window,
                 cx,
             );
         }
-        let origin = chip.origin + point(px(4.), px(3.5));
+        let origin = chip.origin + point(px(4.), px(3.5)) * self.zoom;
         let _ = tag.paint(
             origin,
-            px(THEME.font.plot_line),
+            px(THEME.font.plot_line) * self.zoom,
             TextAlign::Left,
             None,
             window,
@@ -213,7 +221,7 @@ impl Plot {
     fn draw_spectrum(&self, window: &mut Window, spectrum: &Spectrum) {
         let levels = &spectrum.levels;
         let mut path = PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
-            line_width: 1.6,
+            line_width: 1.6 * self.zoom,
             line_join: LineJoin::Round,
             ..Default::default()
         }));
@@ -232,7 +240,7 @@ impl Plot {
             // Center each point in its band, including a partial band at Nyquist.
             let x = (left + (left + step).min(end)) * 0.5;
             let y = self.top + (spectrum.max_db - db) / spectrum.span() * (self.bottom - self.top);
-            let p = self.bounds.origin + point(px(x), px(y));
+            let p = self.at(x, y);
             if connected {
                 path.line_to(p);
             } else {

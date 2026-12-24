@@ -46,6 +46,7 @@ pub fn open_main_window<V: Render + 'static>(
     extra_menus: Vec<Menu>,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
+    crate::scale::InterfaceScale::load(cx);
     let bounds = Bounds::centered(None, default_window_size(), cx);
 
     let opening = cx.open_window(

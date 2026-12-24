@@ -1,7 +1,7 @@
 //! Compact project tree rows. The caller supplies the columns and selection policy.
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
-    div, prelude::*, px, rgb, App, Context, Div, ElementId, KeyDownEvent, ScrollHandle, Stateful,
+    div, prelude::*, rgb, App, Context, Div, ElementId, KeyDownEvent, ScrollHandle, Stateful,
     Window,
 };
 
@@ -13,8 +13,8 @@ pub const TREE_VALUE_GAP: f32 = 5.;
 pub fn tree_header(gutter: f32, value_gap: f32) -> Div {
     crate::row()
         .whitespace_nowrap()
-        .pl(px(6.))
-        .pr(px(gutter + crate::VISIBILITY_WIDTH + value_gap))
+        .pl(ui(6.))
+        .pr(ui(gutter + crate::VISIBILITY_WIDTH + value_gap))
         .justify_between()
         .font_weight(THEME.font.bold)
         .bg(rgb(THEME.colors.subtle))
@@ -36,7 +36,7 @@ pub fn tree_row(alternate: bool, highlighted: bool) -> Div {
                         .absolute()
                         .left_0()
                         .h_full()
-                        .w(px(2.))
+                        .w(ui(2.))
                         .bg(rgb(THEME.colors.accent)),
                 )
         })
@@ -68,9 +68,9 @@ pub fn tree_item(
         .cursor_pointer()
         .flex_1()
         .min_w_0()
-        .pl(px(4.))
-        .pr(px(value_gap))
-        .gap(px(5.))
+        .pl(ui(4.))
+        .pr(ui(value_gap))
+        .gap(ui(5.))
 }
 
 pub fn tree_folder(
@@ -86,14 +86,14 @@ pub fn tree_folder(
         .aria_expanded(expanded)
         .cursor_pointer()
         .hover(|s| s.bg(rgb(THEME.colors.hover)))
-        .px(px(4.))
-        .gap(px(5.))
+        .px(ui(4.))
+        .gap(ui(5.))
         .child(
             div()
-                .w(px(9.))
+                .w(ui(9.))
                 .text_center()
                 .text_color(rgb(THEME.colors.label))
-                .text_size(px(THEME.font.small))
+                .text_size(ui(THEME.font.small))
                 .child(if expanded { "▾" } else { "▸" }),
         )
         .child(div().min_w_0().truncate().child(name))
@@ -101,10 +101,10 @@ pub fn tree_folder(
 
 pub fn tree_branch(content: Div) -> Div {
     content
-        .ml(px(7.))
+        .ml(ui(7.))
         .border_l_1()
         .border_color(rgb(THEME.colors.border))
-        .pl(px(1.))
+        .pl(ui(1.))
 }
 
 /// The selection pairs the row index with whether its detail row is visible.
@@ -133,7 +133,7 @@ pub fn selection_tree<T: 'static>(
         .flex_1()
         .min_h_0()
         .child(folder)
-        .pr(px(TREE_GUTTER))
+        .pr(ui(TREE_GUTTER))
         .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             let key = event.keystroke.key.as_str();
@@ -320,28 +320,28 @@ impl RenderOnce for SelectionTree {
 
 pub fn tree_value(width: f32) -> Div {
     div()
-        .w(px(width))
+        .w(ui(width))
         .flex_none()
         .border_l_1()
         .border_color(rgb(THEME.colors.base))
-        .text_size(px(THEME.font.compact))
+        .text_size(ui(THEME.font.compact))
         .text_right()
 }
 
 pub fn tree_actions() -> Div {
     crate::row()
-        .h(px(21.))
+        .h(ui(21.))
         .bg(rgb(THEME.colors.surface))
         .border_y_1()
         .border_color(rgb(THEME.colors.base))
-        .px(px(5.))
-        .gap(px(4.))
+        .px(ui(5.))
+        .gap(ui(4.))
         .whitespace_nowrap()
 }
 
 pub fn tree_action(id: &'static str, label: &'static str) -> gpui_base::Button {
     crate::button(id, label)
-        .px(px(5.))
+        .px(ui(5.))
         .border_0()
         .bg(rgb(THEME.colors.surface))
         .focus_visible(|s| {

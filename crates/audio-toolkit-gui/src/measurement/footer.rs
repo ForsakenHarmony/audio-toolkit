@@ -1,9 +1,10 @@
 use super::{MeasurementWorkspace, View};
 use crate::capture::Devices;
 use audio_toolkit_shell as shell;
+use audio_toolkit_theme::ui;
 use audio_toolkit_tiling::Pane;
 use audio_toolkit_ui::tooltip_label;
-use gpui::{div, prelude::*, px, Context, Div};
+use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn footer(
@@ -30,11 +31,11 @@ impl MeasurementWorkspace {
         });
         // Keep Stop in place when closing a tile changes the active pane's name.
         let label = div()
-            .when(self.project.can_stop(), |label| label.min_w(px(76.)))
+            .when(self.project.can_stop(), |label| label.min_w(ui(76.)))
             .child(active.map_or("No tiles", Pane::name));
         shell::footer(label)
             .when(
-                self.show_shortcuts
+                self.title.show_shortcuts
                     && active.is_some()
                     && !self.project.busy()
                     && error.is_none(),

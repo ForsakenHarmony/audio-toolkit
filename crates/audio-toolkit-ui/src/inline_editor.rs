@@ -1,5 +1,5 @@
 //! Shared single-line editor with native text input, selection and clipboard support.
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
     DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,
@@ -295,11 +295,12 @@ impl EntityInputHandler for InlineEditor {
 
 impl Render for InlineEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let zoom = audio_toolkit_theme::interface_scale(window);
         let mut run = window.text_style().to_run(self.text.len());
         run.color = rgb(THEME.colors.emphasis).into();
         let line = window.text_system().shape_line(
             self.text.clone().into(),
-            px(THEME.font.title),
+            px(THEME.font.title) * zoom,
             &[run],
             None,
         );
@@ -320,15 +321,17 @@ impl Render for InlineEditor {
             } => {
                 let max =
                     max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
-                let width = (line.width + px(left + right)).max(px(60.)).min(max);
+                let width = (line.width + px(left + right) * zoom)
+                    .max(px(60.) * zoom)
+                    .min(max);
                 editor
                     .role(gpui::Role::TextInput)
                     .flex_none()
                     .w(width)
-                    .pl(px(left - 1.))
-                    .pr(px(right - 1.))
-                    .h(px(21.))
-                    .rounded(px(THEME.radius.control))
+                    .pl(ui(left - 1.))
+                    .pr(ui(right - 1.))
+                    .h(ui(21.))
+                    .rounded(ui(THEME.radius.control))
                     .bg(rgb(THEME.colors.raised))
                     .border_1()
                     .border_color(rgb(THEME.colors.accent))
@@ -381,12 +384,16 @@ impl InlineEditor {
                     } else {
                         px(0.)
                     };
-                let y = bounds.top() + px(2.);
+                let zoom = audio_toolkit_theme::interface_scale(window);
+                let y = bounds.top() + px(2.) * zoom;
                 origin.set(point(x, y));
                 let rect = |range: Range<usize>, top, bottom| {
                     let start = x + line.x_for_index(range.start);
                     let end = (x + line.x_for_index(range.end)).max(start + px(1.));
-                    Bounds::from_corners(point(start, y + px(top)), point(end, y + px(bottom)))
+                    Bounds::from_corners(
+                        point(start, y + px(top) * zoom),
+                        point(end, y + px(bottom) * zoom),
+                    )
                 };
                 let color = if selection.is_empty() {
                     THEME.colors.emphasis
@@ -402,7 +409,7 @@ impl InlineEditor {
                 }
                 let _ = line.paint(
                     point(x, y),
-                    px(THEME.font.title_line),
+                    px(THEME.font.title_line) * zoom,
                     TextAlign::Left,
                     None,
                     window,

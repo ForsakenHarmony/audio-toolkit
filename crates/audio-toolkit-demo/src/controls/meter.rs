@@ -1,8 +1,8 @@
 use super::{leader, row};
 use crate::{comparison::signed, AudioToolkitApp};
 use audio_toolkit_audio_ui::{clip_light, level_bar};
-use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use audio_toolkit_theme::{ui, THEME};
+use gpui::{div, prelude::*, rgb, Context, Div};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Meter {
@@ -62,7 +62,7 @@ impl Meter {
             .flex_col()
             .child(
                 row()
-                    .gap(px(4.))
+                    .gap(ui(4.))
                     .child(div().text_color(rgb(THEME.colors.bright)).child(label))
                     .child(leader())
                     .child(
@@ -72,6 +72,6 @@ impl Meter {
                     )
                     .child(clip),
             )
-            .child(level_bar(self.db, Some(self.peak)).h(px(6.)).py_0())
+            .child(level_bar(self.db, Some(self.peak)).h(ui(6.)).py_0())
     }
 }

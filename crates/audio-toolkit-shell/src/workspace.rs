@@ -1,5 +1,12 @@
 //! Named layouts with independent tile state and undo history.
-use audio_toolkit_tiling::{Layout, Pane, Tiling};
+use audio_toolkit_tiling::{Layout, Pane, Rect, Tiling, Viewport};
+
+/// Keep the right-hand form usable when zoom leaves less room than the
+/// usual plot minimum. The divider can still be moved independently.
+pub fn controls_divider(viewport: Viewport, bounds: Rect) -> f32 {
+    let controls = (viewport.width * 0.2).clamp(249., 310.);
+    (bounds.w - controls).max(350.).min(bounds.w - 218.)
+}
 
 pub struct Workspace<P: Pane> {
     project: Option<String>,

@@ -657,7 +657,9 @@ dependencies = [
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
  "audio-toolkit-ui",
+ "dirs",
  "gpui-fast",
+ "tempfile",
 ]
 
 [[package]]

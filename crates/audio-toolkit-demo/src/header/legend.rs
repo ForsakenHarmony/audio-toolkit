@@ -4,11 +4,11 @@ use crate::{
     layout::{Pane, Tile},
     AudioToolkitApp,
 };
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::DropdownHost;
 use audio_toolkit_tiling::Pane as _;
 use audio_toolkit_ui::{swatch, Dropdown};
-use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div};
+use gpui::{div, prelude::*, rgb, ClickEvent, Context, Div};
 
 impl AudioToolkitApp {
     pub(super) fn legend(&self, tile: Tile, width: f32, cx: &mut Context<Self>) -> Div {
@@ -29,11 +29,11 @@ impl AudioToolkitApp {
             count
         };
         let keys = row()
-            .ml(px(9.))
+            .ml(ui(9.))
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .text_size(px(THEME.font.compact))
+            .text_size(ui(THEME.font.compact))
             .children(c.visible().take(limit).map(|id| {
                 let trace = c.trace(id);
                 let r = c.reading_wrapped(id, c.cursor_hz, tile.settings.wrap);
@@ -49,10 +49,10 @@ impl AudioToolkitApp {
                     .unwrap_or("—".into());
                 row()
                     .id((pane.key(), id))
-                    .gap(px(5.))
+                    .gap(ui(5.))
                     .flex_none()
-                    .rounded(px(THEME.radius.control))
-                    .px(px(6.))
+                    .rounded(ui(THEME.radius.control))
+                    .px(ui(6.))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(swatch(c.trace_color(id), low))
@@ -60,7 +60,7 @@ impl AudioToolkitApp {
                     .when(values, |s| {
                         s.child(
                             div()
-                                .w(px(56.))
+                                .w(ui(56.))
                                 .text_right()
                                 .text_color(rgb(if low {
                                     THEME.colors.muted
@@ -104,15 +104,15 @@ impl AudioToolkitApp {
         row()
             .flex_1()
             .min_w_0()
-            .gap(px(7.))
+            .gap(ui(7.))
             .child(keys)
             .when(mag && width > 245., |s| {
                 s.child(
                     row()
                         .id("coherence")
                         .debug_selector(|| "coherence".into())
-                        .px(px(5.))
-                        .rounded(px(THEME.radius.control))
+                        .px(ui(5.))
+                        .rounded(ui(THEME.radius.control))
                         .border_1()
                         .border_color(rgb(THEME.colors.strong_border))
                         .text_color(rgb(if coherence {

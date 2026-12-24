@@ -1,5 +1,5 @@
-use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb};
+use audio_toolkit_theme::{ui, THEME};
+use gpui::{div, prelude::*, rgb};
 use gpui_base::Switch;
 
 /// A labelled binary control with a visible state for both positions.
@@ -11,14 +11,14 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(18.))
+        .h(ui(18.))
         .focus_visible(|s| {
             s.bg(rgb(THEME.colors.selected()))
                 .text_color(rgb(THEME.colors.accent))
         })
         .cursor_pointer()
         .hover(|s| s.text_color(rgb(THEME.colors.accent)))
-        .w(px(61.))
+        .w(ui(61.))
         .gap_0()
         .child(
             div()
@@ -30,10 +30,10 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
             div()
                 .flex()
                 .when(on, |s| s.justify_end())
-                .p(px(2.))
-                .w(px(26.))
-                .h(px(14.))
-                .rounded(px(THEME.radius.control))
+                .p(ui(2.))
+                .w(ui(26.))
+                .h(ui(14.))
+                .rounded(ui(THEME.radius.control))
                 .bg(rgb(if on {
                     THEME.colors.selected()
                 } else {
@@ -41,8 +41,8 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
                 }))
                 .child(
                     div()
-                        .size(px(10.))
-                        .rounded(px(THEME.radius.small))
+                        .size(ui(10.))
+                        .rounded(ui(THEME.radius.small))
                         .bg(rgb(if on {
                             THEME.colors.accent
                         } else {

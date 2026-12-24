@@ -2,10 +2,9 @@ use crate::{
     docking::{Kind, Side, Targets},
     Axis, Host, Pane, Rect, Tile, Tiling, Viewport, GUTTER,
 };
-use audio_toolkit_theme::{with_alpha, THEME};
+use audio_toolkit_theme::{ui, with_alpha, THEME};
 use gpui::{
-    div, prelude::*, px, rgb, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point,
+    div, prelude::*, rgb, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point,
 };
 
 pub(crate) struct DockDrag<P: Pane> {
@@ -65,10 +64,10 @@ impl<P: Pane> Tiling<P> {
 fn place(r: Rect) -> Div {
     div()
         .absolute()
-        .left(px(r.x))
-        .top(px(r.y))
-        .w(px(r.w))
-        .h(px(r.h))
+        .left(ui(r.x))
+        .top(ui(r.y))
+        .w(ui(r.w))
+        .h(ui(r.h))
 }
 
 impl<P: Pane> DockDrag<P> {
@@ -88,10 +87,13 @@ impl<P: Pane> DockDrag<P> {
         let layer = viewport
             .drag_layer()
             .cursor_grabbing()
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
                 if e.dragging() {
-                    this.tiling_mut()
-                        .dock_move(viewport, e.position, e.modifiers.alt);
+                    this.tiling_mut().dock_move(
+                        viewport,
+                        e.position / audio_toolkit_theme::interface_scale(window),
+                        e.modifiers.alt,
+                    );
                 } else {
                     this.tiling_mut().docking = None;
                 }
@@ -99,9 +101,12 @@ impl<P: Pane> DockDrag<P> {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, e: &MouseUpEvent, _, cx| {
-                    this.tiling_mut()
-                        .dock_move(viewport, e.position, e.modifiers.alt);
+                cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+                    this.tiling_mut().dock_move(
+                        viewport,
+                        e.position / audio_toolkit_theme::interface_scale(window),
+                        e.modifiers.alt,
+                    );
                     let drag = this.tiling_mut().docking.take();
                     if let Some(target) = drag
                         .as_ref()
@@ -132,7 +137,7 @@ impl<P: Pane> DockDrag<P> {
         if let Some(preview) = targets.preview() {
             overlay = overlay.child(
                 place(preview)
-                    .rounded(px(THEME.radius.panel))
+                    .rounded(ui(THEME.radius.panel))
                     .border_1()
                     .border_color(rgb(THEME.colors.accent))
                     .bg(with_alpha(THEME.colors.accent, THEME.opacity.dock_preview)),
@@ -145,15 +150,15 @@ impl<P: Pane> DockDrag<P> {
         let x = badge_left(self.x, self.y, workspace.w, targets.compass_center());
         let badge = div()
             .absolute()
-            .left(px(x))
-            .top(px((self.y - 12.).clamp(4., (workspace.h - 28.).max(4.))))
+            .left(ui(x))
+            .top(ui((self.y - 12.).clamp(4., (workspace.h - 28.).max(4.))))
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(ui(7.))
             .whitespace_nowrap()
-            .px(px(8.))
-            .h(px(24.))
-            .rounded(px(THEME.radius.menu))
+            .px(ui(8.))
+            .h(ui(24.))
+            .rounded(ui(THEME.radius.menu))
             .border_1()
             .border_color(rgb(THEME.colors.focus()))
             .shadow_md()
@@ -216,26 +221,26 @@ fn target(rect: Rect, kind: Kind, selected: bool) -> Div {
         .items_center()
         .justify_center()
         .shadow_md()
-        .rounded(px(THEME.radius.group))
+        .rounded(ui(THEME.radius.group))
         .border_1()
         .border_color(rgb(color))
         .bg(rgb(if selected { c.focus() } else { c.surface }));
     match kind {
         Kind::Outer(side) => {
-            let bar = div().rounded(px(THEME.radius.small)).bg(rgb(if selected {
+            let bar = div().rounded(ui(THEME.radius.small)).bg(rgb(if selected {
                 color
             } else {
                 c.accent
             }));
             frame.child(if side.axis() == Axis::X {
-                bar.w(px(4.)).h(px(49.))
+                bar.w(ui(4.)).h(ui(49.))
             } else {
-                bar.h(px(4.)).w(px(49.))
+                bar.h(ui(4.)).w(ui(49.))
             })
         }
         Kind::Shared(axis, _) => frame
-            .p(px(3.))
-            .gap(px(3.))
+            .p(ui(3.))
+            .gap(ui(3.))
             .when(axis == Axis::Y, |s| s.flex_col())
             .children((0..2).map(|_| {
                 div()
@@ -244,26 +249,26 @@ fn target(rect: Rect, kind: Kind, selected: bool) -> Div {
                     .when(axis == Axis::Y, |s| s.w_full())
                     .border_1()
                     .border_color(rgb(color))
-                    .rounded(px(THEME.radius.small))
+                    .rounded(ui(THEME.radius.small))
                     .bg(rgb(if selected { color } else { c.hover }))
             })),
         Kind::Compass(side) => {
             let size = rect.w * 0.68;
-            let block = div().rounded(px(THEME.radius.compass_mark)).bg(rgb(color));
+            let block = div().rounded(ui(THEME.radius.compass_mark)).bg(rgb(color));
             frame.child(
                 div()
-                    .size(px(size))
+                    .size(ui(size))
                     .flex()
                     .when(side.axis() == Axis::Y, |s| s.flex_col())
                     .when(!side.before(), |s| s.justify_end())
                     .border_1()
                     .border_color(rgb(color))
-                    .rounded(px(THEME.radius.small))
-                    .p(px(2.))
+                    .rounded(ui(THEME.radius.small))
+                    .p(ui(2.))
                     .child(if side.axis() == Axis::X {
-                        block.w(px(size * 0.33)).h_full()
+                        block.w(ui(size * 0.33)).h_full()
                     } else {
-                        block.h(px(size * 0.33)).w_full()
+                        block.h(ui(size * 0.33)).w_full()
                     }),
             )
         }

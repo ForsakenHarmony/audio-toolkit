@@ -31,9 +31,12 @@ fn settings_toggle_shortcuts_and_dismiss_outside() {
         assert!(data.display.coherence_overlay);
     });
     let toggle = ui.debug_bounds("Status bar shortcuts").unwrap().center();
-    assert!(cx.read(menus::show_hints));
+    assert!(ui.debug_bounds("shortcut-C").is_some());
     ui.simulate_click(toggle, Default::default());
-    assert!(!cx.read(menus::show_hints));
+    assert!(ui.debug_bounds("shortcut-C").is_none());
+    click(&mut ui, "settings-audio");
+    assert!(ui.debug_bounds("simulated-audio").is_some());
+    click(&mut ui, "settings-general");
     click(&mut ui, "grip-project");
     assert!(ui.debug_bounds("Status bar shortcuts").is_none());
 }
@@ -334,4 +337,28 @@ fn keyboard_can_reach_a_project_command_and_return_to_the_editor() {
     assert!(ui.debug_bounds("name-editor").is_some());
     ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("name-editor").is_none());
+}
+
+#[test]
+fn settings_zoom_keeps_audio_and_dividers_at_the_pointer() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::default_window_size());
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
+
+    click(&mut ui, "settings");
+    click(&mut ui, "interface-scale");
+    ui.simulate_keystrokes("down down enter");
+    assert!((ui.debug_bounds("settings").unwrap().size.width - px(23. * 1.25)).abs() <= px(1.));
+    click(&mut ui, "audio-device");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+    assert!(ui.debug_bounds("simulated-audio").is_some());
+    ui.simulate_keystrokes("escape");
+
+    let start = ui.debug_bounds("divider-Sidebar").unwrap().center();
+    let end = start + gpui::point(px(50.), px(0.));
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+    assert!((ui.debug_bounds("divider-Sidebar").unwrap().center().x - end.x).abs() <= px(1.));
 }

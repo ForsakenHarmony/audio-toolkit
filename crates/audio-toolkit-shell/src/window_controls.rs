@@ -1,7 +1,5 @@
-use audio_toolkit_theme::{with_alpha, THEME};
-use gpui::{
-    div, prelude::*, px, rgb, App, IntoElement, Pixels, RenderOnce, Window, WindowControlArea,
-};
+use audio_toolkit_theme::{ui, with_alpha, THEME};
+use gpui::{div, prelude::*, rgb, App, IntoElement, Pixels, RenderOnce, Window, WindowControlArea};
 
 #[derive(IntoElement)]
 pub struct WindowsWindowControls {
@@ -97,9 +95,9 @@ impl RenderOnce for WindowsCaptionButton {
             .flex()
             .justify_center()
             .items_center()
-            .w(px(36.0))
+            .w(ui(36.0))
             .h_full()
-            .text_size(px(THEME.font.small))
+            .text_size(ui(THEME.font.small))
             .text_color(rgb(THEME.colors.text))
             .hover(|style| style.bg(hover_bg).text_color(hover_fg))
             .active(|style| style.bg(active_bg).text_color(active_fg))

@@ -1,5 +1,5 @@
 use crate::{menu_chevron, menu_row, menu_surface, row, Navigation};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     anchored, canvas, div, point, prelude::*, px, relative, rgb, AccessibleAction, Anchor,
     AvailableSpace, Context, Div, KeyDownEvent, MouseButton, Role, ScrollHandle,
@@ -8,9 +8,9 @@ use gpui::{
 /// Shared value and disclosure arrow for form fields and tile headers.
 pub fn dropdown_label(value: impl Into<gpui::SharedString>) -> Div {
     row()
-        .gap(px(4.))
+        .gap(ui(4.))
         .whitespace_nowrap()
-        .rounded(px(THEME.radius.control))
+        .rounded(ui(THEME.radius.control))
         .child(div().min_w_0().truncate().child(value.into()))
         .child(menu_chevron(false))
 }
@@ -18,8 +18,8 @@ pub fn dropdown_label(value: impl Into<gpui::SharedString>) -> Div {
 /// Filled trigger for a form row. Tile headers use the plain label.
 pub fn dropdown_field(value: impl Into<gpui::SharedString>) -> Div {
     dropdown_label(value)
-        .pl(px(9.))
-        .pr(px(3.))
+        .pl(ui(9.))
+        .pr(ui(3.))
         .justify_between()
         .bg(rgb(THEME.colors.field))
         .text_color(rgb(THEME.colors.bright))
@@ -80,7 +80,10 @@ impl<'a> Dropdown<'a> {
 
     /// A standard field trigger with a fractional width in its row.
     pub fn field_trigger(self, width: f32) -> Div {
-        dropdown_field(self.value().to_owned()).w(relative(width))
+        dropdown_field(self.value().to_owned())
+            .min_w_0()
+            .flex_shrink(1.)
+            .w(relative(width))
     }
 
     pub fn render<T: 'static>(
@@ -208,8 +211,8 @@ impl<'a> Dropdown<'a> {
             .id(format!("{id}-options"))
             .debug_selector(move || format!("{id}-options"))
             .role(Role::ListBox)
-            .max_h(px(228.))
-            .max_w(px(460.))
+            .max_h(ui(228.))
+            .max_w(ui(460.))
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .aria_label(label)
@@ -236,7 +239,7 @@ impl<'a> Dropdown<'a> {
                     .cursor_pointer()
                     .child(
                         div()
-                            .w(px(10.))
+                            .w(ui(10.))
                             .text_color(rgb(THEME.colors.accent))
                             .when(index == selected, |s| s.child("✓")),
                     )

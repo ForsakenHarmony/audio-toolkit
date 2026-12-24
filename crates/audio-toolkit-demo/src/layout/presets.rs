@@ -87,9 +87,10 @@ fn controls(center: Preset, lower: Pane) -> Preset {
         "Controls",
         X,
         [350., 204.],
-        |viewport, bounds| bounds.w - (viewport.width * 0.2).clamp(249., 310.),
+        audio_toolkit_shell::controls_divider,
         [center, controls],
     )
+    .allow_small_default()
 }
 
 pub(crate) fn compare() -> Layout {

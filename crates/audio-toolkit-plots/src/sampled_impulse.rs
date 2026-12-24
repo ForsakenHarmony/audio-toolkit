@@ -48,13 +48,14 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
-            let width = f32::from(bounds.size.width);
-            let height = f32::from(bounds.size.height);
+            let zoom = audio_toolkit_theme::interface_scale(window);
+            let width = f32::from(bounds.size.width / zoom);
+            let height = f32::from(bounds.size.height / zoom);
             if width < 160. || height < 76. {
                 return;
             }
 
-            let at = |x, y| bounds.origin + point(px(x), px(y));
+            let at = |x, y| bounds.origin + point(px(x), px(y)) * zoom;
             // Leave room for amplitude labels even when a peak arrives at time zero.
             let left = 56.;
             let span = (width - left - 28.).floor();
@@ -67,7 +68,7 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
             };
             let tick_x = |i| left + span * i as f32 / ticks as f32;
             let mut plot = bounds;
-            plot.size.height -= px(THEME.font.plot_line);
+            plot.size.height -= px(THEME.font.plot_line) * zoom;
             grid(plot, (0..=ticks).map(tick_x), window);
 
             // The response is relative to the stimulus and can have gain above unity.
@@ -81,11 +82,11 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
                 .map(|(_, low, high)| low.abs().max(high.abs()))
                 .fold(1., f32::max)
                 .ceil();
-            let plot_height = f32::from(plot.size.height);
+            let plot_height = f32::from(plot.size.height / zoom);
             let y = |value: f32| 30. + (1. - value / limit) * (plot_height - 40.) / 2.;
 
             for (trace, columns) in traces.iter().zip(curves) {
-                let mut path = PathBuilder::stroke(px(1.5));
+                let mut path = PathBuilder::stroke(px(1.5) * zoom);
                 for (i, (column, low, high)) in columns.into_iter().enumerate() {
                     let x = left + column as f32;
                     if i == 0 {
@@ -108,10 +109,10 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
                 let text = label(window, format!("{seconds:.3} s"), THEME.colors.caption);
                 let _ = text.paint(
                     at(
-                        tick_x(tick) - f32::from(text.width) / 2.,
+                        tick_x(tick) - f32::from(text.width / zoom) / 2.,
                         height - 10. - THEME.font.plot_line / 2.,
                     ),
-                    px(THEME.font.plot_line),
+                    px(THEME.font.plot_line) * zoom,
                     TextAlign::Left,
                     None,
                     window,
@@ -126,7 +127,7 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
                 let text = label(window, format!("{value:.1}"), THEME.colors.caption);
                 let _ = text.paint(
                     at(8., y(value) - THEME.font.plot_line / 2.),
-                    px(THEME.font.plot_line),
+                    px(THEME.font.plot_line) * zoom,
                     TextAlign::Left,
                     None,
                     window,

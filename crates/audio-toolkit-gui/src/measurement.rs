@@ -25,7 +25,6 @@ pub(crate) struct MeasurementWorkspace {
     workspace: Workspace<View>,
     title: TitleBar,
     menu: Option<OpenMenu>,
-    show_shortcuts: bool,
     project: Project,
     meters: Entity<LevelMeters>,
     meter_setup: Setup,
@@ -63,7 +62,6 @@ impl MeasurementWorkspace {
             workspace,
             title: TitleBar::new(cx),
             menu: None,
-            show_shortcuts: true,
             meters: cx.new(|cx| LevelMeters::new(&[project.setup().input], cx)),
             meter_setup: project.setup(),
             project,
@@ -210,7 +208,7 @@ impl Drop for MeasurementWorkspace {
 
 impl Render for MeasurementWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = window.viewport_size();
+        let size = audio_toolkit_shell::workspace_size(window, cx);
         let viewport = Viewport {
             width: size.width.into(),
             height: size.height.into(),
@@ -248,10 +246,6 @@ impl Render for MeasurementWorkspace {
         );
         self.bind_workspace_actions(root, cx)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &title_bar::ToggleShortcuts, _, cx| {
-                this.show_shortcuts = !this.show_shortcuts;
-                cx.notify();
-            }))
             .when(
                 self.menu.is_none() && self.dropdown.is_none() && !self.title.is_editing(),
                 |root| {

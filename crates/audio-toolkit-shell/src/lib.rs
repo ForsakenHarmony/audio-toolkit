@@ -1,6 +1,7 @@
 //! Shared desktop window and chrome. Applications supply their own content and actions.
 mod footer;
 mod keycap;
+mod scale;
 mod shortcut;
 mod title_bar;
 pub mod title_menu;
@@ -12,12 +13,13 @@ mod workspace_bar;
 pub use footer::{centered_status, footer, footer_divider, status, FOOTER_HEIGHT};
 use gpui::{prelude::*, Div};
 pub use keycap::keycap;
+pub use scale::workspace_size;
 pub use shortcut::{shortcut, shortcut_action};
 pub use title_bar::{drag_space, title_bar, TITLE_BAR_HEIGHT};
 pub use window::{
     default_window_size, minimum_window_size, open_main_window, workspace_focus, workspace_menus,
 };
-pub use workspace::{Rename, Workspace};
+pub use workspace::{controls_divider, Rename, Workspace};
 pub use workspace_bar::{ResetLayout, TitleBar, UndoLayout, WorkspaceHost};
 
 /// Style a full-window column while preserving any layout observers on the root.

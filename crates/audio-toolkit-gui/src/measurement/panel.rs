@@ -5,12 +5,13 @@ use std::time::Duration;
 use super::MeasurementWorkspace;
 use crate::capture::{Devices, Setup};
 use audio_toolkit_measurement::Sweep;
+use audio_toolkit_theme::ui;
 use audio_toolkit_tiling::{DropdownHost, TileId};
 use audio_toolkit_ui::{
     action_button, caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form,
     Linear, Slider,
 };
-use gpui::{prelude::*, px, Context, Div, Window};
+use gpui::{prelude::*, Context, Div, Window};
 
 impl MeasurementWorkspace {
     pub(super) fn set_level(&mut self, value: f32) {
@@ -89,7 +90,7 @@ impl MeasurementWorkspace {
         let signal = setup.stimulus();
         let stimulus = form
             .group()
-            .gap(px(form.gap))
+            .gap(ui(form.gap))
             .child(field("Logarithmic sweep", format!("{} s", Sweep::SECONDS)))
             .child(field(
                 "Frequency",
@@ -157,17 +158,17 @@ impl MeasurementWorkspace {
             .child(form.heading("Stimulus"))
             .child(stimulus)
             .child(self.meters.clone())
-            .child(action.mt(px(form.gap * 2.)))
+            .child(action.mt(ui(form.gap * 2.)))
             .when(fake, |body| {
                 body.child(
                     caption_row()
-                        .mt(px(form.gap))
+                        .mt(ui(form.gap))
                         .child(format!("Delay · {} ms", Setup::DELAY_MS))
                         .child("Fake audio"),
                 )
             })
             .when(pipewire, |body| {
-                body.child(caption_row().mt(px(form.gap)).child(if hardware_ready {
+                body.child(caption_row().mt(ui(form.gap)).child(if hardware_ready {
                     "Experimental · PipeWire"
                 } else {
                     "Confirm in Audio setup"

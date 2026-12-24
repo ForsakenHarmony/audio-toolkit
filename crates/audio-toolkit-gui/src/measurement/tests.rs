@@ -168,22 +168,21 @@ fn settings_only_offer_relevant_shortcuts_and_stay_open_across_resizes() {
 
     click(&mut ui, "settings");
     assert!(ui.debug_bounds("Minor frequency lines").is_none());
-    click(&mut ui, "Hide status bar shortcuts");
-    assert!(cx.read(|cx| !window.read(cx).unwrap().show_shortcuts));
-    click(&mut ui, "settings");
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    assert!(ui.debug_bounds("shortcut-C").is_some());
+    click(&mut ui, "Status bar shortcuts");
+    assert!(ui.debug_bounds("shortcut-C").is_none());
 
     cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
     cx.run_until_parked();
 
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    assert!(ui.debug_bounds("Status bar shortcuts").is_some());
     ui.simulate_keystrokes("escape");
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_none());
+    assert!(ui.debug_bounds("Status bar shortcuts").is_none());
     ui.simulate_keystrokes("enter");
     ui.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse("enter").unwrap(),
     });
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    assert!(ui.debug_bounds("Status bar shortcuts").is_some());
 }
 
 #[test]
@@ -718,24 +717,30 @@ fn the_painted_cursor_follows_clicks_across_display_scales() {
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
-    for size in [shell::minimum_window_size(), shell::default_window_size()] {
-        cx.simulate_window_resize(window.into(), size);
-        cx.run_until_parked();
-        for scale in [1., 1.25, 1.5, 2.] {
-            ui.simulate_scale_factor_change(scale);
+    for option in ["interface-scale-option-1", "interface-scale-option-3"] {
+        click(&mut ui, "settings");
+        click(&mut ui, "interface-scale");
+        click(&mut ui, option);
+        click(&mut ui, "settings-done");
+        for size in [shell::minimum_window_size(), shell::default_window_size()] {
+            cx.simulate_window_resize(window.into(), size);
             cx.run_until_parked();
-            let plot = ui.debug_bounds("magnitude").unwrap();
-            let target = gpui::point(plot.right() - px(61.5), plot.center().y);
+            for scale in [1., 1.25, 1.5, 2.] {
+                ui.simulate_scale_factor_change(scale);
+                cx.run_until_parked();
+                let plot = ui.debug_bounds("magnitude").unwrap();
+                let target = gpui::point(plot.right() - px(61.5), plot.center().y);
 
-            ui.simulate_click(target, Default::default());
+                ui.simulate_click(target, Default::default());
 
-            let cursor =
-                ui.update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
-            let expected = target.x.scale(scale).0;
-            assert!(
-                (cursor - expected).abs() <= 1.,
-                "{scale}x at {size:?}: {cursor} vs {expected}"
-            );
+                let cursor =
+                    ui.update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
+                let expected = target.x.scale(scale).0;
+                assert!(
+                    (cursor - expected).abs() <= 1.,
+                    "{scale}x at {size:?}: {cursor} vs {expected}"
+                );
+            }
         }
     }
 }
@@ -847,4 +852,29 @@ fn playback_peak_uses_the_moved_track_during_a_drag() {
         cx.read(|cx| window.read(cx).unwrap().project.setup().sweep.peak_dbfs),
         -33.
     );
+}
+
+#[test]
+fn settings_scale_survives_display_changes_and_keeps_stop_reachable() {
+    let (cx, _, mut ui) = setup();
+    let width = ui.debug_bounds("settings").unwrap().size.width;
+    click(&mut ui, "settings");
+    click(&mut ui, "interface-scale");
+    click(&mut ui, "interface-scale-option-4");
+
+    let enlarged = ui.debug_bounds("settings").unwrap().size.width;
+    assert!((enlarged - width * 1.5).abs() <= px(1.));
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
+    assert!((ui.debug_bounds("settings").unwrap().size.width - enlarged).abs() <= px(1.));
+    assert_eq!(ui.update(|w, _| w.scale_factor()), 1.25);
+
+    click(&mut ui, "settings-done");
+    let routing = ui.debug_bounds("capture-routing").unwrap();
+    let output = ui.debug_bounds("output").unwrap();
+    assert!(output.right() <= routing.right(), "{output:?} {routing:?}");
+    click(&mut ui, "capture-sweep");
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("stop").is_none());
 }

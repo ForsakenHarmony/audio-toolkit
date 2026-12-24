@@ -1,10 +1,10 @@
 use super::{button, row, Drag};
 use crate::{layout::TileId, AudioToolkitApp};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 use gpui::{
-    div, prelude::*, px, rgb, Context, CursorStyle, Div, Entity, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, Role, Subscription, Window,
+    div, prelude::*, rgb, Context, CursorStyle, Div, Entity, Focusable, KeyDownEvent, MouseButton,
+    MouseDownEvent, Role, Subscription, Window,
 };
 
 pub(crate) struct DelayEdit {
@@ -120,7 +120,7 @@ impl AudioToolkitApp {
                     .child(format!("{value:.2}"))
             })
             .when(step != 0, |s| {
-                s.w(px(22.))
+                s.w(ui(22.))
                     .role(Role::Button)
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.button_hover)))
@@ -159,12 +159,12 @@ impl AudioToolkitApp {
             && (self.delay_edit.is_some()
                 || matches!(self.drag, Some(Drag::Delay { moved: true, .. })));
         row()
-            .gap(px(5.))
+            .gap(ui(5.))
             .child(
                 row()
                     .gap_0()
                     .flex_1()
-                    .rounded(px(THEME.radius.control))
+                    .rounded(ui(THEME.radius.control))
                     .bg(rgb(THEME.colors.field))
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(self.delay_part(tile, -1, cx))
@@ -179,13 +179,13 @@ impl AudioToolkitApp {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded(px(THEME.radius.control))
+                                .rounded(ui(THEME.radius.control))
                                 .border_1()
                                 .border_color(rgb(THEME.colors.accent)),
                         )
                     }),
             )
-            .child(button("align", "Find & align").w(px(73.)).on_click(
+            .child(button("align", "Find & align").w(ui(73.)).on_click(
                 cx.listener(|this, _, _, cx| this.edit(cx, |c| c.set_delay(c.trace(0).arrival))),
             ))
     }

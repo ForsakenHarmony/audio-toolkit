@@ -2,15 +2,15 @@ use crate::{
     comparison::{format_hz, signed, Comparison, Reading, COHERENCE_LIMIT},
     AudioToolkitApp,
 };
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{details_header, details_row, details_table, swatch};
-use gpui::{div, prelude::*, px, rgb, Context, Div, IntoElement};
+use gpui::{div, prelude::*, rgb, Context, Div, IntoElement};
 
 fn row(h: f32) -> Div {
     div()
         .flex()
         .flex_none()
-        .h(px(h))
+        .h(ui(h))
         .items_center()
         .whitespace_nowrap()
 }
@@ -21,11 +21,11 @@ fn table_row(name: Div, reading: Option<Reading>) -> Div {
         .unwrap_or_else(|| ("—".into(), "—".into()));
     let low = reading.is_some_and(Reading::low);
     row(21.)
-        .px(px(6.))
+        .px(ui(6.))
         .child(name.flex_1().min_w_0().truncate())
         .when(low, |s| s.text_color(rgb(THEME.colors.muted)))
-        .child(div().w(px(46.)).text_right().child(gain))
-        .child(div().w(px(52.)).text_right().child(phase))
+        .child(div().w(ui(46.)).text_right().child(gain))
+        .child(div().w(ui(52.)).text_right().child(phase))
 }
 
 impl AudioToolkitApp {
@@ -38,22 +38,22 @@ impl AudioToolkitApp {
         let c = &self.comparison;
         let head = row(if height < 300. { 20. } else { 22. })
             .justify_between()
-            .px(px(1.))
+            .px(ui(1.))
             .child(div().font_weight(THEME.font.bold).child("Cursor"))
             .child(format_hz(c.cursor_hz));
         let labels = row(19.)
-            .px(px(6.))
+            .px(ui(6.))
             .text_color(rgb(THEME.colors.caption))
             .border_b_1()
             .border_color(rgb(THEME.colors.border))
             .child(div().flex_1().child("Trace"))
-            .child(div().w(px(46.)).text_right().child("dB"))
-            .child(div().w(px(52.)).text_right().child("Phase °"));
+            .child(div().w(ui(46.)).text_right().child("dB"))
+            .child(div().w(ui(52.)).text_right().child("Phase °"));
         let mut table = div()
             .flex()
             .flex_col()
             .flex_none()
-            .rounded(px(THEME.radius.table))
+            .rounded(ui(THEME.radius.table))
             .bg(rgb(THEME.colors.surface))
             .overflow_hidden()
             .child(labels)
@@ -61,12 +61,12 @@ impl AudioToolkitApp {
                 div()
                     .id("readouts")
                     .overflow_y_scroll()
-                    .max_h(px(((height - 257.) / 21.).floor().max(4.) * 21.))
+                    .max_h(ui(((height - 257.) / 21.).floor().max(4.) * 21.))
                     .children(c.visible().enumerate().map(|(i, id)| {
                         let trace = c.trace(id);
                         let name = row(21.)
-                            .gap(px(5.))
-                            .child(div().w(px(8.)).text_color(rgb(THEME.colors.muted)).child(
+                            .gap(ui(5.))
+                            .child(div().w(ui(8.)).text_color(rgb(THEME.colors.muted)).child(
                                 match i {
                                     0 => "A",
                                     1 => "B",
@@ -92,16 +92,16 @@ impl AudioToolkitApp {
                 .map(|(b, a)| b.difference(a));
             table = table.child(
                 table_row(div().child("Δ B − A"), diff)
-                    .h(px(23.))
+                    .h(ui(23.))
                     .border_t_1()
                     .border_color(rgb(THEME.colors.strong_border))
                     .bg(rgb(THEME.colors.border)),
             );
         }
         let key = row(19.)
-            .px(px(6.))
-            .gap(px(6.))
-            .text_size(px(THEME.font.caption))
+            .px(ui(6.))
+            .gap(ui(6.))
+            .text_size(ui(THEME.font.caption))
             .text_color(rgb(THEME.colors.caption));
         let key = if c.current(c.a()).is_some() {
             key.child(swatch(THEME.colors.caption, true))
@@ -112,13 +112,13 @@ impl AudioToolkitApp {
         div()
             .id("inspector-body")
             .size_full()
-            .pb(px(16.))
-            .pt(px(3.))
-            .px(px(7.))
+            .pb(ui(16.))
+            .pt(ui(3.))
+            .px(ui(7.))
             .child(head)
             .child(
                 div()
-                    .text_size(px(THEME.font.compact))
+                    .text_size(ui(THEME.font.compact))
                     .child(table)
                     .child(key)
                     .child(details(c, width)),
@@ -133,7 +133,7 @@ fn details(c: &Comparison, width: f32) -> Div {
     let label = |text: &'static str| {
         div()
             .w(gpui::relative(0.37))
-            .px(px(pad))
+            .px(ui(pad))
             .text_color(rgb(THEME.colors.label))
             .child(text)
     };
@@ -144,9 +144,9 @@ fn details(c: &Comparison, width: f32) -> Div {
             row(20.)
                 .flex_1()
                 .justify_end()
-                .px(px(pad))
+                .px(ui(pad))
                 .text_color(rgb(color))
-                .gap(px(5.))
+                .gap(ui(5.))
                 .child(swatch(color, false))
                 .child(if i == 0 { "A" } else { "B" })
         }));
@@ -190,7 +190,7 @@ fn details(c: &Comparison, width: f32) -> Div {
             line.children(
                 values
                     .into_iter()
-                    .map(|value| div().flex_1().px(px(pad)).text_right().child(value)),
+                    .map(|value| div().flex_1().px(ui(pad)).text_right().child(value)),
             )
         }
     }))

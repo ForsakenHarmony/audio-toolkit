@@ -1,4 +1,4 @@
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{canvas, div, fill, point, prelude::*, px, rgb, size, Bounds, Div, Pixels};
 use std::{cell::Cell, rc::Rc};
 
@@ -7,8 +7,8 @@ pub fn row() -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(18.))
-        .gap(px(6.))
+        .h(ui(18.))
+        .gap(ui(6.))
 }
 
 /// Read a control's current window bounds when an interaction starts.
@@ -40,8 +40,8 @@ pub fn leader() -> impl IntoElement {
         },
     )
     .flex_1()
-    .h(px(1.))
-    .mt(px(5.))
+    .h(ui(1.))
+    .mt(ui(5.))
 }
 
 /// Label and trailing control connected by a flexible dotted leader.
@@ -56,17 +56,17 @@ pub fn slider_field(
 ) -> Div {
     row().child(label).child(slider).child(
         div()
-            .w(px(61.))
+            .w(ui(61.))
             .text_right()
-            .text_size(px(THEME.font.caption))
+            .text_size(ui(THEME.font.caption))
             .child(value),
     )
 }
 
 pub fn caption_row() -> Div {
     row()
-        .h(px(15.))
+        .h(ui(15.))
         .justify_between()
         .text_color(rgb(THEME.colors.caption))
-        .text_size(px(THEME.font.caption))
+        .text_size(ui(THEME.font.caption))
 }

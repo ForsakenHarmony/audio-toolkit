@@ -1,10 +1,10 @@
 use super::form;
 use crate::{comparison::signed, AudioToolkitApp};
 use audio_toolkit_audio_ui::meter_scale;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::DropdownHost;
 use audio_toolkit_ui::{field, form_body, shortcut_button, Dropdown};
-use gpui::{div, prelude::*, px, rgb, Context, Div, Window};
+use gpui::{div, prelude::*, rgb, Context, Div, Window};
 
 const INPUTS: &[&str] = &["Mic 1 · On-axis", "Mic 2 · 30°", "Mic 3 · Front"];
 const AVERAGES: [u8; 4] = [1, 4, 8, 16];
@@ -35,7 +35,7 @@ impl AudioToolkitApp {
                         cx,
                         |this, i, cx| this.edit(cx, |c| c.set_input(i as u8 + 1)),
                     ))
-                    .child(div().mt(px(spacing.gap)).child(self.transport.mic.render(
+                    .child(div().mt(ui(spacing.gap)).child(self.transport.mic.render(
                         format!("Meas · IN {}", live.input),
                         false,
                         cx,
@@ -50,7 +50,9 @@ impl AudioToolkitApp {
             .child(
                 spacing.heading("Reference delay · ms").child(
                     div()
-                        .text_size(px(THEME.font.caption))
+                        .min_w_0()
+                        .truncate()
+                        .text_size(ui(THEME.font.caption))
                         .text_color(rgb(THEME.colors.value))
                         .font_weight(THEME.font.regular)
                         .child(format!(
@@ -68,14 +70,14 @@ impl AudioToolkitApp {
                             .text_color(rgb(THEME.colors.value))
                             .child(format!("{} ms", signed(offset, 2))),
                     )
-                    .h(px(21.)),
+                    .h(ui(21.)),
                 ),
             )
             .child(spacing.heading("Analysis"))
             .child(
                 spacing
                     .group()
-                    .gap(px(spacing.gap))
+                    .gap(ui(spacing.gap))
                     .child(
                         self.field(
                             tile,
@@ -108,7 +110,7 @@ impl AudioToolkitApp {
                     .on_click(|_, window, cx| {
                         window.dispatch_action(Box::new(crate::chrome::CaptureLive), cx)
                     })
-                    .mt(px(spacing.gap * 2.)),
+                    .mt(ui(spacing.gap * 2.)),
             )
             .map(audio_toolkit_ui::scrollable)
     }

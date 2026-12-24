@@ -116,21 +116,34 @@ fn hardware_sweep_requires_a_click_and_uses_the_selected_channels_and_rate() {
 }
 
 #[test]
-fn the_device_chip_and_settings_open_the_same_audio_setup() {
-    let (cx, _, mut ui) = setup();
-    assert!(ui.debug_bounds("audio-setup").is_none());
-
+fn settings_and_the_device_dropdown_share_the_project_rate() {
+    let (cx, window, mut ui) = setup();
     click(&mut ui, "settings");
-    click(&mut ui, "Audio device…");
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    assert!(ui.debug_bounds("audio-host").is_none());
+    click(&mut ui, "settings-audio");
     cx.run_until_parked();
-    assert!(ui.debug_bounds("audio-host").is_some());
-    ui.simulate_keystrokes("escape");
-    assert!(ui.debug_bounds("audio-setup").is_none());
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    click(&mut ui, "settings-done");
 
     click(&mut ui, "audio-device");
-    assert!(ui.debug_bounds("audio-host").is_some());
-    click(&mut ui, "empty-measurement");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+    let setup = ui.debug_bounds("audio-setup").unwrap();
+    assert!(setup.top() >= ui.debug_bounds("audio-device").unwrap().bottom());
+    click(&mut ui, "project-rate");
+    ui.simulate_keystrokes("enter escape");
     assert!(ui.debug_bounds("audio-setup").is_none());
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert_eq!(
+            project.measurement().unwrap().source().config().rate_hz,
+            44_100
+        );
+    });
 }
 
 #[test]
@@ -160,7 +173,7 @@ fn title_menu_triggers_still_toggle_and_switch_directly() {
     click(&mut ui, "settings");
 
     assert!(ui.debug_bounds("audio-setup").is_none());
-    assert!(ui.debug_bounds("Audio device…").is_some());
+    assert!(ui.debug_bounds("settings-audio").is_some());
 }
 
 #[test]
@@ -753,4 +766,46 @@ fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
             44_100
         );
     }
+}
+
+#[test]
+fn settings_keeps_pipewire_confirmation_and_done_reachable_at_maximum_zoom() {
+    let (cx, _, mut ui) = setup();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-audio",
+    ] {
+        click(&mut ui, id);
+    }
+    cx.run_until_parked();
+
+    for id in [
+        "audio-host",
+        "audio-host-option-3",
+        "project-rate",
+        "project-rate-option-1",
+        "input-device",
+        "input-device-option-1",
+        "output-device",
+        "output-device-option-1",
+    ] {
+        click(&mut ui, id);
+    }
+    let dialog = ui.debug_bounds("settings-dialog").unwrap();
+    let done = ui.debug_bounds("settings-done").unwrap();
+    assert!(dialog.bottom() <= shell::minimum_window_size().height);
+    let consent = ui.debug_bounds("confirm-pipewire").unwrap();
+    if consent.bottom() > done.top() {
+        scroll_project(&cx, &mut ui, dialog.center(), -160.);
+    }
+    let consent = ui.debug_bounds("confirm-pipewire").unwrap();
+    assert!(
+        consent.right() <= dialog.right() && consent.bottom() <= done.top(),
+        "{consent:?} {dialog:?}"
+    );
+    click(&mut ui, "confirm-pipewire");
+    click(&mut ui, "settings-done");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
 }

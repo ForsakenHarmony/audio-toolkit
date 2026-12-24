@@ -9,9 +9,10 @@ use crate::capture::{Devices, Hardware, Setup};
 #[cfg(not(test))]
 use audio_toolkit_cpal::devices::discover;
 use audio_toolkit_cpal::devices::Host;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_shell::title_menu::AudioSetup;
+use audio_toolkit_theme::ui;
 use audio_toolkit_ui::{button, field, Dropdown, Form, OpenDropdown};
-use gpui::{div, prelude::*, px, Context, Div, SharedString, Task, Window};
+use gpui::{div, prelude::*, Context, Div, SharedString, Task};
 use std::{future::Future, io, time::Duration};
 #[cfg(test)]
 use tests::discover;
@@ -186,35 +187,34 @@ impl MeasurementWorkspace {
         )
     }
 
-    pub(super) fn audio_setup(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let form = Form::for_window(window);
+    pub(super) fn audio_fields(&self, form: &Form, cx: &Context<Self>) -> AudioSetup {
         let setup = self.project.setup();
         let scanning = self
             .audio
             .pending
             .as_ref()
             .is_some_and(|s| s.progress_delay.is_none());
+        let action = button("rescan", if scanning { "Scanning…" } else { "Rescan" })
+            .when(scanning, |button| {
+                button.debug_selector(|| "device-scan".into())
+            })
+            .w(ui(76.))
+            .disabled(scanning || self.project.busy())
+            .on_click(cx.listener(|this, _, _, cx| this.refresh(discover(), cx)));
+        AudioSetup {
+            fields: self.setup_controls(setup, form, cx),
+            action: action.into_any_element(),
+        }
+    }
+
+    fn setup_controls(&self, setup: Setup, form: &Form, cx: &Context<Self>) -> Div {
         let mut panel = div()
-            .debug_selector(|| "audio-setup".into())
             .flex()
             .flex_col()
-            .w(px(334.))
-            .px(px(3.))
-            .pb(px(3.))
-            .gap(px(form.gap))
-            .text_size(px(THEME.font.body))
-            .line_height(px(THEME.font.body_line))
-            .child(
-                form.heading("Audio setup").child(
-                    button("rescan", if scanning { "Scanning…" } else { "Rescan" })
-                        .when(scanning, |button| {
-                            button.debug_selector(|| "device-scan".into())
-                        })
-                        .w(px(76.))
-                        .disabled(scanning || self.project.busy())
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh(discover(), cx))),
-                ),
-            );
+            .gap(ui(form.gap))
+            .when(matches!(setup.devices, Devices::Hardware(_)), |panel| {
+                panel.min_w(ui(320.))
+            });
         let hosts = &self.audio.hosts;
         let mut names = vec!["Fake audio"];
         names.extend(hosts.iter().map(|h| h.name.as_str()));
@@ -226,9 +226,9 @@ impl MeasurementWorkspace {
                 names.len() - 1
             }
         };
-        let settings = form
+        let mut settings = form
             .group()
-            .gap(px(form.gap))
+            .gap(ui(form.gap))
             .child(self.picker(
                 "audio-host",
                 "Host",
@@ -257,17 +257,17 @@ impl MeasurementWorkspace {
                 cx,
                 |setup, _, index| setup.rate = index,
             ));
-        panel = panel.child(settings);
         if let Devices::Fake(index) = setup.devices {
-            panel = panel.child(form.group().child(self.picker(
+            settings = settings.child(self.picker(
                 "device",
                 "Audio device",
                 &Setup::DEVICES.map(|(name, _)| name),
                 index,
                 cx,
                 |setup, _, i| setup.select_devices(Devices::Fake(i)),
-            )));
+            ));
         }
+        panel = panel.child(settings);
         match &self.audio.result {
             ScanResult::Failed(error) => {
                 return panel.child(
@@ -285,15 +285,15 @@ impl MeasurementWorkspace {
         if let Devices::Hardware(devices) = setup.devices {
             if let Some(host) = self.hardware_host(devices) {
                 panel = panel
-                    .child(self.device_fields(host, devices, &form, cx))
+                    .child(self.device_fields(host, devices, form, cx))
                     .when(host.name == "PipeWire", |panel| {
-                        panel.child(self.pipewire_consent(devices, &form, cx))
+                        panel.child(self.pipewire_consent(devices, form, cx))
                     })
                     .child(capabilities::capabilities(
                         host,
                         devices.input,
                         devices.output,
-                        &form,
+                        form,
                     ));
             }
         }
