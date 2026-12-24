@@ -1017,18 +1017,34 @@ fn settings_wraps_tab_in_both_directions() {
     assert!(ui.debug_bounds("audio-host").is_some());
 }
 
+fn drag_controls(ui: &mut VisualTestContext, delta: f32) {
+    let start = ui.debug_bounds("divider-Controls").unwrap().center();
+    let end = start + gpui::point(px(delta), px(0.));
+    let button = gpui::MouseButton::Left;
+    ui.simulate_mouse_down(start, button, Default::default());
+    ui.simulate_mouse_move(end, button, Default::default());
+    ui.simulate_mouse_up(end, button, Default::default());
+}
+
+#[test]
+fn resizing_keeps_the_regular_plot_minimum_when_both_panes_fit() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    drag_controls(&mut ui, -1000.);
+
+    for width in [1440., 1200., 1000.] {
+        cx.simulate_window_resize(window.into(), size(px(width), px(900.)));
+        cx.run_until_parked();
+        let plot = ui.debug_bounds("pane-magnitude").unwrap();
+        assert_eq!(plot.size.width, px(350.), "width {width}");
+    }
+}
+
 #[test]
 fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
     let (cx, window, mut ui) = setup();
-    let drag = |ui: &mut VisualTestContext, delta| {
-        let start = ui.debug_bounds("divider-Controls").unwrap().center();
-        let end = start + gpui::point(px(delta), px(0.));
-        let button = gpui::MouseButton::Left;
-        ui.simulate_mouse_down(start, button, Default::default());
-        ui.simulate_mouse_move(end, button, Default::default());
-        ui.simulate_mouse_up(end, button, Default::default());
-    };
-    drag(&mut ui, -5.);
+    drag_controls(&mut ui, -5.);
     for id in [
         "settings",
         "interface-scale",
@@ -1040,10 +1056,10 @@ fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
 
     let capture = ui.debug_bounds("pane-capture").unwrap();
     assert!(capture.size.width >= px(204. * 1.5) - px(1.), "{capture:?}");
-    drag(&mut ui, -30.);
+    drag_controls(&mut ui, -30.);
     assert!(ui.debug_bounds("pane-capture").unwrap().size.width > capture.size.width);
 
-    drag(&mut ui, -180.);
+    drag_controls(&mut ui, -180.);
     let resize = |ui: &mut VisualTestContext, width| {
         cx.simulate_window_resize(window.into(), size(px(width), px(610.)));
         cx.run_until_parked();
