@@ -62,9 +62,31 @@ Capture rejects a tail shorter than the minimum round-trip delay reported by the
 
 ## Worktree setup
 
-If your worktree setup makes a copy-on-write clone of `target/`, run [`./scripts/warm-cargo-cache.sh`](scripts/warm-cargo-cache.sh) after dependency or toolchain changes.
+Run [`./scripts/warm-cargo-cache.sh`](scripts/warm-cargo-cache.sh) from any worktree to prepare the primary checkout for new worktrees. The shell script builds and checks the clean primary checkout, compiles tests, runs Clippy and renders screenshots. Concurrent runs share a lock via `lockf` on macOS or `flock` on Linux. Use `--skip-screenshots` on machines without a compatible GPU.
 
-The script runs `cargo clean` first, **removing the primary checkout's entire `target/` directory**, even when launched from a linked worktree. It then uses the invoking checkout's sources to build and check the workspace, compile tests without running them, and run Clippy on all targets.
+After merges, run `./scripts/warm-cargo-cache.sh --update` to fetch and fast-forward to `origin/main` first. This works on Git `main` or with an empty, undescribed working change in a colocated jj checkout. Without `--update`, the script uses the current primary revision.
+
+If the primary revision predates the capture script, the warmer finishes the Cargo build and leaves any existing screenshot baseline untouched. Run `./scripts/capture-screenshots.sh` in the linked worktree to capture its own UI.
+
+### Pruning the build cache
+
+After the build and any screenshot captures succeed, the warmer uses [cargo-autoprune](https://github.com/s00d/cargo-autoprune) to remove stale artifacts from the primary checkout's `target/debug/`. It leaves release builds and other worktrees alone. If the remaining cache exceeds 10 GiB, the oldest build units go first. Set the budget with `--max-debug-gib N`. The build can temporarily exceed this budget.
+
+Install the extension once with `cargo install --locked cargo-autoprune`. If it is missing from `PATH`, the script skips cleanup. Preview removals without fetching or building the workspace with `./scripts/warm-cargo-cache.sh --dry-run`.
+
+### UI comparisons
+
+The [capture script](scripts/capture-screenshots.sh) runs each workspace's own example to render empty Measurement and the frozen demo at the default and minimum window sizes. The warmer keeps one set in the shared Git directory, outside the `target/` copied into new worktrees. It reuses complete captures for the same commit.
+
+For a PR against `main`, check that the cached revision matches the PR's merge base before pairing the images. If it differs, the comparison may include unrelated changes from `main`.
+
+```sh
+before="$(git rev-parse --path-format=absolute --git-common-dir)/audio-toolkit-screenshots"
+test "$(cat "$before/revision")" = "$(git merge-base HEAD origin/main)" &&
+    ./scripts/capture-screenshots.sh target/after
+```
+
+Attach changed pairs from `$before` and `target/after` to the PR description. Keep the PNGs local until upload.
 
 ## Verify
 
