@@ -1,5 +1,6 @@
 mod fake;
 mod hardware;
+mod report;
 mod setup;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 pub use fake::FakeInput;
+pub use report::Report;
 pub use setup::{Devices, Hardware, Setup};
 
 pub enum Job {
@@ -23,12 +25,6 @@ pub enum Job {
 pub enum Failure {
     Cancelled,
     Failed(Report),
-}
-
-#[derive(Clone)]
-pub struct Report {
-    pub summary: String,
-    pub details: String,
 }
 
 impl Failure {
@@ -134,14 +130,11 @@ impl SweepItem {
             if required <= SweepAnalysis::new(self.input().channel.index).max_fft_points)
     }
 
-    pub fn error(&self) -> Option<Report> {
-        let Analysis::Failed(error) = &self.analysis else {
-            return None;
-        };
-        Some(Report {
-            summary: Self::analysis_reason(error).into(),
-            details: self.failure_message(error),
-        })
+    pub fn error(&self) -> Option<&AnalysisError> {
+        match &self.analysis {
+            Analysis::Failed(error) => Some(error),
+            _ => None,
+        }
     }
 
     pub fn analysis_reason(error: &AnalysisError) -> &'static str {
@@ -252,7 +245,7 @@ impl Project {
             State::Idle => match self.selected() {
                 None => "Idle",
                 Some(item) => match item.error() {
-                    Some(error) => return format!("Failed · {}", error.details),
+                    Some(error) => return format!("Failed · {}", item.failure_message(error)),
                     None => "Complete",
                 },
             },

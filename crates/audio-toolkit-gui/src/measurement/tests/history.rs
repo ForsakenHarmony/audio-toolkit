@@ -273,6 +273,7 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     finish_capture(&cx);
     assert!(ui.debug_bounds("capture-error").is_some());
 
+    select_44_1_khz(&cx, &mut ui);
     click(&mut ui, "capture-sweep");
     click(&mut ui, "stop");
     finish_capture(&cx);
@@ -281,6 +282,10 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     let guidance = ui.debug_bounds("capture-error").unwrap();
     let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(alert.contains(r#""Response outlasted recording""#));
+    assert!(
+        alert.contains("Analyze Sweep 1 · Fake audio · 48,000 Hz · Out 1 → In 1 · Filtered return")
+    );
+    assert!(alert.contains("Output device ID Filtered return · Input device ID Filtered return"));
     assert!(alert.contains("Select a longer tail"));
     assert!(cancelled.right() < guidance.left());
     assert!(guidance.right() < ui.debug_bounds("calibration").unwrap().left());

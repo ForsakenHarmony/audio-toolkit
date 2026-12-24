@@ -1,4 +1,4 @@
-use super::{Failure, Report, Setup};
+use super::{report, Failure, Report, Setup};
 use audio_toolkit_cpal::devices::{Host, Route, RouteError};
 use audio_toolkit_measurement::{
     Channel, RequiredChannels, SweepCapture, SweepCaptureSettings, SweepRecording,
@@ -69,12 +69,8 @@ impl Job {
             input,
             output,
         } = selection;
-        let path = if route.config.input_device == route.config.output_device {
-            input.to_owned()
-        } else {
-            format!("{output} → {input}")
-        };
-        let context = format!("{} · {path}", setup.route_summary(&route.config.host));
+        let context =
+            report::route_description(&route.config, (setup.output, output), (setup.input, input));
         let channel = |direction, index: u16| Channel {
             description: format!("{direction} {}", index + 1),
             index,
@@ -107,11 +103,7 @@ impl Job {
         let context = self.context;
         // The coordinator can reject a sweep without producing a CPAL error.
         // Keep the selected IDs before the backend takes ownership of the route.
-        let config = &self.route.config;
-        let device_ids = format!(
-            "Output device ID {} · Input device ID {}",
-            config.output_device, config.input_device
-        );
+        let device_ids = report::device_ids(&self.route.config);
         #[cfg(not(test))]
         let result = self
             .capture

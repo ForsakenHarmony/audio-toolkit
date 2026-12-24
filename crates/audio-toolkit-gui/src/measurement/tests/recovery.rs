@@ -207,17 +207,60 @@ fn hardware_alerts_keep_the_route_in_details_at_both_window_sizes() {
     use crate::capture::{Failure, Report};
     use audio_toolkit_cpal::{CpalError, CpalFailure};
 
-    for (host, failure, reason) in [
-        ("CoreAudio", CpalFailure::LatePlayback, "Playback too late"),
+    for (host, failure, reason, operation) in [
+        (
+            "CoreAudio",
+            CpalFailure::LatePlayback,
+            "Playback too late",
+            "play output",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::Overrun,
+            "Input overrun",
+            "record input",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::Underrun,
+            "Output underrun",
+            "play output",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::OutputFull,
+            "Output queue full",
+            "queue output",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::ShortTransfer("input"),
+            "Incomplete audio block",
+            "transfer input",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::Stopped,
+            "Audio stopped",
+            "stream audio",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::Timeout("input"),
+            "Input timed out",
+            "stream audio",
+        ),
         (
             "ALSA",
             CpalFailure::AlsaConfiguration("output"),
             "ALSA setup unverified",
+            "verify the ALSA output",
         ),
         (
             "CoreAudio",
             CpalFailure::Buffer("output", 1024),
             "Buffer size unsupported",
+            "configure buffers",
         ),
     ] {
         let (mut cx, window, mut ui) = setup();
@@ -227,11 +270,8 @@ fn hardware_alerts_keep_the_route_in_details_at_both_window_sizes() {
             configuration: "device ID usb-0".into(),
             failure,
         };
-        let details = cause.to_string();
         let report = Report::hardware(&route, cause);
-        assert_eq!(report.summary, reason);
-        assert!(report.details.contains(&route));
-        assert!(report.details.contains(&details));
+        ui.simulate_accessibility_activation();
 
         window
             .update(&mut cx, |view, _, cx| {
@@ -241,6 +281,14 @@ fn hardware_alerts_keep_the_route_in_details_at_both_window_sizes() {
             .unwrap();
         cx.run_until_parked();
 
+        let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
+        assert!(alert.contains(&format!(r#""{reason}""#)));
+        assert!(alert.contains(&route));
+        assert!(alert.contains("device ID usb-0"));
+        assert!(
+            alert.contains(operation),
+            "missing {operation} for {reason}"
+        );
         assert_alert_fits(&cx, window, &mut ui);
     }
 }

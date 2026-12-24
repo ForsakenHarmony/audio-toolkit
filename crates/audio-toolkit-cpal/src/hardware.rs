@@ -1,6 +1,7 @@
 mod alsa;
 mod buffers;
 mod native;
+mod operation;
 
 use crate::devices::{period, Host, Route, RouteError};
 use audio_toolkit_measurement::{
@@ -31,23 +32,23 @@ pub enum Failure {
     AlsaConfiguration(&'static str),
     #[error("{0}: {1}")]
     Native(&'static str, #[source] cpal::Error),
-    #[error("unsupported PCM format {0}")]
+    #[error("configure audio: unsupported PCM format {0}")]
     Format(SampleFormat),
-    #[error("unsupported {0} buffer size of {1} frames")]
+    #[error("configure buffers: unsupported {0} buffer size of {1} frames")]
     Buffer(&'static str, u32),
-    #[error("incomplete {0} frame or block")]
+    #[error("transfer {0}: incomplete {0} frame or block")]
     ShortTransfer(&'static str),
-    #[error("input overrun")]
+    #[error("record input: input overrun")]
     Overrun,
-    #[error("recording window cannot cover the remaining sweep playback")]
+    #[error("play output: recording window cannot cover the remaining sweep playback")]
     LatePlayback,
-    #[error("capture stopped while waiting for audio")]
+    #[error("stream audio: capture stopped while waiting for audio")]
     Stopped,
-    #[error("output underrun")]
+    #[error("play output: output underrun")]
     Underrun,
-    #[error("output queue full")]
+    #[error("queue output: output queue full")]
     OutputFull,
-    #[error("timed out waiting for {0}")]
+    #[error("stream audio: timed out waiting for {0}")]
     Timeout(&'static str),
 }
 
@@ -55,7 +56,7 @@ impl Failure {
     /// Short reason for the status bar. The operation and driver text stay in CpalError.
     pub fn summary(&self) -> String {
         match self {
-            Self::Native(operation, error) => native_summary(operation, error.kind()),
+            Self::Native(operation, error) => operation::summary(operation, error.kind()),
             Self::Host => "Audio host unavailable".into(),
             Self::Route(RouteError::Device(side)) => format!("{side} device unavailable"),
             Self::Route(RouteError::Channel(side, ..)) => format!("{side} channel unavailable"),
@@ -77,29 +78,6 @@ impl Failure {
             Self::Timeout("output" | "output startup") => "Output timed out".into(),
             Self::Timeout(_) => "Audio timed out".into(),
         }
-    }
-}
-
-fn native_summary(operation: &str, kind: cpal::ErrorKind) -> String {
-    use cpal::ErrorKind;
-
-    let side =
-        match operation {
-            "open input" | "start input" | "record input" | "recheck input"
-            | "list input modes" => "Input",
-            "open output" | "start output" | "play output" | "recheck output"
-            | "list output modes" => "Output",
-            _ => "Audio",
-        };
-    match kind {
-        ErrorKind::DeviceNotAvailable => format!("{side} device unavailable"),
-        ErrorKind::DeviceBusy => format!("{side} device busy"),
-        ErrorKind::DeviceChanged => format!("{side} device changed"),
-        ErrorKind::StreamInvalidated => format!("{side} stream invalidated"),
-        ErrorKind::UnsupportedConfig => format!("{side} setup unsupported"),
-        ErrorKind::PermissionDenied => format!("{side} access denied"),
-        ErrorKind::Xrun => "Audio overrun or underrun".into(),
-        _ => format!("{side} driver error"),
     }
 }
 
@@ -297,9 +275,14 @@ fn layout(
 
 impl Layout {
     fn verify(&self, stream: &impl StreamTrait, direction: &'static str) -> Result<(), Failure> {
+        let query = match direction {
+            "input" => operation::QUERY_INPUT_BUFFER,
+            "output" => operation::QUERY_OUTPUT_BUFFER,
+            _ => unreachable!("only input and output streams have a layout"),
+        };
         let actual = stream
             .buffer_size()
-            .map_err(|e| Failure::Native("query buffer size", e))?;
+            .map_err(|e| Failure::Native(query, e))?;
         if actual != self.period {
             return Err(Failure::Buffer(direction, actual));
         }
@@ -331,13 +314,13 @@ impl CpalStream {
             self.worker.after_driver_call(
                 self.output
                     .play()
-                    .map_err(|e| Failure::Native("start output", e)),
+                    .map_err(|e| Failure::Native(operation::START_OUTPUT, e)),
             )?;
             self.worker.wait_for_output_start()?;
             self.worker.after_driver_call(
                 self.input
                     .play()
-                    .map_err(|e| Failure::Native("start input", e)),
+                    .map_err(|e| Failure::Native(operation::START_INPUT, e)),
             )?;
             self.started = true;
         }

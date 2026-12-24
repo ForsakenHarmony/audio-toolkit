@@ -27,7 +27,10 @@ impl MeasurementWorkspace {
         let error = capture_error.cloned().or_else(|| {
             fallback
                 .filter(|_| !inspector_visible || retry)
-                .and_then(|item| item.error())
+                .and_then(|item| {
+                    let name = super::project::sweep_name(self.project.selection()?);
+                    item.analysis_report(&name)
+                })
         });
         let show_status = activity.is_some() || cancelled || error.is_some();
         let center = shell::footer_center()

@@ -86,6 +86,7 @@ enum Scenario {
     StartFailure,
     InputLostDuringOpen,
     InputLostDuringVerification,
+    BufferQueryFailed(DeviceDirection),
     StreamLost(DeviceDirection, cpal::ErrorKind),
 }
 
@@ -100,7 +101,7 @@ struct Driver<T> {
 
 struct Handle {
     start: RefCell<Option<Box<dyn FnOnce()>>>,
-    buffer_size: Box<dyn Fn() -> u32>,
+    buffer_size: Box<dyn Fn() -> Result<u32, cpal::Error>>,
     closed: Rc<RefCell<Vec<Progress>>>,
     control: CaptureControl,
 }
@@ -109,7 +110,7 @@ impl Handle {
     fn idle(closed: Rc<RefCell<Vec<Progress>>>, control: CaptureControl) -> Self {
         Self {
             start: RefCell::new(None),
-            buffer_size: Box::new(|| 256),
+            buffer_size: Box::new(|| Ok(256)),
             closed,
             control,
         }
@@ -139,7 +140,7 @@ impl StreamTrait for Handle {
         unreachable!()
     }
     fn buffer_size(&self) -> Result<u32, cpal::Error> {
-        Ok((self.buffer_size)())
+        (self.buffer_size)()
     }
     fn now(&self) -> cpal::StreamInstant {
         unreachable!()
@@ -175,6 +176,21 @@ where
                 assert_eq!(layout.buffer_size, BufferSize::Fixed(256));
                 let ready = ready.clone();
                 let idle = || Handle::idle(self.closed.clone(), control.clone());
+                if matches!(
+                    (&callbacks, self.scenario),
+                    (
+                        Callbacks::Input(_),
+                        Scenario::BufferQueryFailed(DeviceDirection::Input)
+                    ) | (
+                        Callbacks::Output(_),
+                        Scenario::BufferQueryFailed(DeviceDirection::Output)
+                    )
+                ) {
+                    let mut handle = idle();
+                    handle.buffer_size =
+                        Box::new(|| Err(cpal::ErrorKind::DeviceNotAvailable.into()));
+                    return Ok(handle);
+                }
                 let start: Box<dyn FnOnce()> = match callbacks {
                     Callbacks::Input(mut input) => {
                         assert_eq!(format, T::FORMAT);
@@ -193,7 +209,7 @@ where
                             let mut handle = idle();
                             handle.buffer_size = Box::new(move || {
                                 disconnect(cpal::ErrorKind::DeviceNotAvailable.into());
-                                512
+                                Ok(512)
                             });
                             return Ok(handle);
                         }
@@ -216,6 +232,7 @@ where
                                 }
                                 Scenario::StartFailure
                                 | Scenario::InputLostDuringOpen
+                                | Scenario::BufferQueryFailed(_)
                                 | Scenario::InputLostDuringVerification => {
                                     unreachable!()
                                 }
@@ -503,21 +520,30 @@ fn stop_during_capture_closes_both_streams_without_draining() {
 
 #[test]
 fn disconnect_or_stream_invalidation_discards_partial_input_and_closes_both_streams() {
-    for (direction, kind, operation) in [
+    for (direction, kind, operation, reason) in [
         (
             DeviceDirection::Input,
             cpal::ErrorKind::DeviceNotAvailable,
             "record input",
+            "Input device unavailable",
         ),
         (
             DeviceDirection::Output,
             cpal::ErrorKind::StreamInvalidated,
             "play output",
+            "Output stream invalidated",
         ),
         (
             DeviceDirection::Input,
             cpal::ErrorKind::UnsupportedConfig,
             "record input",
+            "Input setup unsupported",
+        ),
+        (
+            DeviceDirection::Output,
+            cpal::ErrorKind::HostUnavailable,
+            "play output",
+            "Audio host unavailable",
         ),
     ] {
         let route = pipewire_host()
@@ -533,9 +559,12 @@ fn disconnect_or_stream_invalidation_discards_partial_input_and_closes_both_stre
         let result = job.run(&mut driver);
         driver.playback.borrow_mut().take().unwrap().join().unwrap();
 
-        assert!(matches!(result, Err(CaptureError::Backend(CpalError {
-            failure: Failure::Native(failed, error), ..
-        })) if failed == operation && error.kind() == kind));
+        let Err(CaptureError::Backend(error)) = result else {
+            panic!("expected a stream failure");
+        };
+        assert_eq!(error.failure.summary(), reason);
+        assert!(matches!(error.failure, Failure::Native(failed, error)
+            if failed == operation && error.kind() == kind));
         assert_eq!(driver.closed.borrow().len(), 2);
     }
 }
@@ -610,6 +639,38 @@ fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
     assert!(matches!(error.failure, Failure::Buffer("output", 256)));
     assert!(error.configuration.contains("512 frames"));
     assert_eq!(*closed.borrow(), [Progress::Ready; 2]);
+}
+
+#[test]
+fn failed_buffer_queries_identify_the_device_and_close_both_streams() {
+    for (direction, operation, reason) in [
+        (
+            DeviceDirection::Input,
+            "query input buffer size",
+            "Input device unavailable",
+        ),
+        (
+            DeviceDirection::Output,
+            "query output buffer size",
+            "Output device unavailable",
+        ),
+    ] {
+        let job = sweep();
+        let mut driver = Driver {
+            control: Some(job.control()),
+            scenario: Scenario::BufferQueryFailed(direction),
+            ..Driver::<i16>::default()
+        };
+
+        let result = job.run(&mut driver);
+
+        let Err(CaptureError::Backend(error)) = result else {
+            panic!("buffer query should fail preparation");
+        };
+        assert!(error.to_string().contains(operation), "{error}");
+        assert_eq!(error.failure.summary(), reason);
+        assert_eq!(*driver.closed.borrow(), [Progress::Preparing; 2]);
+    }
 }
 
 #[test]

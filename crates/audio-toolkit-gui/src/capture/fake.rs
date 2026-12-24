@@ -47,7 +47,12 @@ impl Setup {
         let super::Devices::Fake(index) = self.devices else {
             unreachable!("fake job requires fake devices")
         };
-        let context = self.route_summary(Self::DEVICES[index].0);
+        let context = super::report::route_summary(
+            Self::DEVICES[index].0,
+            self.rate_hz(),
+            self.output,
+            self.input,
+        );
         super::Failure::from_capture(error, &context, None, |cause| {
             let (summary, operation) = match cause {
                 FakeError::BlockSize => ("Invalid audio block size", "Stream audio"),

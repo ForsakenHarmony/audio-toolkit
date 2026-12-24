@@ -9,7 +9,7 @@ use std::{
 use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::Failure;
+use super::{operation, Failure};
 use crate::sample::InputSample;
 use audio_toolkit_measurement::{CaptureControl, InputBlock, Progress};
 
@@ -137,7 +137,7 @@ pub(super) fn buffers(
 impl Input {
     pub fn error_callback(&self) -> impl Fn(cpal::Error) + Send + 'static {
         let status = self.status.clone();
-        move |error| status.fail(Failure::Native("record input", error))
+        move |error| status.fail(Failure::Native(operation::RECORD_INPUT, error))
     }
 
     pub fn capture<T: InputSample>(&mut self, data: &[T], time: InputStreamTimestamp) {
@@ -186,7 +186,7 @@ impl Input {
 impl Output {
     pub fn error_callback(&self) -> impl Fn(cpal::Error) + Send + 'static {
         let status = self.status.clone();
-        move |error| status.fail(Failure::Native("play output", error))
+        move |error| status.fail(Failure::Native(operation::PLAY_OUTPUT, error))
     }
 
     fn playback_position(
