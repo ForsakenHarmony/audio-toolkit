@@ -1,12 +1,12 @@
 use super::{traces::magnitude_at, MeasurementWorkspace, View};
-use crate::capture::Analysis;
 use audio_toolkit_analysis::{ChannelRole, Measurement};
+use audio_toolkit_audio_ui::{impulse_peak_readout, magnitude_readout, trace_key};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{
     header::{row, setting},
     DropdownHost, Host, Pane, Tile,
 };
-use audio_toolkit_ui::{swatch, Dropdown};
+use audio_toolkit_ui::{tooltip_label, Dropdown};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
 
 const RANGES: [f32; 3] = [12., 18., 24.];
@@ -42,33 +42,7 @@ impl MeasurementWorkspace {
                     .unwrap(),
             )
         };
-        let legend = row()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .justify_center()
-            .gap(px(6.))
-            .text_color(rgb(THEME.colors.muted));
-        let legend = match self.project.selection() {
-            Some(index) => legend
-                .debug_selector(move || format!("{}-sweep-{}", tile.pane.key(), index + 1))
-                .min_w(px(48.))
-                .child(super::project::sweep_name(index))
-                .when(width >= 350., |row| {
-                    match &self.project.sweeps()[index].analysis {
-                        Analysis::Complete(m) if width >= 385. => {
-                            row.children(self.legend(m, magnitude, width))
-                        }
-                        Analysis::Complete(_) => row,
-                        Analysis::Failed(_) => row.child("Analysis failed"),
-                        Analysis::Pending => row.child("Analyzing"),
-                    }
-                }),
-            None if width >= 350. => legend
-                .debug_selector(|| "empty-measurement".into())
-                .child("No measurements yet"),
-            _ => legend,
-        };
+        let legend = self.legend(tile.pane, width);
         head.child(legend).when(width > 215., |head| {
             head.child(self.dropdown(
                 tile.id,
@@ -88,45 +62,95 @@ impl MeasurementWorkspace {
         })
     }
 
-    pub(super) fn legend_name(&self, m: &Measurement, width: f32) -> String {
-        let recording = m.source();
-        let hardware_selected = matches!(
-            self.project.setup.devices,
-            crate::capture::Devices::Hardware(_)
-        );
-        let mut name = m.channel(ChannelRole::Measurement).description.clone();
-        if width >= 540. || hardware_selected {
-            name = format!("{} · {name}", recording.streams().input.device_description);
+    fn legend(&self, pane: View, width: f32) -> Div {
+        let legend = row()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .justify_center()
+            .gap(px(8.))
+            .text_color(rgb(THEME.colors.muted));
+        let mut visible: Vec<_> = self.project.visible().collect();
+        let count = visible.len();
+        if count == 0 {
+            return legend.when(width >= 350., |row| {
+                if self.project.sweeps().is_empty() {
+                    row.debug_selector(|| "empty-measurement".into())
+                        .child("No measurements yet")
+                } else {
+                    row.child("No visible sweeps")
+                }
+            });
         }
-        if hardware_selected {
-            name = format!("{} · {name}", recording.config().host);
-        }
-        let rate = recording.config().rate_hz;
-        if rate != self.project.setup.rate_hz() {
-            name.push_str(&format!(
-                " · {}",
-                audio_toolkit_plots::format_hz(rate as f32)
-            ));
-        }
-        name
-    }
 
-    fn legend(&self, m: &Measurement, magnitude: bool, width: f32) -> [Div; 3] {
-        let color = self.trace_color();
-        let value = if magnitude {
-            magnitude_at(m.transfer_function(), self.cursor_hz).map(|db| format!("{db:+.2} dB"))
+        // Reserve the tile title, scale and actions. Drop readings before
+        // abbreviating names, then reserve space for the overflow count.
+        let available = (width - if width > 215. { 185. } else { 105. }).max(48.);
+        let values = count as f32 * 135. <= available;
+        let compact = count as f32 * 78. > available;
+        let limit = if count as f32 * 48. > available {
+            ((available - 50.) / 48.).max(1.) as usize
         } else {
-            m.impulse_peak()
-                .map(|p| format!("Peak · {:.2} ms", p.seconds * 1000.))
+            count
         };
-        [
-            swatch(color, false),
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(rgb(THEME.colors.text))
-                .child(self.legend_name(m, width)),
-            div().flex_none().text_color(rgb(color)).children(value),
-        ]
+        if let Some(position) = visible
+            .iter()
+            .position(|(i, _, _)| Some(*i) == self.project.selection())
+        {
+            if position >= limit {
+                visible[limit - 1] = visible[position];
+            }
+        }
+        let entries = visible.into_iter().take(limit).map(|(index, color, m)| {
+            let name = if compact {
+                format!("#{}", index + 1)
+            } else {
+                super::project::sweep_name(index)
+            };
+            let reading = values.then(|| {
+                if pane == View::Magnitude {
+                    magnitude_readout(magnitude_at(m.transfer_function(), self.cursor_hz))
+                } else {
+                    impulse_peak_readout(m.impulse_peak().map(|peak| peak.seconds))
+                }
+            });
+            let key = trace_key(color, name, reading)
+                .debug_selector(move || format!("{}-sweep-{}", pane.key(), index + 1))
+                .when(count == 1, |key| key.min_w(px(48.)));
+            if count == 1 {
+                tooltip_label("trace-source", key, recorded_input(m))
+                    .focusable()
+                    .into_any_element()
+            } else {
+                key.into_any_element()
+            }
+        });
+        legend
+            .debug_selector(|| "plot-legend".into())
+            // Leave room for a numbered swatch and a two-digit overflow count.
+            .min_w(px(if limit < count { 72. } else { 48. }))
+            .children(entries)
+            .when(limit < count, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "legend-overflow".into())
+                        .child(if available < 98. {
+                            format!("+{}", count - limit)
+                        } else {
+                            format!("+{} more", count - limit)
+                        }),
+                )
+            })
     }
+}
+
+pub(super) fn recorded_input(m: &Measurement) -> String {
+    let recording = m.source();
+    format!(
+        "{} · {} · {}",
+        recording.config().host,
+        recording.streams().input.device_description,
+        m.channel(ChannelRole::Measurement).description
+    )
 }

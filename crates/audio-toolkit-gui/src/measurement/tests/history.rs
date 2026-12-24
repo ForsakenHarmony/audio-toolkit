@@ -1,6 +1,6 @@
 use super::*;
 
-fn drag_thumb(
+fn drag(
     ui: &mut VisualTestContext,
     start: gpui::Point<gpui::Pixels>,
     end: gpui::Point<gpui::Pixels>,
@@ -23,7 +23,7 @@ fn dragging_the_inspector_scrollbar_leaves_space_below_the_last_field() {
         let pane = ui.debug_bounds("pane-inspector").unwrap();
         let start = gpui::point(pane.right() - px(4.), pane.top() + px(36.));
         let end = gpui::point(start.x, pane.bottom() - px(2.));
-        drag_thumb(&mut ui, start, end);
+        drag(&mut ui, start, end);
         cx.run_until_parked();
 
         let last = ui.debug_bounds("Min. round trip").unwrap();
@@ -34,7 +34,8 @@ fn dragging_the_inspector_scrollbar_leaves_space_below_the_last_field() {
 
 #[test]
 fn collapsing_measurements_keeps_the_selection_and_capture_reopens_the_group() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
@@ -53,8 +54,15 @@ fn collapsing_measurements_keeps_the_selection_and_capture_reopens_the_group() {
     click(&mut ui, "sweep-2");
     ui.simulate_keystrokes("left");
     assert!(ui.debug_bounds("sweep-2").is_none());
+    let tree_focus = ui.update(|window, cx| window.focused(cx).unwrap());
+
     ui.simulate_keystrokes("right up");
-    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(0)
+    );
+    assert!(ui.update(|window, _| tree_focus.is_focused(window)));
 }
 
 #[test]
@@ -77,11 +85,7 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
 
         assert!(ui.debug_bounds("rate-mismatch-1").is_none());
 
-        click(&mut ui, "audio-device");
-        cx.run_until_parked();
-        click(&mut ui, "project-rate");
-        click(&mut ui, "project-rate-option-1");
-        ui.simulate_keystrokes("escape");
+        select_44_1_khz(&cx, &mut ui);
         click(&mut ui, "input");
         ui.simulate_keystrokes("end enter");
         click(&mut ui, "capture-sweep");
@@ -110,6 +114,105 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
     }
 }
 
+fn split_project_with_failed_sweeps() -> (TestAppContext, VisualTestContext) {
+    let (mut cx, window, mut ui) = setup();
+    window
+        .update(&mut cx, |view, _, cx| {
+            for _ in 0..6 {
+                view.project.capture_with_analysis_failure();
+            }
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "actions-project");
+    click(&mut ui, "Duplicate below");
+    click(&mut ui, "sweep-7");
+    ui.simulate_keystrokes("home");
+    (cx, ui)
+}
+
+#[test]
+fn tab_between_recovery_controls_reveals_the_same_row_after_scrolling() {
+    let (cx, mut ui) = split_project_with_failed_sweeps();
+    ui.simulate_keystrokes("tab");
+    let retry = ui.debug_bounds("retry-analysis").unwrap();
+    scroll_project(&cx, &mut ui, retry.center(), -60.);
+    assert!(ui.debug_bounds("retry-analysis").unwrap().bottom() < retry.top());
+
+    ui.simulate_keystrokes("tab");
+    assert_eq!(ui.debug_bounds("retry-analysis").unwrap(), retry);
+
+    press_space(&mut ui);
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("eye-1").is_some());
+}
+
+#[test]
+fn minimum_project_height_reveals_the_focused_part_of_a_failed_sweep() {
+    let (cx, mut ui) = split_project_with_failed_sweeps();
+    ui.simulate_keystrokes("tab");
+    let tile = ui.debug_bounds("pane-project").unwrap();
+    let divider = gpui::point(tile.center().x, tile.top() - px(GUTTER / 2.));
+    drag(&mut ui, divider, gpui::point(divider.x, tile.bottom()));
+    cx.run_until_parked();
+    let tile = ui.debug_bounds("pane-project").unwrap();
+    assert_eq!(tile.size.height, px(68.));
+    let top = tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT);
+    let bottom = ui.debug_bounds("show-all").unwrap().top();
+    let check = |ui: &mut VisualTestContext, selector| {
+        let bounds = ui.debug_bounds(selector).unwrap();
+        assert!(
+            bounds.top() >= top && bounds.bottom() <= bottom,
+            "{selector} {bounds:?} outside {top:?}..{bottom:?}"
+        );
+    };
+
+    check(&mut ui, "preview-trigger");
+    for (key, target) in [
+        ("shift-tab", "sweep-1"),
+        ("tab", "preview-trigger"),
+        ("tab", "retry-analysis"),
+        ("shift-tab", "preview-trigger"),
+        ("shift-tab", "sweep-1"),
+    ] {
+        ui.simulate_keystrokes(key);
+        check(&mut ui, target);
+    }
+
+    ui.simulate_keystrokes("tab tab");
+    press_space(&mut ui);
+    cx.run_until_parked();
+    check(&mut ui, "eye-1");
+}
+
+#[test]
+fn retry_click_keeps_a_partially_scrolled_row_still_until_mouse_up() {
+    let (cx, mut ui) = split_project_with_failed_sweeps();
+    click(&mut ui, "show-all");
+    let retry = ui.debug_bounds("retry-analysis").unwrap();
+    scroll_project(&cx, &mut ui, retry.center(), -22.);
+
+    let scrolled = ui.debug_bounds("retry-analysis").unwrap();
+    assert!(scrolled.top() < retry.top(), "{retry:?} {scrolled:?}");
+    ui.simulate_mouse_down(
+        scrolled.center(),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    assert_eq!(ui.debug_bounds("retry-analysis").unwrap(), scrolled);
+    ui.simulate_mouse_up(
+        scrolled.center(),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("eye-1").is_some());
+}
+
 #[test]
 fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
     for hidden in [false, true] {
@@ -131,6 +234,7 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
 
         assert!(ui.debug_bounds("input-warning").is_some());
         assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
+        assert!(ui.debug_bounds("eye-1").is_none());
         assert!(ui.debug_bounds("magnitude").is_none());
         assert!(ui.debug_bounds("impulse").is_none());
 
@@ -143,6 +247,10 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
         assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
         assert!(ui.debug_bounds("magnitude").is_some());
         assert!(ui.debug_bounds("impulse").is_some());
+
+        click(&mut ui, "eye-1");
+        assert!(ui.debug_bounds("impulse").is_none());
+        assert_eq!(ui.debug_bounds("clipping-warning").is_some(), !hidden);
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
             assert!(std::sync::Arc::ptr_eq(
@@ -211,11 +319,7 @@ fn narrow_project_copies_keep_sweep_numbers_visible_after_a_rate_change() {
         click(&mut ui, "capture-sweep");
         finish_capture(&cx);
     }
-    click(&mut ui, "audio-device");
-    cx.run_until_parked();
-    click(&mut ui, "project-rate");
-    click(&mut ui, "project-rate-option-1");
-    ui.simulate_keystrokes("escape");
+    select_44_1_khz(&cx, &mut ui);
 
     click(&mut ui, "actions-project");
     click(&mut ui, "Duplicate to right");
@@ -241,12 +345,22 @@ fn narrow_project_copies_keep_sweep_numbers_visible_after_a_rate_change() {
         let left_number = second.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
         ui.simulate_click(left_number, Default::default());
         assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+        click(&mut ui, "solo");
+        assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+        let left_all = ui.debug_bounds("show-all").unwrap().center()
+            - gpui::point(tile.size.width + px(GUTTER), px(0.));
+        ui.simulate_click(left_all, Default::default());
+        assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+        click(&mut ui, "eye-2");
+        assert!(ui.debug_bounds("magnitude-sweep-2").is_none());
+        ui.simulate_click(left_number, Default::default());
+        assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
     }
 }
 
 #[test]
 fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
     click(&mut ui, "tail");
     ui.simulate_keystrokes("home enter");
     for _ in 0..10 {
@@ -275,17 +389,28 @@ fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
     );
     ui.simulate_click(upper_row, Default::default());
 
-    assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(9)
+    );
+    assert!(ui.debug_bounds("magnitude").is_none());
 
-    let start = gpui::point(tree.right() - px(4.), tree.bottom() - px(8.));
-    let end = gpui::point(start.x, tree.top() + px(42.));
-    drag_thumb(&mut ui, start, end);
+    let start = gpui::point(
+        tree.right() - px(4.),
+        ui.debug_bounds("solo").unwrap().top() - px(6.),
+    );
+    let end = gpui::point(start.x, tree.top() + px(23.));
+    drag(&mut ui, start, end);
     cx.run_until_parked();
 
     let folder = ui.debug_bounds("Measurements").unwrap();
-    assert!(folder.top() > tree.top() + px(30.));
+    assert!(folder.top() > tree.top() + px(20.));
     assert!(folder.bottom() <= tree.bottom());
-    assert!(ui.debug_bounds("magnitude-sweep-10").is_some());
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(9)
+    );
+    assert!(ui.debug_bounds("magnitude").is_none());
 }
 
 #[test]

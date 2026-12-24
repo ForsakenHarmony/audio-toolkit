@@ -71,6 +71,7 @@ pub struct SweepItem {
     pub recording: Arc<SweepRecording>,
     pub analysis: Analysis,
     pub color: u32,
+    pub hidden: bool,
 }
 
 pub enum Analysis {
@@ -80,6 +81,13 @@ pub enum Analysis {
 }
 
 impl SweepItem {
+    pub fn measurement(&self) -> Option<&Arc<Measurement>> {
+        match &self.analysis {
+            Analysis::Complete(m) if !m.impulse().is_empty() => Some(m),
+            _ => None,
+        }
+    }
+
     pub fn input(&self) -> &RecordedInput {
         &self.recording.inputs()[0]
     }
@@ -127,6 +135,7 @@ impl Project {
     pub fn select(&mut self, index: usize) {
         if index < self.sweeps.len() {
             self.selection = Some(index);
+            self.sweeps[index].hidden = false;
             if !self.busy() {
                 self.state = State::Idle;
             }
@@ -142,9 +151,36 @@ impl Project {
     }
 
     pub fn measurement(&self) -> Option<&Arc<Measurement>> {
-        match &self.selected()?.analysis {
-            Analysis::Complete(measurement) => Some(measurement),
-            _ => None,
+        self.selected()?.measurement()
+    }
+
+    pub fn visible(&self) -> impl Iterator<Item = (usize, u32, &Arc<Measurement>)> {
+        self.sweeps.iter().enumerate().filter_map(|(index, item)| {
+            if item.hidden {
+                return None;
+            }
+            Some((index, item.color, item.measurement()?))
+        })
+    }
+
+    pub fn toggle_visibility(&mut self, index: usize) {
+        let item = &mut self.sweeps[index];
+        if item.measurement().is_some() {
+            item.hidden = !item.hidden;
+        }
+    }
+
+    pub fn solo(&mut self) {
+        if self.measurement().is_some() {
+            for (index, item) in self.sweeps.iter_mut().enumerate() {
+                item.hidden = Some(index) != self.selection;
+            }
+        }
+    }
+
+    pub fn show_all(&mut self) {
+        for item in &mut self.sweeps {
+            item.hidden = false;
         }
     }
 
@@ -229,6 +265,7 @@ impl Project {
                     recording: recording.clone(),
                     analysis: Analysis::Pending,
                     color,
+                    hidden: false,
                 });
                 self.selection = Some(index);
                 self.state = State::Analyzing(index);

@@ -1,38 +1,42 @@
 use super::{MeasurementWorkspace, View};
 use audio_toolkit_analysis::TransferPoint;
 use audio_toolkit_plots::{
-    cursor_surface, sampled_impulse, FrequencyPlot, ResponseAxis, Sample, Trace,
+    cursor_surface, sampled_impulse, FrequencyPlot, ResponseAxis, Sample, SampledImpulse, Trace,
 };
-use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{Rect, Tile};
 use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn magnitude(&self, tile: Tile<View>, rect: Rect, cx: &mut Context<Self>) -> Div {
-        let result = self.project.measurement();
-        let rate = self.project.selected().map_or_else(
-            || self.project.setup.rate_hz(),
-            |item| item.recording.config().rate_hz,
-        );
+        let rate = self
+            .project
+            .visible()
+            .map(|(_, _, m)| m.source().config().rate_hz)
+            .max()
+            .unwrap_or_else(|| self.project.setup.rate_hz());
         let frequency = FrequencyPlot {
             cursor_hz: self.cursor_hz,
             nyquist_hz: rate as f32 / 2.,
             minor_grid: true,
         };
-        let traces = result
-            .cloned()
-            .into_iter()
-            .map(|m| Trace {
-                color: self.trace_color(),
-                sample: Box::new(move |hz| {
-                    magnitude_at(m.transfer_function(), hz).map(|db| Sample {
-                        value: db as f32,
-                        coherence: None,
-                        dashed: false,
-                    })
-                }),
+        let traces: Vec<_> = self
+            .project
+            .visible()
+            .map(|(_, color, m)| {
+                let m = m.clone();
+                Trace {
+                    color,
+                    sample: Box::new(move |hz| {
+                        magnitude_at(m.transfer_function(), hz).map(|db| Sample {
+                            value: db as f32,
+                            coherence: None,
+                            dashed: false,
+                        })
+                    }),
+                }
             })
             .collect();
+        let has_traces = !traces.is_empty();
         let plot = frequency.response(
             ResponseAxis::Magnitude {
                 range_db: tile.settings.range_db,
@@ -52,46 +56,43 @@ impl MeasurementWorkspace {
             },
         )
         .size_full()
-        .when(result.is_some(), |s| {
-            s.debug_selector(|| "magnitude".into())
-        })
+        .when(has_traces, |s| s.debug_selector(|| "magnitude".into()))
         .child(plot)
     }
 
     pub(super) fn impulse(&self, tile: Tile<View>) -> Div {
-        let result = self.project.measurement().cloned();
-        // A sweep with no usable excitation has a recording but no impulse samples.
         let full = self
             .project
-            .selected()
-            .map_or(self.project.setup.sweep.tail, |item| {
-                item.recording.playback().sweep.settings().tail
-            })
-            .as_secs_f64();
+            .visible()
+            .filter_map(|(_, _, m)| m.impulse().last().map(|point| point.seconds))
+            .reduce(f64::max)
+            .unwrap_or(self.project.setup.sweep.tail.as_secs_f64());
         let duration = tile
             .settings
             .duration_ms
             .map_or(full, |ms| (f64::from(ms) / 1000.).min(full));
-        let samples = result.as_ref().map_or(0, |m| {
-            m.impulse().partition_point(|p| p.seconds <= duration)
-        });
-        let plot = sampled_impulse(
-            samples,
-            duration as f32,
-            move |i| result.as_ref().unwrap().impulse()[i].relative_amplitude as f32,
-            self.trace_color(),
-        );
+        let traces: Vec<_> = self
+            .project
+            .visible()
+            .map(|(_, color, m)| {
+                let m = m.clone();
+                SampledImpulse {
+                    color,
+                    samples: m.impulse().len(),
+                    sample: Box::new(move |i| {
+                        let p = &m.impulse()[i];
+                        (p.seconds, p.relative_amplitude)
+                    }),
+                }
+            })
+            .collect();
 
         div()
             .size_full()
-            .when(samples > 0, |s| s.debug_selector(|| "impulse".into()))
-            .child(plot)
-    }
-
-    pub(super) fn trace_color(&self) -> u32 {
-        self.project
-            .selected()
-            .map_or(THEME.colors.signal, |item| item.color)
+            .when(!traces.is_empty(), |s| {
+                s.debug_selector(|| "impulse".into())
+            })
+            .child(sampled_impulse(duration, traces))
     }
 }
 
