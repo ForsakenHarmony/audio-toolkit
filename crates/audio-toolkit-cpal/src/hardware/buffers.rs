@@ -314,8 +314,12 @@ impl Worker {
         })
     }
 
+    pub fn check_callbacks(&self) -> Result<(), Failure> {
+        self.wait("callback error", |_| true)
+    }
+
     pub fn send(&mut self, data: &[f32]) -> Result<(), Failure> {
-        self.wait("callback error", |_| true)?;
+        self.check_callbacks()?;
         self.output
             .push_entire_slice(data)
             .map_err(|_| Failure::OutputFull)

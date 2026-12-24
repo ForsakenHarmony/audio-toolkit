@@ -467,7 +467,11 @@ fn stop_in_the_footer_cancels_the_queued_capture_after_closing_its_tile() {
     click(&mut ui, "stop");
     finish_capture(&cx);
 
-    assert!(ui.debug_bounds("Cancelled").is_none());
+    assert_eq!(
+        ui.debug_bounds("Sweep cancelled").unwrap().center().x,
+        activity.center().x
+    );
+    assert!(ui.debug_bounds("capture-error").is_none());
     assert!(ui.debug_bounds("capture-activity").is_none());
     assert!(ui.debug_bounds("stop").is_none());
     assert!(ui.debug_bounds("magnitude").is_none());

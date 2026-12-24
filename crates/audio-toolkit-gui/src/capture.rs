@@ -22,26 +22,39 @@ pub enum Job {
 
 pub enum Failure {
     Cancelled,
-    Failed(String),
+    Failed(Report),
+}
+
+pub struct Report {
+    pub summary: String,
+    pub details: Option<String>,
+}
+
+impl From<String> for Report {
+    fn from(summary: String) -> Self {
+        Self {
+            summary,
+            details: None,
+        }
+    }
 }
 
 impl Failure {
     fn from_capture<E>(
         error: CaptureError<E>,
         context: &str,
-        backend: impl FnOnce(E) -> String,
+        backend: impl FnOnce(E) -> Report,
     ) -> Self {
-        match error {
-            CaptureError::Cancelled => Self::Cancelled,
-            CaptureError::Backend(cause) => Self::Failed(backend(cause)),
-            CaptureError::TailTooShort { .. } => Self::Failed(format!(
-                "Prepare sweep · {context} · {error}. Select a longer tail."
-            )),
-            CaptureError::FrameCount { .. } => {
-                Self::Failed(format!("Stream audio · {context} · {error}"))
+        let message = match error {
+            CaptureError::Cancelled => return Self::Cancelled,
+            CaptureError::Backend(cause) => return Self::Failed(backend(cause)),
+            CaptureError::TailTooShort { .. } => {
+                format!("Prepare sweep · {context} · {error}. Select a longer tail.")
             }
-            _ => Self::Failed(format!("Prepare sweep · {context} · {error}")),
-        }
+            CaptureError::FrameCount { .. } => format!("Stream audio · {context} · {error}"),
+            _ => format!("Prepare sweep · {context} · {error}"),
+        };
+        Self::Failed(message.into())
     }
 }
 
@@ -125,7 +138,7 @@ enum State {
     Capturing(CaptureControl),
     Analyzing(usize),
     Cancelled,
-    Failed(String),
+    Failed(Report),
 }
 
 impl Project {
@@ -185,11 +198,15 @@ impl Project {
         }
     }
 
-    pub fn capture_error(&self) -> Option<&str> {
+    pub fn capture_error(&self) -> Option<&Report> {
         match &self.state {
             State::Failed(reason) => Some(reason),
             _ => None,
         }
+    }
+
+    pub fn cancelled(&self) -> bool {
+        matches!(self.state, State::Cancelled)
     }
 
     pub fn busy(&self) -> bool {
@@ -208,7 +225,7 @@ impl Project {
             State::Capturing(control) => return capture_status(control.progress()),
             State::Analyzing(_) => "Analyzing",
             State::Cancelled => "Cancelled",
-            State::Failed(reason) => return format!("Failed · {reason}"),
+            State::Failed(report) => return format!("Failed · {}", report.summary),
         }
         .into()
     }
@@ -233,11 +250,10 @@ impl Project {
             .is_some_and(|(setup, selected)| self.setup == *setup && selected == route)
     }
 
-    pub fn hardware_route(&self, hosts: &[Host]) -> Option<Route> {
-        self.setup
-            .route(hosts)
-            .ok()
-            .filter(|route| route.config.host != "PipeWire" || self.pipewire_confirmed(route))
+    pub fn hardware_route<'a>(&self, hosts: &'a [Host]) -> Option<hardware::SelectedRoute<'a>> {
+        self.setup.selected_route(hosts).ok().filter(|selection| {
+            selection.route.config.host != "PipeWire" || self.pipewire_confirmed(&selection.route)
+        })
     }
 
     pub fn start(&mut self, hosts: &[Host]) -> Option<Job> {
@@ -254,6 +270,8 @@ impl Project {
             Devices::Hardware(_) => {
                 let route = self.hardware_route(hosts)?;
                 let job = hardware::Job::new(self.setup, route);
+                #[cfg(test)]
+                let job = job.with_input(std::mem::take(&mut self.next_input));
                 (job.capture.control(), Job::Hardware(job))
             }
         };

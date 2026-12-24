@@ -17,27 +17,52 @@ impl MeasurementWorkspace {
         let active = layout.active().map(|tile| tile.pane);
         let fake = matches!(self.project.setup().devices, Devices::Fake(_));
         let capture_error = self.project.capture_error();
+        let cancelled = self.project.cancelled();
         let fallback = self
             .project
             .selected()
             .filter(|_| !self.project.busy() && capture_error.is_none());
         let retry = (!project_visible || self.measurements_collapsed)
             && fallback.is_some_and(|item| item.can_retry());
-        let error = capture_error.map(str::to_owned).or_else(|| {
+        let error = if let Some(report) = capture_error {
+            Some((
+                format!("Failed · {}", report.summary),
+                report.details.clone(),
+            ))
+        } else {
             fallback
                 .filter(|_| !inspector_visible || retry)
                 .and_then(|item| item.error())
-        });
+                .map(|message| (format!("Analysis failed · {message}"), None))
+        };
+        let show_status = activity.is_some() || cancelled || error.is_some();
+        let center = shell::footer_center()
+            .when_some(activity, |row, label| {
+                row.child(shell::footer_status("capture-activity", label))
+            })
+            .when(cancelled, |row| {
+                row.child(shell::footer_status(
+                    "capture-cancelled",
+                    "Sweep cancelled".into(),
+                ))
+            })
+            .when_some(error, |row, (label, details)| {
+                row.child(shell::footer_alert("capture-error", label, details))
+            })
+            .when(retry, |row| {
+                row.child(
+                    audio_toolkit_ui::button("retry-analysis", "Retry analysis")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
+                )
+            });
+
         // Keep Stop in place when closing a tile changes the active pane's name.
         let label = div()
             .when(self.project.can_stop(), |label| label.min_w(px(76.)))
             .child(active.map_or("No tiles", Pane::name));
         shell::footer(label)
             .when(
-                self.show_shortcuts
-                    && active.is_some()
-                    && !self.project.busy()
-                    && error.is_none(),
+                self.show_shortcuts && active.is_some() && !show_status,
                 |row| {
                     row.when(layout.maximized().is_some(), |row| {
                         row.child(shell::shortcut("Esc", "Restore tile"))
@@ -67,23 +92,6 @@ impl MeasurementWorkspace {
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx))),
                 )
             })
-            .when_some(error, |row, message| {
-                row.child(
-                    shell::status(format!("Failed · {message}"))
-                        .id("capture-error")
-                        .debug_selector(|| "capture-error".into())
-                        .role(gpui::Role::Alert)
-                        .tooltip(audio_toolkit_ui::tooltip("capture-error", message))
-                        .min_w_0()
-                        .truncate(),
-                )
-            })
-            .when(retry, |row| {
-                row.child(
-                    audio_toolkit_ui::button("retry-analysis", "Retry analysis")
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
-                )
-            })
             .child(div().flex_1())
             .when(!self.project.sweeps().is_empty(), |row| {
                 row.child(tooltip_label(
@@ -93,8 +101,6 @@ impl MeasurementWorkspace {
                 ))
             })
             .child(if fake { "Fake audio" } else { "Hardware" })
-            .when_some(activity, |row, label| {
-                row.child(shell::centered_status("capture-activity", label))
-            })
+            .when(show_status, |row| row.child(center))
     }
 }

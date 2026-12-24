@@ -62,9 +62,6 @@ impl Job {
     }
 
     pub(crate) fn with_input(mut self, input: FakeInput) -> Self {
-        if matches!(input, FakeInput::SetupFailure) {
-            self.backend.connections[0].delay_frames = usize::MAX;
-        }
         self.input = input;
         self
     }
@@ -102,5 +99,20 @@ impl FakeInput {
             _ => (0., false),
         }));
         Ok(())
+    }
+}
+
+// Translate the cable's two injection points to transport errors at the same stage.
+pub(in crate::capture) fn cable_failure(
+    cause: FakeError,
+    context: &str,
+) -> audio_toolkit_cpal::CpalError {
+    use audio_toolkit_cpal::{CpalError, CpalFailure};
+    CpalError {
+        configuration: context.into(),
+        failure: match cause {
+            FakeError::DelayTooLong => CpalFailure::RouteChanged,
+            FakeError::BlockSize => CpalFailure::Timeout("input"),
+        },
     }
 }

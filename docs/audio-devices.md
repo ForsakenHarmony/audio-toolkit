@@ -8,6 +8,10 @@ Open **Audio setup** by clicking the device name in **Capture** or in the title 
 4. Check the output channel and playback peak before choosing **Capture sweep**. The default is −30 dBFS. The app sends silence to all other output channels. [PipeWire](#native-pipewire-on-linux) can remix those channels and requires manual confirmation. **C** starts a simulated sweep only.
 5. Choose **Stop sweep** to cancel. The status bar keeps progress and **Stop sweep** visible even if the Capture tile is hidden. Cancellation discards partial samples. Once the status reads **Finishing**, the recording is complete and stays in the project.
 
+After Stop, **Sweep cancelled** appears in the center of the status bar. If setup or streaming fails, the same area shows **Failed** with the operation and route. Hover over the message for the full error and stream configuration. Check the settings, rescan if the device disconnected, then choose **Capture sweep** again. Earlier recordings stay in the project.
+
+**Clip** means the selected input reached full scale. Click it to clear the meter. **Possible input clipping** stays in the Inspector for that recording, including after an analysis retry or another sweep. A full-scale sample alone cannot confirm distortion.
+
 On macOS, if the input stays silent, check **System Settings → Privacy & Security → Microphone**. Allow access for Audio Toolkit or the app you used to launch it. This permission also applies to line inputs.
 
 An unavailable pairing still lets you select each device’s channels at the project rate. Changing the rate rechecks the selected channels. Channel numbers start at 1 in Capture and 0 in the library.

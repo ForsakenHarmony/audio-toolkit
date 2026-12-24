@@ -51,6 +51,30 @@ pub enum Failure {
     Timeout(&'static str),
 }
 
+impl Failure {
+    /// Keep the operation and route readable alongside a short reason.
+    /// The full driver message remains available through `CpalError`.
+    pub fn summary(&self) -> String {
+        use cpal::ErrorKind;
+        match self {
+            Self::Native(operation, error) => {
+                let reason = match error.kind() {
+                    ErrorKind::DeviceNotAvailable => "Device unavailable",
+                    ErrorKind::DeviceBusy => "Device busy",
+                    ErrorKind::StreamInvalidated => "Stream invalidated",
+                    ErrorKind::UnsupportedConfig => "Unsupported configuration",
+                    ErrorKind::PermissionDenied => "Permission denied",
+                    ErrorKind::Xrun => "Buffer underrun or overrun",
+                    _ => return self.to_string(),
+                };
+                format!("{operation} · {reason}")
+            }
+            Self::RouteChanged => "recheck route · Rescan in Audio setup".into(),
+            _ => self.to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -173,13 +197,20 @@ impl CpalBackend {
                 matches!(config.host.as_str(), "CoreAudio" | "WASAPI"),
             );
 
-            let adc = open(
+            // A device can disappear as soon as its callback is registered.
+            // Keep that cause even if opening the other stream also fails.
+            let mut open_checked = |device: &str, config, format, callbacks| {
+                let stream = open(device, config, format, callbacks);
+                worker.check_callbacks()?;
+                stream
+            };
+            let adc = open_checked(
                 &input_device.id,
                 input.config,
                 route.input.sample_format(),
                 Callbacks::Input(capture),
             )?;
-            let dac = open(
+            let dac = open_checked(
                 &output_device.id,
                 output.config,
                 route.output.sample_format(),

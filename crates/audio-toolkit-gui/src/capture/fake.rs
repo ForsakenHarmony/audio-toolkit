@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+pub(super) use fixtures::cable_failure;
+#[cfg(test)]
 pub use fixtures::FakeInput;
 
 use std::{
@@ -57,7 +59,7 @@ impl Setup {
                 FakeError::BlockSize => "Stream audio",
                 FakeError::DelayTooLong => "Prepare sweep",
             };
-            format!("{operation} · {context} · {cause}")
+            format!("{operation} · {context} · {cause}").into()
         })
     }
 
@@ -125,6 +127,10 @@ impl<F: Fn(Duration) + Copy> DuplexBackend for Paced<FakeBackend, F> {
         config: &DuplexConfig,
         required: RequiredChannels,
     ) -> Result<Self::Stream, PrepareError<FakeError>> {
+        #[cfg(test)]
+        if matches!(self.input, FakeInput::SetupFailure) {
+            return Err(PrepareError::Backend(FakeError::DelayTooLong));
+        }
         Ok(Paced {
             inner: self.inner.prepare(config, required)?,
             deadline: self.deadline,

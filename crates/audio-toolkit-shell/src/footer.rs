@@ -39,20 +39,39 @@ pub fn status(label: impl IntoElement) -> Div {
         .child(label)
 }
 
-/// Center the status on the window, independent of the width of either side.
-pub fn centered_status(id: &'static str, label: String) -> Div {
+/// Leave equal space on both sides for shortcuts and device information.
+pub fn footer_center() -> Div {
     div()
         .absolute()
-        .inset_0()
+        .top_0()
+        .bottom_0()
+        .left(px(270.))
+        .right(px(270.))
         .flex()
+        .gap(px(14.))
         .items_center()
         .justify_center()
-        .child(
-            div().debug_selector(move || id.into()).child(
-                status(label.clone())
-                    .id(id)
-                    .role(gpui::Role::Status)
-                    .debug_selector(move || label),
-            ),
-        )
+}
+
+pub fn footer_status(id: &'static str, label: String) -> Div {
+    div().flex_none().debug_selector(move || id.into()).child(
+        status(label.clone())
+            .id(id)
+            .role(gpui::Role::Status)
+            .debug_selector(move || label),
+    )
+}
+
+pub fn footer_alert(id: &'static str, label: String, details: Option<String>) -> impl IntoElement {
+    status(label.clone())
+        .id(id)
+        .role(gpui::Role::Alert)
+        .aria_label(label.clone())
+        .when_some(details.as_ref(), |alert, text| {
+            alert.aria_description(text.clone())
+        })
+        .debug_selector(move || id.into())
+        .tooltip(audio_toolkit_ui::tooltip(id, details.unwrap_or(label)))
+        .min_w_0()
+        .truncate()
 }

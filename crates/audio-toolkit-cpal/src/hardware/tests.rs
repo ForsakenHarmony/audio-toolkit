@@ -84,6 +84,7 @@ enum Scenario {
     Stop,
     LatePlayback,
     StartFailure,
+    InputLostDuringOpen,
     StreamLost(DeviceDirection, cpal::ErrorKind),
 }
 
@@ -166,6 +167,9 @@ where
                         let scenario = self.scenario;
                         let playback = self.playback.clone();
                         let control = control.clone();
+                        if matches!(scenario, Scenario::InputLostDuringOpen) {
+                            input.error_callback()(cpal::ErrorKind::DeviceNotAvailable.into());
+                        }
                         if matches!(scenario, Scenario::StartFailure) {
                             return Ok(Handle {
                                 start: RefCell::new(None),
@@ -190,11 +194,19 @@ where
                                 Scenario::LatePlayback => {
                                     input.capture(&[T::EQUILIBRIUM; FRAMES * 2], input_at(0))
                                 }
-                                Scenario::StartFailure => unreachable!(),
+                                Scenario::StartFailure | Scenario::InputLostDuringOpen => {
+                                    unreachable!()
+                                }
                             }
                         })
                     }
                     Callbacks::Output(mut output) => {
+                        if matches!(self.scenario, Scenario::InputLostDuringOpen) {
+                            return Err(Failure::Native(
+                                "open output",
+                                cpal::ErrorKind::DeviceBusy.into(),
+                            ));
+                        }
                         assert_eq!(format, SampleFormat::F32);
                         Box::new(move || {
                             // A long startup cannot consume prefill or the sweep.
@@ -584,6 +596,44 @@ fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
 }
 
 #[test]
+fn losing_input_during_setup_preserves_the_first_error_and_allows_retry() {
+    let job = sweep();
+    let control = job.control();
+    let mut driver = Driver {
+        control: Some(control.clone()),
+        scenario: Scenario::InputLostDuringOpen,
+        ..Driver::<i16>::default()
+    };
+
+    let result = job.run(&mut driver);
+
+    assert_eq!(control.progress(), Progress::Failed);
+    assert_eq!(*driver.closed.borrow(), [Progress::Preparing]);
+    let Err(CaptureError::Backend(error)) = result else {
+        panic!("lost input did not fail preparation")
+    };
+    assert_eq!(error.failure.summary(), "record input · Device unavailable");
+    assert!(matches!(error.failure, Failure::Native("record input", e)
+        if e.kind() == cpal::ErrorKind::DeviceNotAvailable));
+    assert!(error.configuration.contains("CoreAudio at 1000 Hz"));
+
+    let retry = sweep();
+    let control = retry.control();
+    driver.control = Some(control.clone());
+    driver.scenario = Scenario::Loopback;
+    driver.last_sample = Some(i16::MAX);
+
+    let recording = retry.run(&mut driver).unwrap();
+    driver.playback.borrow_mut().take().unwrap().join().unwrap();
+
+    // Both handles request Stop on drop, after the coordinator committed the recording.
+    assert_eq!(&driver.closed.borrow()[1..], &[Progress::Finishing; 2]);
+    assert_eq!(control.progress(), Progress::Recorded);
+    assert_eq!(recording.inputs()[0].samples.len(), FRAMES);
+    assert!(recording.inputs()[0].reached_full_scale);
+}
+
+#[test]
 fn failed_second_open_releases_input_and_preserves_the_native_cause() {
     let closed = Rc::new(RefCell::new(Vec::new()));
     let control = sweep().control();
@@ -607,6 +657,7 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
         panic!("opened busy output")
     };
     assert!(error.to_string().contains("open output"));
+    assert_eq!(error.failure.summary(), "open output · Device busy");
     assert!(error.configuration.contains("44100"));
     assert!(
         matches!(error.failure, Failure::Native(_, e) if e.kind() == cpal::ErrorKind::DeviceBusy)

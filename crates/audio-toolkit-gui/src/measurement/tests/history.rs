@@ -276,7 +276,10 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     click(&mut ui, "stop");
     finish_capture(&cx);
 
-    assert!(ui.debug_bounds("capture-error").is_some());
+    let cancelled = ui.debug_bounds("Sweep cancelled").unwrap();
+    let guidance = ui.debug_bounds("capture-error").unwrap();
+    assert!(cancelled.right() < guidance.left());
+    assert!(guidance.right() < ui.debug_bounds("calibration").unwrap().left());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("sweep-2").is_none());
 }
@@ -423,7 +426,7 @@ fn the_footer_does_not_offer_analysis_retry_for_a_new_capture_error() {
             view.project.capture_with_analysis_failure();
             view.project.start(&[]).unwrap();
             view.project.captured(Err(crate::capture::Failure::Failed(
-                "recording too large".into(),
+                "recording too large".to_owned().into(),
             )));
             cx.notify();
         })

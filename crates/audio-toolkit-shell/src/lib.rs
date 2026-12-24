@@ -9,7 +9,9 @@ mod window_controls;
 mod workspace;
 mod workspace_bar;
 
-pub use footer::{centered_status, footer, footer_divider, status, FOOTER_HEIGHT};
+pub use footer::{
+    footer, footer_alert, footer_center, footer_divider, footer_status, status, FOOTER_HEIGHT,
+};
 use gpui::{prelude::*, Div};
 pub use keycap::keycap;
 pub use shortcut::{shortcut, shortcut_action};

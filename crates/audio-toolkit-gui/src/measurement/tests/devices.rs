@@ -592,6 +592,9 @@ fn first_hardware_sweep_can_be_stopped_from_the_footer_with_capture_hidden() {
         click(&mut ui, "stop");
         finish_capture(&cx);
 
+        let cancelled = ui.debug_bounds("Sweep cancelled").unwrap();
+        assert_eq!(cancelled.center().x, size.width / 2.);
+        assert!(ui.debug_bounds("capture-error").is_none());
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
             assert_eq!(project.status(), "Cancelled");
