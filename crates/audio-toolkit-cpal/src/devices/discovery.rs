@@ -6,7 +6,7 @@ use cpal::{
 };
 use futures_channel::oneshot;
 
-use super::{alsa_card, Capabilities, Device, Host};
+use super::{alsa::Connections, alsa_card, Capabilities, Device, Host};
 
 /// Return a snapshot without running any driver calls on the caller's executor.
 /// Dropping the future stops waiting, but cannot interrupt a driver call.
@@ -30,13 +30,14 @@ async fn on_worker(query: impl FnOnce() -> Vec<Host> + Send + 'static) -> io::Re
 
 fn scan(id: HostId) -> Host {
     let mut snapshot = Host::new(id.name(), Vec::new());
+    let connections = (id.name() == "ALSA").then(Connections::before_scan);
     match cpal::host_from_id(id).and_then(|host| host.devices()) {
         Err(error) => snapshot
             .warnings
             .push(format!("Cannot list {} devices: {error}", id.name())),
         Ok(devices) => {
             for device in devices {
-                match describe(&device) {
+                match describe(&device, connections.as_ref()) {
                     Ok(device) => snapshot.devices.push(device),
                     Err(error) => snapshot.warnings.push(error),
                 }
@@ -46,7 +47,7 @@ fn scan(id: HostId) -> Host {
     snapshot
 }
 
-fn describe(device: &cpal::Device) -> Result<Device, String> {
+fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<Device, String> {
     let id = device
         .id()
         .map_err(|e| format!("Cannot identify device: {e}"))?;
@@ -60,7 +61,13 @@ fn describe(device: &cpal::Device) -> Result<Device, String> {
         (input, output)
     });
 
-    Ok(Device::from_description(&id, &description, input, output))
+    let device = Device::from_description(&id, &description, input, output);
+    if connections.is_some_and(|before| !before.matches(&device.id, device.alsa)) {
+        return Err(format!(
+            "{id} changed during discovery. Choose Rescan in Audio setup."
+        ));
+    }
+    Ok(device)
 }
 
 type Layouts = Result<Vec<cpal::SupportedStreamConfigRange>, cpal::Error>;
