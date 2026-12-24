@@ -5,8 +5,14 @@ use crate::{
     AudioToolkitApp,
 };
 use audio_toolkit_theme::THEME;
-use audio_toolkit_ui::{tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value};
-use gpui::{div, prelude::*, px, rgb, svg, ClickEvent, Context, Div, IntoElement};
+use audio_toolkit_ui::{
+    dim_tree_content, tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item,
+    tree_row, tree_value, visibility_toggle, TREE_VALUE_GAP,
+};
+use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div, IntoElement};
+
+const SCROLL_GUTTER: f32 = 7.;
+const ROW_INSET: f32 = 3.;
 
 #[derive(Default)]
 pub(crate) struct ProjectTree {
@@ -22,18 +28,6 @@ enum Folder {
     Horizontal,
     Listening,
     Captured,
-}
-
-const EYE: &[u8] = include_bytes!("../assets/icons/visible.svg");
-const HIDDEN: &[u8] = include_bytes!("../assets/icons/hidden.svg");
-
-fn row() -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(px(18.))
-        .whitespace_nowrap()
 }
 
 impl AudioToolkitApp {
@@ -52,7 +46,9 @@ impl AudioToolkitApp {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let header = tree_header().pr(px(27.)).child("Name").child("Peak");
+        let header = tree_header(SCROLL_GUTTER + ROW_INSET, TREE_VALUE_GAP)
+            .child("Name")
+            .child("Peak");
         let inputs = self.folder(
             Folder::Live,
             "Live inputs",
@@ -80,10 +76,17 @@ impl AudioToolkitApp {
             .id("trace-tree")
             .role(gpui::Role::Tree)
             .aria_label("Project traces")
+            // Capturing scrolls to the new take. Release the old eye before it leaves view.
+            .on_action(
+                cx.listener(|this, _: &crate::chrome::CaptureLive, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    cx.propagate();
+                }),
+            )
             .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
             .flex_1()
             .min_h_0()
-            .pr(px(7.))
+            .pr(px(SCROLL_GUTTER))
             .child(self.folder(
                 Folder::Project,
                 self.workspace.project().unwrap_or("No project").to_owned(),
@@ -91,22 +94,10 @@ impl AudioToolkitApp {
                 cx,
             ));
         let action = |label: &'static str, run: fn(&mut Comparison)| {
-            row()
-                .id(label)
-                .px(px(5.))
-                .rounded(px(THEME.radius.control))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(THEME.colors.hover)))
+            tree_action(label, label)
                 .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, run)))
-                .child(label)
         };
-        let buttons = row()
-            .h(px(21.))
-            .bg(rgb(THEME.colors.surface))
-            .border_y_1()
-            .border_color(rgb(THEME.colors.base))
-            .px(px(10.))
-            .gap(px(7.))
+        let buttons = tree_actions()
             .child(action("Solo", Comparison::solo))
             .child(action("Show all", Comparison::show_all))
             .child(div().flex_1())
@@ -169,47 +160,33 @@ impl AudioToolkitApp {
                     .child(if a { "A" } else { "B" })
             })
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
-        let file = tree_item(("file", id), trace.name.to_string(), a || b, a)
-            .debug_selector(move || format!("trace-{id}"))
-            .when(!visible, |el| {
-                el.opacity(THEME.opacity.hidden_trace)
-                    .group_hover("leaf", |s| s.opacity(1.))
-            })
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.edit(cx, |c| c.choose(id, event.modifiers().shift));
-            }))
-            .child(badge)
-            .child(div().flex_1().truncate().child(trace.name.to_string()))
-            .child(
-                tree_value(54.)
-                    .text_color(rgb(THEME.colors.label))
-                    .child(format!("{:.2} ms", trace.arrival)),
-            );
-        let eye = row()
-            .id(("visibility", id))
-            .role(gpui::Role::Button)
-            .aria_label(format!("Show {}", trace.name))
-            .aria_toggled(visible.into())
-            .debug_selector(move || format!("eye-{id}"))
-            .w(px(19.))
-            .h(px(16.))
-            .ml(px(3.))
-            .justify_center()
-            .cursor_pointer()
-            .rounded(px(THEME.radius.small))
-            .hover(|s| s.bg(rgb(THEME.colors.hover)))
-            .when(!visible, |el| {
-                el.opacity(0.).group_hover("leaf", |s| s.opacity(1.))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.toggle(id))))
-            .child(
-                svg()
-                    .data(if visible { EYE } else { HIDDEN })
-                    .size(px(12.))
-                    .text_color(rgb(THEME.colors.text)),
-            );
+        let file = tree_item(
+            ("file", id),
+            trace.name.to_string(),
+            a || b,
+            a,
+            TREE_VALUE_GAP,
+        )
+        .debug_selector(move || format!("trace-{id}"))
+        .when(!visible, dim_tree_content)
+        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            this.edit(cx, |c| c.choose(id, event.modifiers().shift));
+        }))
+        .child(badge)
+        .child(div().flex_1().truncate().child(trace.name.to_string()))
+        .child(
+            tree_value(54.)
+                .text_color(rgb(THEME.colors.label))
+                .child(format!("{:.2} ms", trace.arrival)),
+        );
+        let eye = visibility_toggle(
+            id,
+            &trace.name,
+            visible,
+            cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.toggle(id))),
+        )
+        .reveal_in(&self.tree.scroll);
         tree_row(alternate, a)
-            .group("leaf")
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -219,7 +196,7 @@ impl AudioToolkitApp {
                     this.open_trace_menu(id, event.position, window, cx);
                 }),
             )
-            .pr(px(3.))
+            .pr(px(ROW_INSET))
             .child(file)
             .child(eye)
     }

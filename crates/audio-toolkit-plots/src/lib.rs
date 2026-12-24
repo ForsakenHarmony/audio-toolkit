@@ -21,7 +21,7 @@ pub use frequency::{format_hz, frequency_at, frequency_x};
 use grid::label;
 pub use impulse::{ImpulseAxis, ImpulsePlot, ImpulseTrace};
 pub use response::{ResponseAxis, Sample, Trace};
-pub use sampled_impulse::sampled_impulse;
+pub use sampled_impulse::{sampled_impulse, SampledImpulse};
 
 /// Equal-width logarithmic bands and their vertical display range in dB.
 pub struct Spectrum {

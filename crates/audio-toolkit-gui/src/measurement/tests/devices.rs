@@ -12,18 +12,19 @@ fn select_hardware(cx: &TestAppContext, ui: &mut VisualTestContext) {
 }
 
 #[test]
-fn switching_to_hardware_keeps_the_recorded_device_in_the_legend() {
+fn switching_to_hardware_keeps_the_recorded_device_in_the_source_tooltip() {
     let (cx, window, mut ui) = setup();
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
+    select_44_1_khz(&cx, &mut ui);
     select_hardware(&cx, &mut ui);
 
     cx.read(|cx| {
         let view = window.read(cx).unwrap();
         let measurement = view.project.measurement().unwrap();
         assert_eq!(
-            view.legend_name(measurement, 500.),
+            header::recorded_input(measurement),
             "Fake audio · Filtered return · Input 1"
         );
     });

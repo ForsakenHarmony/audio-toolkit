@@ -19,7 +19,9 @@ mod slider;
 mod swatch;
 mod switch;
 mod tooltip;
+mod tooltip_label;
 mod tree;
+mod visibility;
 
 pub use button::{action_button, button, shortcut_button};
 pub use details::{details_header, details_row, details_table};
@@ -39,7 +41,10 @@ pub use scroll::{scrollable, tracked_scrollable};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
-pub use tooltip::{tooltip, tooltip_label};
+pub use tooltip::tooltip;
+pub use tooltip_label::{tooltip_label, TooltipLabel};
 pub use tree::{
-    selection_tree, tree_branch, tree_folder, tree_header, tree_item, tree_row, tree_value,
+    dim_tree_content, selection_tree, tree_action, tree_actions, tree_branch, tree_folder,
+    tree_header, tree_item, tree_row, tree_value, TREE_GUTTER, TREE_VALUE_GAP,
 };
+pub use visibility::{visibility_toggle, VisibilityToggle, VISIBILITY_WIDTH};
