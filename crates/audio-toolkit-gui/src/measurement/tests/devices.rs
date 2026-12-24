@@ -485,3 +485,35 @@ fn hiding_capture_keeps_device_setup_available_without_channel_controls() {
     assert!(ui.debug_bounds("input").is_none());
     assert!(ui.debug_bounds("output").is_none());
 }
+
+#[test]
+fn audio_setup_explains_unverified_devices_until_rescan() {
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        for id in [
+            "audio-host",
+            "audio-host-option-2",
+            "input-device",
+            "input-device-option-1",
+        ] {
+            click(&mut ui, id);
+        }
+        assert!(ui.debug_bounds("setup-route-error").is_none());
+
+        click(&mut ui, "output-device");
+        click(&mut ui, "output-device-option-1");
+
+        let warning = ui.debug_bounds("setup-route-error").unwrap();
+        assert!(warning.top() >= ui.debug_bounds("output-device").unwrap().bottom());
+        assert!(warning.bottom() <= ui.debug_bounds("audio-setup").unwrap().bottom());
+        assert!(ui.debug_bounds("audio-setup").unwrap().bottom() <= px(height));
+
+        click(&mut ui, "rescan");
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("setup-route-error").is_none());
+    }
+}

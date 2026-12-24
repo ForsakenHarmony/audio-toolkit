@@ -28,6 +28,8 @@ pub enum Failure {
     Unverified,
     #[error("verify native byte order for both selected ALSA PCM formats before opening streams")]
     ByteOrder,
+    #[error("select the WASAPI route again after a device or configuration change")]
+    WasapiRoute,
     #[error("{0}: {1}")]
     Native(&'static str, #[source] cpal::Error),
     #[error("unsupported PCM format {0}")]
@@ -62,6 +64,7 @@ pub struct CpalBackend {
 enum Verification {
     CoreAudioUid(String),
     NativeEndianAlsa(Route),
+    Wasapi(Route),
 }
 
 impl CpalBackend {
@@ -82,8 +85,18 @@ impl CpalBackend {
         }
     }
 
+    /// Pin the route returned by Host::route at device selection. Preparation
+    /// must find the same interface, connection and layouts before opening I/O.
+    pub fn with_wasapi_route(route: Route) -> Self {
+        Self {
+            verified: Some(Verification::Wasapi(route)),
+        }
+    }
+
     fn verify_route(&self, route: &Route) -> Result<(), Failure> {
         match (&self.verified, route.config.host.as_str()) {
+            (Some(Verification::Wasapi(selected)), "WASAPI") if selected == route => Ok(()),
+            (Some(Verification::Wasapi(_)), _) | (_, "WASAPI") => Err(Failure::WasapiRoute),
             (Some(Verification::NativeEndianAlsa(verified)), "ALSA") if verified == route => Ok(()),
             (_, "ALSA") => Err(Failure::ByteOrder),
             (Some(Verification::CoreAudioUid(uid)), "CoreAudio")
@@ -181,7 +194,7 @@ impl CpalBackend {
                 output.config.channels.into(),
                 prefill,
                 config.rate_hz,
-                config.host == "CoreAudio",
+                matches!(config.host.as_str(), "CoreAudio" | "WASAPI"),
             );
 
             let adc = open(

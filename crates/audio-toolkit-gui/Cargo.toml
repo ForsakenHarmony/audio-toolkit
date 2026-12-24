@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 audio-toolkit-analysis.workspace = true
 audio-toolkit-audio-ui.workspace = true
