@@ -109,7 +109,7 @@ fn sweep_selection_keeps_the_inspector_and_plots_on_the_recorded_route() {
                 project.measurement().unwrap().source().config().rate_hz,
                 48_000
             );
-            assert_eq!(project.setup.rate_hz(), 44_100);
+            assert_eq!(project.setup().rate_hz(), 44_100);
         });
     }
 }

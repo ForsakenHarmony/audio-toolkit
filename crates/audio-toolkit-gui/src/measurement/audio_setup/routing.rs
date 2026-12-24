@@ -78,7 +78,7 @@ impl MeasurementWorkspace {
     }
 
     pub(in crate::measurement) fn route_error(&self, selector: &'static str) -> Option<Div> {
-        let error = self.project.setup.route(&self.audio.hosts).err()?;
+        let error = self.project.setup().route(&self.audio.hosts).err()?;
         Some(Self::route_warning(error, selector))
     }
 

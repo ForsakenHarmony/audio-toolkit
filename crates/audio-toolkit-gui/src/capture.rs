@@ -59,7 +59,7 @@ impl Job {
 
 #[derive(Default)]
 pub struct Project {
-    pub setup: Setup,
+    setup: Setup,
     confirmed_pipewire: Option<(Setup, Route)>,
     #[cfg(test)]
     pub next_input: FakeInput,
@@ -215,6 +215,10 @@ impl Project {
 
     pub fn confirm_pipewire(&mut self, route: Option<Route>) {
         self.confirmed_pipewire = route.map(|route| (self.setup, route));
+    }
+
+    pub fn setup(&self) -> Setup {
+        self.setup
     }
 
     pub fn edit_setup(&mut self, edit: impl FnOnce(&mut Setup)) {

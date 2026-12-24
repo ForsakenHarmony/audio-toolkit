@@ -56,7 +56,7 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn device_name(&self) -> &str {
-        match self.project.setup.devices {
+        match self.project.setup().devices {
             Devices::Fake(index) => Setup::DEVICES[index].0,
             Devices::Hardware(devices) => {
                 match (self.hardware_host(devices), devices.input, devices.output) {
@@ -69,7 +69,7 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn device_summary(&self) -> SharedString {
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let name = match setup.devices {
             Devices::Fake(_) => "Fake audio",
             Devices::Hardware(d) if d.input != d.output => {
@@ -116,7 +116,7 @@ impl MeasurementWorkspace {
             let _ = this.update(cx, |this, cx| {
                 // Replace the snapshot and invalidate indices in the same frame.
                 this.audio.pending = None;
-                if let Devices::Hardware(devices) = this.project.setup.devices {
+                if let Devices::Hardware(devices) = this.project.setup().devices {
                     // Host positions can change between scans. Preserve the host
                     // by name or show Unavailable instead of selecting another.
                     let hosts = result.as_deref().unwrap_or_default();
@@ -188,7 +188,7 @@ impl MeasurementWorkspace {
 
     pub(super) fn audio_setup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let form = Form::for_window(window);
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let scanning = self
             .audio
             .pending

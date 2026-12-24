@@ -49,7 +49,7 @@ impl MeasurementWorkspace {
         value: fn(&mut Setup) -> &mut Duration,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut setup = self.project.setup;
+        let mut setup = self.project.setup();
         let current = *value(&mut setup);
         let index = choices
             .iter()
@@ -71,7 +71,7 @@ impl MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let form = Form::for_window(window);
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let sweep = setup.sweep;
         let level = format!("{:.0} dBFS", sweep.peak_dbfs);
         const LEAD: [(&str, u64); 3] = [("50 ms", 50), ("100 ms", 100), ("250 ms", 250)];

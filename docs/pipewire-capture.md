@@ -16,8 +16,8 @@ Expose the inspection methods on the concrete PipeWire device and stream. Keep t
 
 ```rust
 // Proposed methods on the device, builder and stream respectively.
-fn endpoint(&self) -> Result<EndpointSnapshot, Error>;
-fn require_direct_route(self, target: EndpointSnapshot, ports: &[PortId]) -> Self;
+fn device_snapshot(&self) -> Result<DeviceSnapshot, Error>;
+fn require_direct_route(self, target: DeviceSnapshot, ports: &[PortId]) -> Self;
 fn active_route(&self) -> Result<ActiveRoute, Error>;
 
 // On the output callback info, then on the output stream.

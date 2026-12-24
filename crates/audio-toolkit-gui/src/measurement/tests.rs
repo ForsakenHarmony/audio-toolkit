@@ -320,7 +320,7 @@ fn empty_project_accepts_channel_and_level_changes() {
     ui.simulate_keystrokes("end enter");
 
     assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().project.setup.input),
+        cx.read(|cx| window.read(cx).unwrap().project.setup().input),
         1
     );
 
@@ -329,7 +329,7 @@ fn empty_project_accepts_channel_and_level_changes() {
         ui.simulate_keystrokes(key);
 
         assert_eq!(
-            cx.read(|cx| window.read(cx).unwrap().project.setup.sweep.peak_dbfs),
+            cx.read(|cx| window.read(cx).unwrap().project.setup().sweep.peak_dbfs),
             expected
         );
     }

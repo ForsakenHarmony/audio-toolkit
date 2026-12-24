@@ -7,7 +7,7 @@ use gpui::{div, prelude::*, px, relative, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn capture_routing(&self, tile: TileId, form: &Form, cx: &mut Context<Self>) -> Div {
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let menus = self.title.menus.clone();
         let shortcut = button("capture-audio-setup", "")
             .accessibility_label("Audio setup")

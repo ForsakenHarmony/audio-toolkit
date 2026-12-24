@@ -11,7 +11,7 @@ impl MeasurementWorkspace {
         form: &Form,
         cx: &Context<Self>,
     ) -> Div {
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let group = form.group().gap(px(form.gap)).whitespace_normal()
             .child(div().text_color(rgb(THEME.plot.reference)).child("Unverified PipeWire route"))
             .child("PipeWire can resample, mix or reroute audio during a sweep. Check that only the intended output plays and the input is a physical return.");
@@ -38,7 +38,8 @@ impl MeasurementWorkspace {
         }
         let confirmed = self.project.pipewire_confirmed(&route);
         let toggle = cx.listener(move |this, _, _, cx| {
-            if !this.project.busy() && this.audio.pending.is_none() && this.project.setup == setup {
+            if !this.project.busy() && this.audio.pending.is_none() && this.project.setup() == setup
+            {
                 this.project
                     .confirm_pipewire((!confirmed).then(|| route.clone()));
                 cx.notify();
