@@ -48,9 +48,10 @@ Measure one loudspeaker, inspect its uncalibrated relative response and see warn
 #### Set up the sweep
 
 - Open Measurement with an empty, unsaved project. Keep the [simulated workspace in the separate demo](adr/0001-share-desktop-components-with-the-demo.md).
+- Follow the operating system’s [DPI scaling on each display](https://github.com/ForsakenHarmony/audio-toolkit/issues/64), including fractional scales. Update controls, meters and plots when the window moves between displays.
 - Choose the host, devices and project sample rate in **Audio setup**. Open it from the title bar or the device shortcut in the Capture panel.
 - Put the sweep’s input and output channel choices, stimulus settings, level meters and **Capture sweep** in the Capture panel.
-- List hosts and devices through CPAL. Target CoreAudio, WASAPI and ALSA. Verify each backend separately.
+- List hosts and devices through CPAL. Target CoreAudio on macOS, WASAPI on Windows and both [native PipeWire](https://github.com/ForsakenHarmony/audio-toolkit/issues/65) and direct ALSA hardware on Linux.
 - Show **Audio device** for a shared device or **Input device** and **Output device** for separate entries. Require one input and one output channel on the same physical interface, both at the project sample rate.
 
 #### Play and record
@@ -99,7 +100,9 @@ Allow projects to add calibration metadata and traces without changing recording
 
 ### Manual hardware checks
 
-Run these checks separately on CoreAudio, WASAPI and ALSA.
+At the minimum and default window sizes, move the window between displays with different DPI settings. Include a fractional scale such as 125%. Check that labels stay readable, menus stay anchored and the plot cursor tracks the pointer.
+
+Run the sweep checks separately on CoreAudio, WASAPI, PipeWire and ALSA.
 
 1. Identify the input and output channels of one audio interface.
 2. Select a supported project sample rate.
@@ -107,6 +110,8 @@ Run these checks separately on CoreAudio, WASAPI and ALSA.
 4. Confirm that meters track the signal. Check that **Clip** identifies the affected input and **Possible input clipping** remains in the Inspector after you clear the indicator.
 5. For a direct loopback test, route the interface output back to the selected input in place of the microphone. Confirm a dominant impulse and a magnitude response within the tolerance documented for the test interface and sample rate.
 6. Disconnect or invalidate the stream and confirm that the application reports the failure.
+
+For the [PipeWire loopback check](https://github.com/ForsakenHarmony/audio-toolkit/issues/66), inspect the graph during capture. Verify that both streams use the selected channels on the same interface at the project sample rate without resampling. Change the default device and confirm that the sweep stays on the selected interface.
 
 A native backend counts as supported only after its automated and manual checks pass. Record the interface, sample rate, tolerance and outcome separately for each backend.
 
