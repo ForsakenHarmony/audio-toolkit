@@ -53,10 +53,24 @@ fn levels_follow_the_selected_input_above_the_sweep_action() {
 
 #[test]
 fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
+    check_hidden_stop(false);
+}
+
+#[test]
+fn hardware_levels_and_hidden_stop_follow_the_selected_cable_during_recording() {
+    check_hidden_stop(true);
+}
+
+fn check_hidden_stop(hardware: bool) {
     let (mut cx, window, mut ui) = setup();
     ui.simulate_accessibility_activation();
-    click(&mut ui, "input");
-    ui.simulate_keystrokes("end enter");
+    if hardware {
+        super::devices::select_hardware(&cx, &mut ui);
+        super::devices::select_test_cable(&mut ui);
+    } else {
+        click(&mut ui, "input");
+        ui.simulate_keystrokes("end enter");
+    }
     click(&mut ui, "peak");
     ui.simulate_keystrokes("end");
     let job = start_interactive_sweep(&mut cx, window, FakeInput::Normal);
@@ -71,7 +85,11 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
             cx.run_until_parked();
             let readings = accessible_readings(&mut ui);
             assert!(readings.contains("Out −6.0 dBFS"));
-            assert!(readings.contains("In 2 −8.5 dBFS"));
+            assert!(readings.contains(if hardware {
+                "In 2 −6.0 dBFS"
+            } else {
+                "In 2 −8.5 dBFS"
+            }));
             assert!(ui.debug_bounds("clip-clear-1").is_some());
             assert!(ui.debug_bounds("Playing and recording · 50%").is_some());
             click(&mut ui, "actions-capture");
@@ -100,7 +118,12 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
     cx.run_until_parked();
     let mut ui = ui.into_inner();
     assert!(ui.debug_bounds("sweep-1").is_none());
-    ui.simulate_keystrokes("c");
+    if hardware {
+        ui.dispatch_action(shell::ResetLayout);
+        click(&mut ui, "capture-sweep");
+    } else {
+        ui.simulate_keystrokes("c");
+    }
     finish_capture(&cx);
     assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
 }
@@ -220,7 +243,7 @@ fn start_interactive_sweep(
     let job = window
         .update(cx, |view, _, cx| {
             view.project.next_input = signal;
-            let job = view.project.start(&[]).unwrap();
+            let job = view.project.start(&view.audio.hosts).unwrap();
             cx.notify();
             job
         })

@@ -6,12 +6,12 @@ use std::{fs, path::Path};
 
 pub(super) fn verify(route: &Route) -> Result<(), Failure> {
     let owner =
-        fs::read_link("/proc/thread-self").map_err(|_| Failure::AlsaConfiguration("thread"))?;
+        fs::read_link("/proc/thread-self").map_err(|_| Failure::AlsaConfiguration("duplex"))?;
     let tid = owner
         .file_name()
         .and_then(|s| s.to_str())
         .and_then(|s| s.parse::<u32>().ok())
-        .ok_or(Failure::AlsaConfiguration("thread"))?;
+        .ok_or(Failure::AlsaConfiguration("duplex"))?;
     for (device, direction, suffix, config) in [
         (&route.config.input_device, "input", 'c', &route.input),
         (&route.config.output_device, "output", 'p', &route.output),
@@ -30,13 +30,7 @@ fn matches_stream(
     tid: u32,
     config: &SupportedStreamConfig,
 ) -> bool {
-    let Ok(card) = crate::devices::alsa_card(id) else {
-        return false;
-    };
-    let Some(pcm) = id
-        .split_once(",DEV=")
-        .and_then(|(_, n)| n.parse::<u32>().ok())
-    else {
+    let Ok((card, pcm)) = crate::devices::alsa_pcm(id) else {
         return false;
     };
     let card = if card.bytes().all(|b| b.is_ascii_digit()) {
@@ -147,6 +141,7 @@ mod tests {
         params(native, 48_000);
         fs::write(path.join("status"), "state: PREPARED\nowner_pid   : 42\n").unwrap();
         assert!(matches());
+        assert!(!matches_stream(root, "hw:CARD=1,DEV=2", 'c', 42, &config));
 
         params(swapped, 48_000);
         assert!(!matches());
@@ -154,6 +149,15 @@ mod tests {
         assert!(!matches());
         params(native, 48_000);
         fs::write(path.join("status"), "state: PREPARED\nowner_pid   : 43\n").unwrap();
+        assert!(!matches());
+
+        let other = root.join("card1/pcm2p/sub1");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("status"), "state: PREPARED\nowner_pid   : 42\n").unwrap();
+        assert!(!matches());
+        fs::copy(path.join("hw_params"), other.join("hw_params")).unwrap();
+        assert!(matches());
+        fs::copy(other.join("status"), path.join("status")).unwrap();
         assert!(!matches());
     }
 }

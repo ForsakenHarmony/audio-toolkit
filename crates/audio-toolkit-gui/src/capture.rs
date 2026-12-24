@@ -34,6 +34,9 @@ impl Failure {
         match error {
             CaptureError::Cancelled => Self::Cancelled,
             CaptureError::Backend(cause) => Self::Failed(backend(cause)),
+            CaptureError::TailTooShort { .. } => Self::Failed(format!(
+                "Prepare sweep · {context} · {error}. Select a longer tail."
+            )),
             CaptureError::FrameCount { .. } => {
                 Self::Failed(format!("Stream audio · {context} · {error}"))
             }
@@ -49,7 +52,7 @@ impl Job {
     ) -> Result<Arc<SweepRecording>, Failure> {
         match self {
             Self::Fake(job, setup) => job.run(wait).map_err(|error| setup.capture_failure(error)),
-            Self::Hardware(job) => job.run(),
+            Self::Hardware(job) => job.run(wait),
         }
     }
 }

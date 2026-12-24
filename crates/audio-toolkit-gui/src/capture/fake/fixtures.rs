@@ -33,6 +33,33 @@ pub enum FakeInput {
 }
 
 impl Job {
+    // Replace the transport with a fixed cable so wrong routing is visible in the recording.
+    pub(in crate::capture) fn test_cable(
+        capture: SweepCapture,
+        route: audio_toolkit_cpal::devices::Route,
+    ) -> Self {
+        let backend = FakeBackend {
+            config: route.config,
+            input_channels: route.input.channels(),
+            output_channels: route.output.channels(),
+            connections: if route.input.channels() >= 2 && route.output.channels() >= 3 {
+                vec![FakeConnection {
+                    output: 2,
+                    input: 1,
+                    delay_frames: 441,
+                    impulse: vec![1.],
+                }]
+            } else {
+                vec![]
+            },
+        };
+        Self {
+            capture,
+            backend,
+            input: FakeInput::Normal,
+        }
+    }
+
     pub(crate) fn with_input(mut self, input: FakeInput) -> Self {
         if matches!(input, FakeInput::SetupFailure) {
             self.backend.connections[0].delay_frames = usize::MAX;

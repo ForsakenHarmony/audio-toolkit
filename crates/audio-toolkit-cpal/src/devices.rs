@@ -230,17 +230,23 @@ fn select(
 
 // CPAL enumerates physical PCMs in this form, alongside arbitrary plugin hints.
 pub(crate) fn alsa_card(id: &str) -> Result<&str, RouteError> {
+    alsa_pcm(id).map(|(card, _)| card)
+}
+
+pub(crate) fn alsa_pcm(id: &str) -> Result<(&str, u32), RouteError> {
     let (card, pcm) = id
         .strip_prefix("hw:CARD=")
         .and_then(|id| id.split_once(",DEV="))
         .ok_or(RouteError::Indirect)?;
-    if card.is_empty() || card.contains(',') || pcm.parse::<u32>().is_err() {
+    let pcm = pcm.parse().map_err(|_| RouteError::Indirect)?;
+    if card.is_empty() || card.contains(',') {
         return Err(RouteError::Indirect);
     }
     // snd_card_get_index reads one or two digits with %i. Only 00..07
     // are unambiguous zero-padded indices. Longer tokens can be card IDs.
-    match card.as_bytes() {
-        [b'0', b'0'..=b'7'] => Ok(&card[1..]),
-        _ => Ok(card),
-    }
+    let card = match card.as_bytes() {
+        [b'0', b'0'..=b'7'] => &card[1..],
+        _ => card,
+    };
+    Ok((card, pcm))
 }

@@ -1,7 +1,17 @@
 use super::*;
 use crate::capture::{Devices, Hardware};
 
-fn select_hardware(cx: &TestAppContext, ui: &mut VisualTestContext) {
+pub(super) fn select_test_cable(ui: &mut VisualTestContext) {
+    click(ui, "capture-audio-setup");
+    click(ui, "project-rate");
+    click(ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
+    for id in ["input", "input-option-1", "output", "output-option-2"] {
+        click(ui, id);
+    }
+}
+
+pub(super) fn select_hardware(cx: &TestAppContext, ui: &mut VisualTestContext) {
     click(ui, "capture-audio-setup");
     cx.run_until_parked();
     click(ui, "audio-host");
@@ -57,13 +67,7 @@ fn hardware_sweep_requires_a_click_and_uses_the_selected_channels_and_rate() {
         "Idle"
     );
 
-    click(&mut ui, "capture-audio-setup");
-    click(&mut ui, "project-rate");
-    click(&mut ui, "project-rate-option-1");
-    ui.simulate_keystrokes("escape");
-    for id in ["input", "input-option-1", "output", "output-option-2"] {
-        click(&mut ui, id);
-    }
+    select_test_cable(&mut ui);
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 

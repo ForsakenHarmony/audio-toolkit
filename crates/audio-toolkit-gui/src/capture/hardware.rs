@@ -49,43 +49,26 @@ impl Job {
         Self { capture, route }
     }
 
-    pub(super) fn run(self) -> Result<Arc<SweepRecording>, Failure> {
+    pub(super) fn run(
+        self,
+        _wait: impl Fn(std::time::Duration) + Copy,
+    ) -> Result<Arc<SweepRecording>, Failure> {
         let config = &self.route.config;
         let context = format!(
-            "{} · {} Hz · Out {} → In {}",
+            "{} · {} Hz · {} Out {} → {} In {}",
             config.host,
             config.rate_hz,
+            config.output_device,
             self.route.channels.highest_output + 1,
+            config.input_device,
             self.route.channels.highest_input + 1
         );
-        self.capture
-            .run(&mut backend(self.route))
-            .map_err(|error| Failure::from_capture(error, &context, |cause| cause.to_string()))
-    }
-}
-
-#[cfg(not(test))]
-fn backend(route: Route) -> audio_toolkit_cpal::CpalBackend {
-    audio_toolkit_cpal::CpalBackend::with_route(route)
-}
-
-// Replace only the transport. A fixed cable makes incorrect routing observable.
-#[cfg(test)]
-fn backend(route: Route) -> audio_toolkit_measurement::FakeBackend {
-    use audio_toolkit_measurement::{FakeBackend, FakeConnection};
-    FakeBackend {
-        config: route.config,
-        input_channels: route.input.channels(),
-        output_channels: route.output.channels(),
-        connections: if route.input.channels() >= 2 && route.output.channels() >= 3 {
-            vec![FakeConnection {
-                output: 2,
-                input: 1,
-                delay_frames: 441,
-                impulse: vec![1.],
-            }]
-        } else {
-            vec![]
-        },
+        #[cfg(not(test))]
+        let result = self
+            .capture
+            .run(&mut audio_toolkit_cpal::CpalBackend::with_route(self.route));
+        #[cfg(test)]
+        let result = super::fake::Job::test_cable(self.capture, self.route).run(_wait);
+        result.map_err(|error| Failure::from_capture(error, &context, |cause| cause.to_string()))
     }
 }

@@ -25,7 +25,7 @@ pub enum Failure {
     Host,
     #[error("recheck route: {0}")]
     Route(#[from] RouteError),
-    #[error("recheck route: select the devices again after a device or configuration change")]
+    #[error("recheck route: choose Rescan in Audio setup and select the devices again")]
     RouteChanged,
     #[error("could not verify the ALSA {0} stream format and rate before playback")]
     AlsaConfiguration(&'static str),
