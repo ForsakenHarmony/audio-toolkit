@@ -77,6 +77,16 @@ pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -
 pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
     match direction {
         DeviceDirection::Input => Ok(Vec::new()),
+        #[cfg(windows)]
+        DeviceDirection::Output
+            if matches!(device.as_inner(), cpal::platform::DeviceInner::Wasapi(_)) =>
+        {
+            let rate = device.default_output_config()?.sample_rate();
+            Ok(super::wasapi::playback_layouts(
+                rate,
+                device.supported_output_configs()?,
+            ))
+        }
         _ => device.supported_output_configs().map(Iterator::collect),
     }
 }

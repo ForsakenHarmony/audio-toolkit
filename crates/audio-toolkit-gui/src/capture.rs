@@ -5,15 +5,21 @@ mod tests;
 
 use audio_toolkit_analysis::{AnalysisError, Measurement, SweepAnalysis};
 use audio_toolkit_measurement::{
-    CaptureControl, CaptureError, FakeError, Progress, RecordedInput, SweepRecording,
+    CaptureControl, CaptureError, CaptureProgress, FakeError, Progress, RecordedInput,
+    SweepRecording,
 };
 use std::sync::Arc;
 
+#[cfg(test)]
+pub use fake::FakeInput;
+pub use fake::Job;
 pub use setup::{Devices, Hardware, Setup};
 
 #[derive(Default)]
 pub struct Project {
     pub setup: Setup,
+    #[cfg(test)]
+    pub next_input: FakeInput,
     state: State,
     sweeps: Vec<SweepItem>,
     selection: Option<usize>,
@@ -156,16 +162,7 @@ impl Project {
                     None => "Complete",
                 },
             },
-            State::Capturing(control) => match control.progress() {
-                Progress::Ready | Progress::Preparing => "Preparing",
-                Progress::Recording { frames, total } => {
-                    return format!("Playing and recording · {}%", frames * 100 / total);
-                }
-                Progress::Finishing | Progress::Recorded => "Finishing",
-                Progress::Stopping => "Stopping",
-                Progress::Cancelled => "Cancelled",
-                Progress::Failed => "Failed",
-            },
+            State::Capturing(control) => return capture_status(control.progress()),
             State::Analyzing(_) => "Analyzing",
             State::Cancelled => "Cancelled",
             State::Failed(reason) => return format!("Failed · {reason}"),
@@ -173,7 +170,7 @@ impl Project {
         .into()
     }
 
-    pub fn start(&mut self) -> Option<fake::Job> {
+    pub fn start(&mut self) -> Option<Job> {
         if self.busy() {
             return None;
         }
@@ -181,8 +178,17 @@ impl Project {
             return None;
         };
         let job = self.setup.job(index);
+        #[cfg(test)]
+        let job = job.with_input(std::mem::take(&mut self.next_input));
         self.state = State::Capturing(job.capture.control());
         Some(job)
+    }
+
+    pub fn capture_progress(&self) -> Option<CaptureProgress> {
+        match &self.state {
+            State::Capturing(control) => Some(control.snapshot()),
+            _ => None,
+        }
     }
 
     pub fn can_stop(&self) -> bool {
@@ -219,7 +225,7 @@ impl Project {
             Err(error) => {
                 self.state = match error {
                     CaptureError::Cancelled => State::Cancelled,
-                    _ => State::Failed(error.to_string()),
+                    _ => State::Failed(self.setup.capture_failure(error)),
                 };
                 None
             }
@@ -255,4 +261,18 @@ impl Project {
 
 pub fn analyze(recording: &Arc<SweepRecording>) -> Result<Measurement, AnalysisError> {
     SweepAnalysis::new(recording.inputs()[0].channel.index).analyze(recording)
+}
+
+pub fn capture_status(progress: Progress) -> String {
+    match progress {
+        Progress::Ready | Progress::Preparing => "Preparing",
+        Progress::Recording { frames, total } => {
+            return format!("Playing and recording · {}%", frames * 100 / total);
+        }
+        Progress::Finishing | Progress::Recorded => "Finishing",
+        Progress::Stopping => "Stopping",
+        Progress::Cancelled => "Cancelled",
+        Progress::Failed => "Failed",
+    }
+    .into()
 }

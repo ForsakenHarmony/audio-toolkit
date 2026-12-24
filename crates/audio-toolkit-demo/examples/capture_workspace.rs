@@ -1,17 +1,33 @@
 //! Render the same root view used by the demo without opening a native window.
 //! Run `cargo run -p audio-toolkit-demo --example capture_workspace -- 1440 900 target/native.png`.
 //! The PNG uses 2× scale. Its JSON sidecar reports logical pixels.
+//! Pass just an output directory to capture the default and minimum sizes for PRs.
 
-use std::{cell::RefCell, env, error::Error, fs, path::PathBuf, rc::Rc, sync::Arc};
+#[path = "../../audio-toolkit-shell/examples/common/screenshots.rs"]
+mod screenshots;
+
+use std::{
+    cell::RefCell,
+    env,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use audio_toolkit_demo::AudioToolkitApp;
-use gpui::{px, size, AppContext, HeadlessAppContext};
+use gpui::{px, size, AppContext};
 use serde_json::{json, Map};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [output] = args.as_slice() {
+        return screenshots::capture("demo", Path::new(output), |window, cx| {
+            cx.new(|cx| AudioToolkitApp::for_visual_test(window, cx))
+        });
+    }
     let [width, height, output] = args.as_slice() else {
-        return Err("Usage: capture_workspace WIDTH HEIGHT OUTPUT.png".into());
+        return Err("Usage: capture_workspace OUTPUT_DIR | WIDTH HEIGHT OUTPUT.png".into());
     };
     let width: u16 = width.to_str().ok_or("Invalid width")?.parse()?;
     let height: u16 = height.to_str().ok_or("Invalid height")?.parse()?;
@@ -20,11 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("Expected positive logical dimensions and a .png output path".into());
     }
 
-    let mut cx = HeadlessAppContext::with_platform(
-        gpui_platform::current_text_system(),
-        Arc::new(()),
-        gpui_platform::current_headless_renderer,
-    );
+    let mut cx = screenshots::headless();
     let layout = Rc::new(RefCell::new(Map::new()));
     let observer = layout.clone();
     let window = cx.open_window(size(px(width.into()), px(height.into())), |window, cx| {

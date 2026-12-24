@@ -23,6 +23,9 @@ edition = "2021"
 rust-version = "1.100"
 publish = false
 
+[workspace.lints.rust]
+unsafe_code = "deny"
+
 [workspace.dependencies]
 color = "0.3.3"
 audio-toolkit-audio-ui = { path = "crates/audio-toolkit-audio-ui" }

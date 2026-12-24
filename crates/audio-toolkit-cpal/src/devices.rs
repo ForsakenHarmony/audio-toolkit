@@ -2,8 +2,10 @@
 //! Resolve IDs again after rescanning, even within the same process.
 
 mod discovery;
+mod wasapi;
 pub use discovery::discover;
 pub(crate) use discovery::{input_layouts, output_layouts};
+pub use wasapi::WasapiEndpoint;
 
 use cpal::SupportedStreamConfig;
 pub use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
@@ -18,6 +20,7 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub interface: InterfaceType,
+    pub wasapi: Option<WasapiEndpoint>,
     pub input: Capabilities,
     pub output: Capabilities,
 }
@@ -33,6 +36,7 @@ impl Device {
             id: id.id().to_owned(),
             name: description.name().to_owned(),
             interface: description.interface_type(),
+            wasapi: wasapi::identify(id, description.direction()),
             input,
             output,
         }
@@ -48,6 +52,7 @@ pub struct Host {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Route {
+    wasapi: Option<wasapi::Interface>,
     /// A shared CoreAudio UID identifies one device, but its type can be
     /// unknown. Callers requiring a physical interface must verify it
     /// separately when this flag is set.
@@ -70,6 +75,10 @@ pub enum RouteError {
     Ambiguous(String),
     #[error("Playback loopback cannot serve as a WASAPI microphone input")]
     Loopback,
+    #[error("Windows cannot confirm a shared interface. Choose both devices on one external USB audio interface.")]
+    UnverifiedWasapi,
+    #[error("These devices belong to different audio interfaces. Choose both devices on the same interface.")]
+    DifferentInterfaces,
     #[error("{0} channel {1} is unavailable at the project rate of {2} Hz")]
     Channel(&'static str, u32, u32),
     #[error("{0} capabilities unavailable: {1}")]
@@ -105,21 +114,25 @@ impl Host {
         let input = self.device(input, "Input")?;
         let output = self.device(output, "Output")?;
 
-        match self.name.as_str() {
+        let wasapi = match self.name.as_str() {
             "ALSA" => {
                 if alsa_card(&input.id)? != alsa_card(&output.id)? {
                     return Err(RouteError::DifferentCardIds);
                 }
+                None
             }
             "CoreAudio"
                 if input.id == output.id
                     && !matches!(
                         input.interface,
                         InterfaceType::Aggregate | InterfaceType::Virtual
-                    ) => {}
-            "WASAPI" if input.id == output.id => return Err(RouteError::Loopback),
+                    ) =>
+            {
+                None
+            }
+            "WASAPI" => Some(wasapi::pair(input, output)?),
             _ => return Err(RouteError::Ambiguous(self.name.clone())),
-        }
+        };
 
         let input_layout = select(&input.input, "Input", rate_hz, channels.highest_input)?;
         let output_layout = select(&output.output, "Output", rate_hz, channels.highest_output)?;
@@ -132,6 +145,7 @@ impl Host {
         }
 
         Ok(Route {
+            wasapi,
             check_physical_routing: self.name == "CoreAudio"
                 && input.interface == InterfaceType::Unknown,
             channels,

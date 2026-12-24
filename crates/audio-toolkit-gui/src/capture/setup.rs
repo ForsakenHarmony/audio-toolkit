@@ -55,6 +55,10 @@ impl Setup {
         self.devices = devices;
     }
 
+    pub fn same_input(self, other: Self) -> bool {
+        self.devices == other.devices && self.input == other.input
+    }
+
     pub fn rate_hz(self) -> u32 {
         Self::RATES[self.rate].1
     }

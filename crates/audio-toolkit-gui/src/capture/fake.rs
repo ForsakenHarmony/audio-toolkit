@@ -1,3 +1,8 @@
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+pub use fixtures::FakeInput;
+
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -36,6 +41,29 @@ impl Setup {
         }
     }
 
+    pub(super) fn capture_failure(self, error: CaptureError<FakeError>) -> String {
+        let super::Devices::Fake(index) = self.devices else {
+            return error.to_string();
+        };
+        let (operation, reason) = match error {
+            CaptureError::Backend(cause @ FakeError::BlockSize) => {
+                ("Stream audio", cause.to_string())
+            }
+            CaptureError::Backend(cause @ FakeError::DelayTooLong) => {
+                ("Prepare sweep", cause.to_string())
+            }
+            CaptureError::FrameCount { .. } => ("Stream audio", error.to_string()),
+            _ => ("Prepare sweep", error.to_string()),
+        };
+        format!(
+            "{operation} · {} · {} · Out {} → In {} · {reason}",
+            Self::DEVICES[index].0,
+            audio_toolkit_plots::format_hz(self.rate_hz() as f32),
+            self.output + 1,
+            self.input + 1
+        )
+    }
+
     pub(super) fn job(self, index: usize) -> Job {
         let settings = self.settings(index);
         let connection = FakeConnection {
@@ -54,6 +82,8 @@ impl Setup {
         Job {
             capture: SweepCapture::new(settings),
             backend,
+            #[cfg(test)]
+            input: FakeInput::default(),
         }
     }
 }
@@ -61,6 +91,8 @@ impl Setup {
 pub struct Job {
     pub(super) capture: SweepCapture,
     backend: FakeBackend,
+    #[cfg(test)]
+    input: FakeInput,
 }
 
 impl Job {
@@ -72,6 +104,8 @@ impl Job {
             inner: self.backend,
             deadline: Instant::now(),
             wait,
+            #[cfg(test)]
+            input: self.input,
         })
     }
 }
@@ -81,6 +115,8 @@ struct Paced<T, F> {
     inner: T,
     deadline: Instant,
     wait: F,
+    #[cfg(test)]
+    input: FakeInput,
 }
 
 impl<F: Fn(Duration) + Copy> DuplexBackend for Paced<FakeBackend, F> {
@@ -96,6 +132,8 @@ impl<F: Fn(Duration) + Copy> DuplexBackend for Paced<FakeBackend, F> {
             inner: self.inner.prepare(config, required)?,
             deadline: self.deadline,
             wait: self.wait,
+            #[cfg(test)]
+            input: self.input,
         })
     }
 }
@@ -109,6 +147,8 @@ impl<F: Fn(Duration) + Copy> DuplexStream for Paced<FakeStream, F> {
 
     fn exchange(&mut self, output: &[f32], input: &mut InputBlock<'_>) -> Result<usize, FakeError> {
         let frames = self.inner.exchange(output, input)?;
+        #[cfg(test)]
+        self.input.process(input)?;
         self.deadline +=
             Duration::from_secs_f64(frames as f64 / self.streams().input.rate_hz as f64);
         (self.wait)(self.deadline.saturating_duration_since(Instant::now()));
@@ -117,20 +157,5 @@ impl<F: Fn(Duration) + Copy> DuplexStream for Paced<FakeStream, F> {
 
     fn has_pending_input(&self, channel: u16) -> bool {
         self.inner.has_pending_input(channel)
-    }
-}
-
-#[cfg(test)]
-impl super::Project {
-    pub fn capture_with_analysis_failure(&mut self) -> Arc<SweepRecording> {
-        let mut job = self.start().unwrap();
-        job.backend.connections[0].impulse = vec![40.];
-        let source = self.captured(job.run(|_| {})).unwrap();
-
-        let mut limited =
-            audio_toolkit_analysis::SweepAnalysis::new(source.inputs()[0].channel.index);
-        limited.max_fft_points = 1;
-        self.analyzed(limited.analyze(&source));
-        source
     }
 }

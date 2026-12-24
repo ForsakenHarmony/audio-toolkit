@@ -149,6 +149,7 @@ impl MeasurementWorkspace {
             .child(routing)
             .child(form.heading("Stimulus"))
             .child(stimulus)
+            .when(fake, |body| body.child(self.meters.clone()))
             .child(action.mt(px(form.gap * 2.)))
             .child(
                 caption_row()

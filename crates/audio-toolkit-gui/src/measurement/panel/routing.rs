@@ -1,11 +1,9 @@
 use super::{Devices, MeasurementWorkspace, Setup};
 use audio_toolkit_cpal::devices::channel_count;
-use audio_toolkit_measurement::RequiredChannels;
 use audio_toolkit_shell::title_menu::{Menu, Menus};
-use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::TileId;
 use audio_toolkit_ui::{button, field, Dropdown, Form};
-use gpui::{div, prelude::*, px, relative, rgb, Context, Div};
+use gpui::{div, prelude::*, px, relative, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn capture_routing(&self, tile: TileId, form: &Form, cx: &mut Context<Self>) -> Div {
@@ -43,20 +41,7 @@ impl MeasurementWorkspace {
                 let output = d.output.map(|i| &host.devices[i]);
                 let rate = setup.rate_hz();
                 let status = match (input, output) {
-                    (Some(input), Some(output)) => {
-                        let channels = RequiredChannels {
-                            highest_input: setup.input,
-                            highest_output: setup.output,
-                        };
-                        host.route(&input.id, &output.id, rate, channels)
-                            .err()
-                            .map(|error| {
-                                div()
-                                    .debug_selector(|| "route-unavailable".into())
-                                    .text_color(rgb(THEME.colors.accent))
-                                    .child(error.to_string())
-                            })
-                    }
+                    (Some(_), Some(_)) => self.route_error(host, d, "route-unavailable"),
                     _ => Some(div().child("Choose input and output in Audio setup.")),
                 };
                 (
