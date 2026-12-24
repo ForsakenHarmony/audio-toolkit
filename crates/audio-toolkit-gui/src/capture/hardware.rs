@@ -48,8 +48,8 @@ impl Setup {
 impl Report {
     pub(crate) fn hardware(context: &str, cause: audio_toolkit_cpal::CpalError) -> Self {
         Self {
-            summary: format!("{} · {context}", cause.failure.summary()),
-            details: Some(format!("{context}\n{cause}")),
+            summary: cause.failure.summary(),
+            details: format!("{context}\n{cause}"),
         }
     }
 }

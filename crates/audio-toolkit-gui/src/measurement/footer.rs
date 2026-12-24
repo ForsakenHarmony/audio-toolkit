@@ -24,17 +24,11 @@ impl MeasurementWorkspace {
             .filter(|_| !self.project.busy() && capture_error.is_none());
         let retry = (!project_visible || self.measurements_collapsed)
             && fallback.is_some_and(|item| item.can_retry());
-        let error = if let Some(report) = capture_error {
-            Some((
-                format!("Failed · {}", report.summary),
-                report.details.clone(),
-            ))
-        } else {
+        let error = capture_error.cloned().or_else(|| {
             fallback
                 .filter(|_| !inspector_visible || retry)
                 .and_then(|item| item.error())
-                .map(|message| (format!("Analysis failed · {message}"), None))
-        };
+        });
         let show_status = activity.is_some() || cancelled || error.is_some();
         let center = shell::footer_center()
             .when_some(activity, |row, label| {
@@ -46,8 +40,12 @@ impl MeasurementWorkspace {
                     "Sweep cancelled".into(),
                 ))
             })
-            .when_some(error, |row, (label, details)| {
-                row.child(shell::footer_alert("capture-error", label, details))
+            .when_some(error, |row, report| {
+                row.child(shell::footer_alert(
+                    "capture-error",
+                    report.summary,
+                    report.details,
+                ))
             })
             .when(retry, |row| {
                 row.child(

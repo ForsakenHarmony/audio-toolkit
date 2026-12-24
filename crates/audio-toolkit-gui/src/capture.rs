@@ -25,18 +25,10 @@ pub enum Failure {
     Failed(Report),
 }
 
+#[derive(Clone)]
 pub struct Report {
     pub summary: String,
-    pub details: Option<String>,
-}
-
-impl From<String> for Report {
-    fn from(summary: String) -> Self {
-        Self {
-            summary,
-            details: None,
-        }
-    }
+    pub details: String,
 }
 
 impl Failure {
@@ -46,18 +38,43 @@ impl Failure {
         device_ids: Option<&str>,
         backend: impl FnOnce(E) -> Report,
     ) -> Self {
-        let message = match error {
+        use audio_toolkit_measurement::{ConfigurationError, SweepError};
+
+        let summary = match error {
             CaptureError::Cancelled => return Self::Cancelled,
             CaptureError::Backend(cause) => return Self::Failed(backend(cause)),
-            CaptureError::TailTooShort { .. } => {
-                format!("Prepare sweep · {context} · {error}. Select a longer tail.")
+            CaptureError::TailTooShort { .. } => "Recording tail too short",
+            CaptureError::FrameCount { .. } => "Incomplete audio block",
+            CaptureError::RecordingTooLarge => "Recording too large",
+            CaptureError::Sweep(SweepError::TooLong) => "Sweep too long",
+            CaptureError::Sweep(SweepError::InvalidPeak) => "Playback peak out of range",
+            CaptureError::Sweep(SweepError::InvalidRate)
+            | CaptureError::Configuration(ConfigurationError::Rate { .. }) => {
+                "Sample rate unsupported"
             }
-            CaptureError::FrameCount { .. } => format!("Stream audio · {context} · {error}"),
-            _ => format!("Prepare sweep · {context} · {error}"),
+            CaptureError::Configuration(ConfigurationError::Channel { .. }) => {
+                "Channel unavailable"
+            }
+            CaptureError::Configuration(ConfigurationError::InvalidInputs) => {
+                "Invalid input selection"
+            }
         };
+        let operation = if matches!(error, CaptureError::FrameCount { .. }) {
+            "Stream audio"
+        } else {
+            "Prepare sweep"
+        };
+        let mut details = format!("{operation} · {context}\n{error}");
+        if matches!(error, CaptureError::TailTooShort { .. }) {
+            details.push_str(". Select a longer tail.");
+        }
+        if let Some(ids) = device_ids {
+            details.push('\n');
+            details.push_str(ids);
+        }
         Self::Failed(Report {
-            details: device_ids.map(|ids| format!("{message}\n{ids}")),
-            summary: message,
+            summary: summary.into(),
+            details,
         })
     }
 }
@@ -117,10 +134,23 @@ impl SweepItem {
             if required <= SweepAnalysis::new(self.input().channel.index).max_fft_points)
     }
 
-    pub fn error(&self) -> Option<String> {
-        match &self.analysis {
-            Analysis::Failed(error) => Some(self.failure_message(error)),
-            _ => None,
+    pub fn error(&self) -> Option<Report> {
+        let Analysis::Failed(error) = &self.analysis else {
+            return None;
+        };
+        Some(Report {
+            summary: Self::analysis_reason(error).into(),
+            details: self.failure_message(error),
+        })
+    }
+
+    pub fn analysis_reason(error: &AnalysisError) -> &'static str {
+        match error {
+            AnalysisError::Truncated => "Response outlasted recording",
+            AnalysisError::NonFinite => "Invalid input samples",
+            AnalysisError::NonFinitePlayback => "Invalid playback samples",
+            AnalysisError::MissingInput(_) => "Input not recorded",
+            AnalysisError::FftLimit { .. } => "FFT limit",
         }
     }
 
@@ -222,7 +252,7 @@ impl Project {
             State::Idle => match self.selected() {
                 None => "Idle",
                 Some(item) => match item.error() {
-                    Some(error) => return format!("Failed · {error}"),
+                    Some(error) => return format!("Failed · {}", error.details),
                     None => "Complete",
                 },
             },

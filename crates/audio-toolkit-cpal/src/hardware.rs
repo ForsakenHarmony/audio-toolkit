@@ -52,34 +52,54 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// Keep the operation and route readable alongside a short reason.
-    /// The full driver message remains available through `CpalError`.
+    /// Short reason for the status bar. The operation and driver text stay in CpalError.
     pub fn summary(&self) -> String {
-        use cpal::ErrorKind;
         match self {
-            Self::Native(operation, error) => {
-                let reason = match error.kind() {
-                    ErrorKind::DeviceNotAvailable => "Device unavailable",
-                    ErrorKind::DeviceBusy => "Device busy",
-                    ErrorKind::StreamInvalidated => "Stream invalidated",
-                    ErrorKind::UnsupportedConfig => "Unsupported setup",
-                    ErrorKind::PermissionDenied => "Permission denied",
-                    ErrorKind::Xrun => "Overrun or underrun",
-                    _ => return (*operation).into(),
-                };
-                format!("{operation} · {reason}")
+            Self::Native(operation, error) => native_summary(operation, error.kind()),
+            Self::Host => "Audio host unavailable".into(),
+            Self::Route(RouteError::Device(side)) => format!("{side} device unavailable"),
+            Self::Route(RouteError::Channel(side, ..)) => format!("{side} channel unavailable"),
+            Self::Route(RouteError::Rate(..) | RouteError::PipeWireRate(..)) => {
+                "Sample rate unsupported".into()
             }
-            Self::Route(RouteError::Device(side)) => {
-                format!("check {} device", side.to_lowercase())
-            }
-            Self::Route(_) => "recheck route".into(),
-            Self::RouteChanged => "recheck route · Rescan in Audio setup".into(),
-            Self::AlsaConfiguration(direction) => format!("verify ALSA {direction}"),
-            Self::Buffer(direction, _) => format!("{direction} buffer size"),
-            Self::LatePlayback => "late playback".into(),
-            Self::Timeout(operation) => format!("{operation} timeout"),
-            _ => self.to_string(),
+            Self::Route(_) => "Audio route unavailable".into(),
+            Self::RouteChanged => "Audio route changed".into(),
+            Self::AlsaConfiguration(_) => "ALSA setup unverified".into(),
+            Self::Format(_) => "Audio format unsupported".into(),
+            Self::Buffer(..) => "Buffer size unsupported".into(),
+            Self::ShortTransfer(_) => "Incomplete audio block".into(),
+            Self::Overrun => "Input overrun".into(),
+            Self::LatePlayback => "Playback too late".into(),
+            Self::Stopped => "Audio stopped".into(),
+            Self::Underrun => "Output underrun".into(),
+            Self::OutputFull => "Output queue full".into(),
+            Self::Timeout("input") => "Input timed out".into(),
+            Self::Timeout("output" | "output startup") => "Output timed out".into(),
+            Self::Timeout(_) => "Audio timed out".into(),
         }
+    }
+}
+
+fn native_summary(operation: &str, kind: cpal::ErrorKind) -> String {
+    use cpal::ErrorKind;
+
+    let side =
+        match operation {
+            "open input" | "start input" | "record input" | "recheck input"
+            | "list input modes" => "Input",
+            "open output" | "start output" | "play output" | "recheck output"
+            | "list output modes" => "Output",
+            _ => "Audio",
+        };
+    match kind {
+        ErrorKind::DeviceNotAvailable => format!("{side} device unavailable"),
+        ErrorKind::DeviceBusy => format!("{side} device busy"),
+        ErrorKind::DeviceChanged => format!("{side} device changed"),
+        ErrorKind::StreamInvalidated => format!("{side} stream invalidated"),
+        ErrorKind::UnsupportedConfig => format!("{side} setup unsupported"),
+        ErrorKind::PermissionDenied => format!("{side} access denied"),
+        ErrorKind::Xrun => "Audio overrun or underrun".into(),
+        _ => format!("{side} driver error"),
     }
 }
 

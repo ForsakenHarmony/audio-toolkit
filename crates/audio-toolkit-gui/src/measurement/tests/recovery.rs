@@ -3,9 +3,19 @@ use crate::capture::FakeInput;
 
 #[test]
 fn failed_operations_identify_the_route_and_allow_a_clean_recapture() {
-    for (fault, operation, reason) in [
-        (FakeInput::SetupFailure, "Prepare", "delay buffer"),
-        (FakeInput::StreamFailure, "Stream", "complete frames"),
+    for (fault, summary, operation, reason) in [
+        (
+            FakeInput::SetupFailure,
+            "Delay buffer limit exceeded",
+            "Prepare",
+            "delay buffer",
+        ),
+        (
+            FakeInput::StreamFailure,
+            "Invalid audio block size",
+            "Stream",
+            "complete frames",
+        ),
     ] {
         let (mut cx, window, mut ui) = setup();
         click(&mut ui, "audio-device");
@@ -33,7 +43,9 @@ fn failed_operations_identify_the_route_and_allow_a_clean_recapture() {
         assert!(ui.debug_bounds("stop").is_none());
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
-            let error = &project.capture_error().unwrap().summary;
+            let report = project.capture_error().unwrap();
+            assert_eq!(report.summary, summary);
+            let error = &report.details;
             for detail in [
                 operation,
                 "Filtered return",
@@ -59,9 +71,17 @@ fn failed_operations_identify_the_route_and_allow_a_clean_recapture() {
 
 #[test]
 fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
-    for (fault, operation) in [
-        (FakeInput::SetupFailure, "check input device"),
-        (FakeInput::StreamFailure, "input timeout"),
+    for (fault, reason, detail) in [
+        (
+            FakeInput::SetupFailure,
+            "Input device unavailable",
+            "recheck route",
+        ),
+        (
+            FakeInput::StreamFailure,
+            "Input timed out",
+            "timed out waiting for input",
+        ),
     ] {
         let (mut cx, window, mut ui) = setup();
         ui.simulate_accessibility_activation();
@@ -103,12 +123,17 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
         assert!(ui.debug_bounds("clipping-warning").is_some());
         let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
         let route = "CoreAudio · 44,100 Hz · Out 3 → In 2 · USB";
-        assert!(alert.contains(&format!("Failed · {operation} · {route}")));
+        assert!(
+            alert.contains(&format!(r#""{reason}""#)),
+            "missing standalone {reason}"
+        );
+        assert!(alert.contains(route));
+        assert!(alert.contains(detail));
         let selected = format!("device ID {}", first.config().input_device);
         assert!(alert.contains(&selected));
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
-            let details = project.capture_error().unwrap().details.as_deref().unwrap();
+            let details = &project.capture_error().unwrap().details;
             assert!(details.contains(route));
             assert!(details.contains(&selected));
         });
@@ -156,6 +181,7 @@ fn a_short_hardware_tail_identifies_the_selected_device_and_allows_retry() {
     capture_with_prefill(&mut ui);
 
     let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(alert.contains(r#""Recording tail too short""#));
     assert!(alert.contains("Prepare sweep · CoreAudio · 48,000 Hz · Out 1 → In 1 · USB"));
     assert!(alert.contains("240 frames"));
     assert!(alert.contains("Select a longer tail"));
@@ -177,14 +203,22 @@ fn a_short_hardware_tail_identifies_the_selected_device_and_allows_retry() {
 }
 
 #[test]
-fn hardware_alerts_leave_room_for_the_channels_at_minimum_width() {
+fn hardware_alerts_keep_the_route_in_details_at_both_window_sizes() {
     use crate::capture::{Failure, Report};
     use audio_toolkit_cpal::{CpalError, CpalFailure};
 
-    for (host, failure) in [
-        ("CoreAudio", CpalFailure::LatePlayback),
-        ("ALSA", CpalFailure::AlsaConfiguration("output")),
-        ("CoreAudio", CpalFailure::Buffer("output", 1024)),
+    for (host, failure, reason) in [
+        ("CoreAudio", CpalFailure::LatePlayback, "Playback too late"),
+        (
+            "ALSA",
+            CpalFailure::AlsaConfiguration("output"),
+            "ALSA setup unverified",
+        ),
+        (
+            "CoreAudio",
+            CpalFailure::Buffer("output", 1024),
+            "Buffer size unsupported",
+        ),
     ] {
         let (mut cx, window, mut ui) = setup();
         super::devices::select_hardware(&cx, &mut ui);
@@ -195,8 +229,9 @@ fn hardware_alerts_leave_room_for_the_channels_at_minimum_width() {
         };
         let details = cause.to_string();
         let report = Report::hardware(&route, cause);
-        assert!(report.summary.contains(&route));
-        assert!(report.details.as_deref().unwrap().contains(&details));
+        assert_eq!(report.summary, reason);
+        assert!(report.details.contains(&route));
+        assert!(report.details.contains(&details));
 
         window
             .update(&mut cx, |view, _, cx| {

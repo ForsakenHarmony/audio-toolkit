@@ -634,7 +634,7 @@ fn check_setup_disconnect(scenario: Scenario, opened: usize) {
     let Err(CaptureError::Backend(error)) = result else {
         panic!("lost input did not fail preparation")
     };
-    assert_eq!(error.failure.summary(), "record input · Device unavailable");
+    assert_eq!(error.failure.summary(), "Input device unavailable");
     assert!(matches!(error.failure, Failure::Native("record input", e)
         if e.kind() == cpal::ErrorKind::DeviceNotAvailable));
     assert!(error.configuration.contains("CoreAudio at 1000 Hz"));
@@ -675,7 +675,7 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
         panic!("opened busy output")
     };
     assert!(error.to_string().contains("open output"));
-    assert_eq!(error.failure.summary(), "open output · Device busy");
+    assert_eq!(error.failure.summary(), "Output device busy");
     assert!(error.configuration.contains("44100"));
     assert!(
         matches!(error.failure, Failure::Native(_, e) if e.kind() == cpal::ErrorKind::DeviceBusy)

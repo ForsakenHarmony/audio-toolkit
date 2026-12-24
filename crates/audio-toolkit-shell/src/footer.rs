@@ -62,16 +62,14 @@ pub fn footer_status(id: &'static str, label: String) -> Div {
     )
 }
 
-pub fn footer_alert(id: &'static str, label: String, details: Option<String>) -> impl IntoElement {
+pub fn footer_alert(id: &'static str, label: String, details: String) -> impl IntoElement {
     status(label.clone())
         .id(id)
         .role(gpui::Role::Alert)
-        .aria_label(label.clone())
-        .when_some(details.as_ref(), |alert, text| {
-            alert.aria_description(text.clone())
-        })
+        .aria_label(label)
+        .aria_description(details.clone())
         .debug_selector(move || id.into())
-        .tooltip(audio_toolkit_ui::tooltip(id, details.unwrap_or(label)))
+        .tooltip(audio_toolkit_ui::tooltip(id, details))
         .min_w_0()
         .truncate()
 }

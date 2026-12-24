@@ -49,11 +49,14 @@ impl Setup {
         };
         let context = self.route_summary(Self::DEVICES[index].0);
         super::Failure::from_capture(error, &context, None, |cause| {
-            let operation = match cause {
-                FakeError::BlockSize => "Stream audio",
-                FakeError::DelayTooLong => "Prepare sweep",
+            let (summary, operation) = match cause {
+                FakeError::BlockSize => ("Invalid audio block size", "Stream audio"),
+                FakeError::DelayTooLong => ("Delay buffer limit exceeded", "Prepare sweep"),
             };
-            format!("{operation} · {context} · {cause}").into()
+            super::Report {
+                summary: summary.into(),
+                details: format!("{operation} · {context}\n{cause}"),
+            }
         })
     }
 
