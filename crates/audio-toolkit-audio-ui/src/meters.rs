@@ -1,13 +1,8 @@
-use crate::{clip_light, level_bar, scale::compact_meter_scale};
+use crate::{clip_light, level_bar, meter_scale};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
-use gpui::{container_query, div, prelude::*, px, rgb, Context, Role, Window};
-
-const VALUE_WIDTH: f32 = 61.;
-const CLIP_WIDTH: f32 = 15.;
-const MIN_BAR_WIDTH: f32 = 38.;
-const READOUT_WIDTH: f32 = VALUE_WIDTH + CLIP_WIDTH;
+use gpui::{div, prelude::*, px, rgb, Context, Role, Window};
 
 struct Channel {
     label: String,
@@ -23,13 +18,15 @@ impl Channel {
 
     fn reading(&self) -> String {
         let db = self.peak.dbfs();
-        if db.abs() < 0.05 {
+        let value = if db.abs() < 0.05 {
             "0.0".into()
         } else if db.is_finite() {
             format!("{db:.1}").replace('-', "−")
         } else {
             "−∞".into()
-        }
+        };
+        let warning = if self.lit() { " · Clip" } else { "" };
+        format!("{} {value} dBFS{warning}", self.label)
     }
 }
 
@@ -114,29 +111,16 @@ impl LevelMeters {
         let (focus, clip_focus) = handles.read(cx).clone();
         let channel = &self.channels[index];
         let lit = channel.lit();
-        let value = channel.reading();
-        let reading = format!("{} {value} dBFS", channel.label);
-        let db = channel.peak.dbfs();
-        let warning = if lit { " · Clip" } else { "" };
         let count = channel.full_scale_blocks;
         let sweep = self.sweep;
-
-        let group = div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .flex_none()
+        row()
+            .gap_0()
             .id(("meter", index))
             .track_focus(&focus)
             .debug_selector(move || format!("meter-{index}"))
             .role(Role::Group)
-            .aria_label(format!("{reading}{warning}"))
-            .focus_visible(|s| s.bg(rgb(THEME.colors.focus())));
-
-        let signal = row()
-            .gap_0()
-            .flex_1()
-            .min_w(px(self.label_width + MIN_BAR_WIDTH))
+            .aria_label(channel.reading())
+            .focus_visible(|s| s.bg(rgb(THEME.colors.focus())))
             .child(
                 div()
                     .w(px(self.label_width))
@@ -144,37 +128,16 @@ impl LevelMeters {
                     .child(channel.label.clone()),
             )
             .child(
-                level_bar(db, None)
+                level_bar(channel.peak.dbfs(), None)
                     .flex_1()
                     .debug_selector(move || format!("meter-bar-{index}")),
-            );
-
-        let readout = container_query(move |size, _, _| {
-            let font = if size.width < px(VALUE_WIDTH) {
-                THEME.font.meter_scale
-            } else {
-                THEME.font.caption
-            };
-            row()
-                .size_full()
-                .justify_end()
-                .text_size(px(font))
-                .text_color(rgb(THEME.colors.value))
-                .debug_selector(move || reading)
-                .child(format!("{value} dBFS"))
-        })
-        .flex_1()
-        .min_w_0();
-
-        let clip = div()
-            .w(px(CLIP_WIDTH))
-            .flex_none()
-            .when(index != 0, |slot| {
+            )
+            .child(div().w(px(13.)).flex_none().when(index != 0, |slot| {
                 slot.child(
                     // The row identifies the channel. A new sweep must also drop pending presses.
                     clip_light(("clip", sweep), &channel.label, lit)
                         .track_focus(&clip_focus)
-                        .ml(px(-1.))
+                        .ml(px(-2.))
                         .debug_selector(move || {
                             format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
                         })
@@ -189,17 +152,7 @@ impl LevelMeters {
                             cx.notify();
                         })),
                 )
-            });
-
-        // Keep the label with its bar and let the reading and Clip wrap together.
-        group.child(signal).child(
-            row()
-                .gap_0()
-                .w(px(READOUT_WIDTH))
-                .max_w_full()
-                .child(readout)
-                .child(clip),
-        )
+            }))
     }
 }
 
@@ -214,18 +167,7 @@ impl Render for LevelMeters {
             .child(
                 form.group()
                     .child(self.channel(0, window, cx))
-                    .child(
-                        container_query(|size, _, _| {
-                            // Match the bar width on either side of the wrap point.
-                            compact_meter_scale()
-                                .when(size.width >= px(MIN_BAR_WIDTH + READOUT_WIDTH), |scale| {
-                                    scale.mr(px(READOUT_WIDTH))
-                                })
-                        })
-                        .w_auto()
-                        .h(px(17.))
-                        .ml(px(self.label_width)),
-                    )
+                    .child(meter_scale().ml(px(self.label_width)).mr(px(13.)))
                     .children(
                         (1..self.channels.len()).map(|index| self.channel(index, window, cx)),
                     ),

@@ -5,9 +5,28 @@ use std::{
     sync::Arc,
 };
 
+fn accessible_readings(ui: &mut VisualTestContext) -> String {
+    ui.update(|window, _| window.debug_a11y_tree_json().unwrap())
+}
+
+fn assert_inline_meters(ui: &mut VisualTestContext) {
+    let tile = ui.debug_bounds("pane-capture").unwrap();
+    let playback = ui.debug_bounds("meter-bar-0").unwrap();
+    let input = ui.debug_bounds("meter-bar-1").unwrap();
+    let clip = ui.debug_bounds("clip-clear-1").unwrap();
+
+    assert_eq!(playback.left(), input.left());
+    assert_eq!(playback.right(), input.right());
+    assert!(input.left() >= tile.left() && input.right() <= tile.right());
+    assert!(input.size.width > px(4.)); // The bar has 2 px of padding on each side.
+    assert_eq!(input.center().y, clip.center().y);
+    assert!(input.right() >= clip.left() && input.right() < clip.center().x);
+}
+
 #[test]
 fn levels_follow_the_selected_input_above_the_sweep_action() {
     let (cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
 
     for (width, height) in [(1000., 610.), (1440., 900.)] {
         cx.simulate_window_resize(window.into(), size(px(width), px(height)));
@@ -16,22 +35,26 @@ fn levels_follow_the_selected_input_above_the_sweep_action() {
         click(&mut ui, "input");
         ui.simulate_keystrokes("end enter");
 
-        let playback = ui.debug_bounds("Out −∞ dBFS").unwrap();
-        let input = ui.debug_bounds("In 2 −∞ dBFS").unwrap();
+        let readings = accessible_readings(&mut ui);
+        assert!(readings.contains("Out −∞ dBFS"));
+        assert!(readings.contains("In 2 −∞ dBFS"));
+        let playback = ui.debug_bounds("meter-0").unwrap();
+        let input = ui.debug_bounds("meter-1").unwrap();
         assert!(playback.top() > ui.debug_bounds("peak").unwrap().bottom());
         assert!(input.top() > playback.bottom());
         assert!(input.bottom() < ui.debug_bounds("capture-sweep").unwrap().top());
-        assert!(ui.debug_bounds("clip-clear-1").is_some());
+        assert_inline_meters(&mut ui);
 
         click(&mut ui, "input");
         ui.simulate_keystrokes("home enter");
-        assert!(ui.debug_bounds("In 1 −∞ dBFS").is_some());
+        assert!(accessible_readings(&mut ui).contains("In 1 −∞ dBFS"));
     }
 }
 
 #[test]
 fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
     let (mut cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
     click(&mut ui, "input");
     ui.simulate_keystrokes("end enter");
     click(&mut ui, "peak");
@@ -46,8 +69,9 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
         if ui.debug_bounds("pane-capture").is_some() && status() == "Playing and recording · 50%" {
             ui.update(|window, cx| window.simulate_next_frame(cx));
             cx.run_until_parked();
-            assert!(ui.debug_bounds("Out −6.0 dBFS").is_some());
-            assert!(ui.debug_bounds("In 2 −8.5 dBFS").is_some());
+            let readings = accessible_readings(&mut ui);
+            assert!(readings.contains("Out −6.0 dBFS"));
+            assert!(readings.contains("In 2 −8.5 dBFS"));
             assert!(ui.debug_bounds("clip-clear-1").is_some());
             assert!(ui.debug_bounds("Playing and recording · 50%").is_some());
             click(&mut ui, "actions-capture");
@@ -88,6 +112,7 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
 fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_rounding() {
     for (signal, hit) in [(FakeInput::I16Max, true), (FakeInput::I32BelowMax, false)] {
         let (mut cx, window, mut ui) = setup();
+        ui.simulate_accessibility_activation();
         click(&mut ui, "input");
         ui.simulate_keystrokes("end enter");
         let job = start_interactive_sweep(&mut cx, window, signal);
@@ -103,11 +128,12 @@ fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_roundin
                 ui.update(|window, cx| window.simulate_next_frame(cx));
                 cx.run_until_parked();
                 assert_eq!(ui.debug_bounds("clip-lit-1").is_some(), hit);
-                if n == 1 {
-                    assert!(ui.debug_bounds("In 2 0.0 dBFS").is_some());
+                let reading = if n == 1 {
+                    "In 2 0.0 dBFS"
                 } else {
-                    assert!(ui.debug_bounds("In 2 −∞ dBFS").is_some());
-                }
+                    "In 2 −∞ dBFS"
+                };
+                assert!(accessible_readings(&mut ui).contains(reading));
             }
         });
 
@@ -216,10 +242,8 @@ fn duplicate_capture_tiles_have_independent_focus_and_share_acknowledgment() {
         .unwrap();
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
-    assert!(ui.debug_bounds("meter-tick--20").is_some());
     click(&mut ui, "actions-capture");
     click(&mut ui, "Duplicate to right");
-    assert!(ui.debug_bounds("meter-tick--20").is_none());
     let right = ui.debug_bounds("meter-1").unwrap();
     let tile = ui.debug_bounds("pane-capture").unwrap();
     let left = right.center() - gpui::point(tile.size.width + px(GUTTER), px(0.));
@@ -257,17 +281,6 @@ fn meters_fit_in_copies_of_default_and_minimum_width_capture_tiles() {
         click(&mut ui, "actions-capture");
         click(&mut ui, "Duplicate to right");
 
-        let tile = ui.debug_bounds("pane-capture").unwrap();
-        for (id, reading) in [
-            ("meter-bar-0", "Out −∞ dBFS"),
-            ("meter-bar-1", "In 1 −∞ dBFS"),
-        ] {
-            let bar = ui.debug_bounds(id).unwrap();
-            let value = ui.debug_bounds(reading).unwrap();
-            assert!(bar.size.width >= px(38.), "{id}: {bar:?} in {tile:?}");
-            assert!(bar.left() >= tile.left() && bar.right() <= tile.right());
-            assert!(value.left() >= tile.left() && value.right() <= tile.right());
-            assert!(bar.bottom() <= value.top());
-        }
+        assert_inline_meters(&mut ui);
     }
 }
