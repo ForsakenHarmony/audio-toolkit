@@ -105,10 +105,16 @@ impl DuplexBackend for CpalBackend {
                 failure,
             })
         })?;
-        self.open(&host, config, required, |id, config, format, callbacks| {
-            native::open(&handles[id], config, format, callbacks)
-        })
-        .map_err(PrepareError::Backend)
+        let stream = self
+            .open(&host, config, required, |id, config, format, callbacks| {
+                native::open(&handles[id], config, format, callbacks)
+            })
+            .map_err(PrepareError::Backend)?;
+        if config.host == "CoreAudio" {
+            native::verify_core_audio(&handles[&config.input_device], &stream.info)
+                .map_err(|failure| PrepareError::Backend(stream.error(failure)))?;
+        }
+        Ok(stream)
     }
 }
 

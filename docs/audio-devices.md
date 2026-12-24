@@ -8,6 +8,8 @@ Open **Audio setup** by clicking the device name in **Capture** or in the title 
 4. Check the output channel and playback peak before choosing **Capture sweep**. The default is −30 dBFS. Only the selected output plays the sweep. The other outputs carry silence. **C** starts a simulated sweep only.
 5. Choose **Stop sweep** to cancel. The status bar keeps progress and **Stop sweep** visible even if the Capture tile is hidden. Cancellation discards partial samples. Once the status reads **Finishing**, the recording is complete and stays in the project.
 
+On macOS, if the input stays silent, check **System Settings → Privacy & Security → Microphone**. Allow access for Audio Toolkit or the app you used to launch it. This permission also applies to line inputs.
+
 An unavailable pairing still lets you select each device’s channels at the project rate. Changing the rate rechecks the selected channels. Channel numbers start at 1 in Capture and 0 in the library.
 
 Use **Rescan** after connecting or removing hardware. The current list stays visible until the scan finishes. Audio Toolkit then clears hardware device and channel choices and keeps the project rate. Device IDs identify entries in this scan and can change between launches. Discovery queries capabilities only. On ALSA, CPAL briefly opens direct hardware PCMs to query their parameters. Audio Toolkit lists other entries without probing them because some plugins can leak file descriptors on a failed open and block later hardware access. Discovery builds no streams and plays no audio.
@@ -33,6 +35,8 @@ Both endpoints must have the same direct [connection parent](https://learn.micro
 `devices::discover` returns metadata. `Host::route` checks each direction against one advertised PCM configuration covering the requested channel, exact project rate and known buffer limits. The limits are in frames. Missing, unknown or invalid limits leave the route unavailable. There is no fallback rate or resampling.
 
 A successful check cannot establish clock alignment or guarantee that a busy device will open. Before opening streams, the capture worker looks up the selected device IDs again and rechecks the channels and project rate. A failed check ends the attempt without switching devices or rates. Hardware acceptance remains separate for [CoreAudio](https://github.com/ForsakenHarmony/audio-toolkit/issues/21), [WASAPI](https://github.com/ForsakenHarmony/audio-toolkit/issues/22) and [ALSA](https://github.com/ForsakenHarmony/audio-toolkit/issues/23).
+
+On CoreAudio, opening the streams can change the device rate. Some interfaces have fewer channels at higher rates. Before playback, the worker checks the active rate and channel counts again. If they changed from the requested configuration, choose **Rescan** and select channels available at that rate.
 
 ## Headless duplex sweeps
 

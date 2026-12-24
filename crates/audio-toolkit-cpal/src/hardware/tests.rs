@@ -763,3 +763,35 @@ fn alsa_rejects_reuse_of_the_same_pcm_id_and_layout_by_another_card() {
         })
     ));
 }
+
+#[test]
+fn core_audio_must_still_have_the_selected_channels_after_the_rate_switch() {
+    let selected = SupportedStreamConfig::new(
+        8,
+        96_000,
+        SupportedBufferSize::Range { min: 32, max: 512 },
+        SampleFormat::F32,
+    );
+    let output = layout(&selected, "USB", "output").unwrap();
+    let at_rate = |channels| {
+        std::iter::once(SupportedStreamConfigRange::new(
+            channels,
+            44_100,
+            96_000,
+            *selected.buffer_size(),
+            SampleFormat::F32,
+        ))
+    };
+
+    assert!(native::core_audio_matches(&output.info, 96_000, at_rate(8)));
+    assert!(!native::core_audio_matches(
+        &output.info,
+        96_000,
+        at_rate(4)
+    ));
+    assert!(!native::core_audio_matches(
+        &output.info,
+        48_000,
+        at_rate(8)
+    ));
+}
