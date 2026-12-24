@@ -25,6 +25,7 @@ impl crate::capture::Project {
 pub enum FakeInput {
     #[default]
     Normal,
+    FullScaleAtFrame(usize),
     I16Max,
     I32BelowMax,
     SetupFailure,
@@ -71,10 +72,19 @@ impl Job {
 
 impl FakeInput {
     pub(super) fn process(&mut self, input: &mut InputBlock<'_>) -> Result<(), FakeError> {
-        // Inject a single converted stereo frame during the silent lead-in.
-        // Channel 1 always hits full scale, independently of selected channel 2.
         let second = match std::mem::take(self) {
             Self::Normal => return Ok(()),
+            Self::FullScaleAtFrame(frame) => {
+                let channels = input.full_scale.len();
+                let frames = input.samples.len() / channels;
+                if frame < frames {
+                    input.samples[frame * channels] = 1.;
+                    input.check_float_samples();
+                } else {
+                    *self = Self::FullScaleAtFrame(frame - frames);
+                }
+                return Ok(());
+            }
             Self::SetupFailure => unreachable!("setup should have failed"),
             Self::StreamFailure => {
                 *self = Self::FailNextBlock;
@@ -84,6 +94,8 @@ impl FakeInput {
             Self::I16Max => (i16::MAX as f32 / 32768., true),
             Self::I32BelowMax => ((i32::MAX - 1) as f32 / 2147483648., false),
         };
+        // Inject a single converted stereo frame during the silent lead-in.
+        // Channel 1 always hits full scale, independently of selected channel 2.
         input.copy_converted((0..input.samples.len()).map(|i| match i {
             0 => (-1., true),
             1 => second,

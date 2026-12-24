@@ -194,6 +194,32 @@ fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_roundin
 }
 
 #[test]
+fn completed_sweep_clears_the_bars_but_keeps_a_last_frame_clip() {
+    let (mut cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
+    window
+        .update(&mut cx, |view, _, _| {
+            let last = view.project.setup.stimulus().frames() - 1;
+            view.project.next_input = FakeInput::FullScaleAtFrame(last);
+        })
+        .unwrap();
+
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    let readings = accessible_readings(&mut ui);
+    assert!(readings.contains("Out −∞ dBFS"));
+    assert!(readings.contains("In 1 −∞ dBFS · Clip"));
+    assert!(ui.debug_bounds("clip-lit-1").is_some());
+    assert!(ui.debug_bounds("clipping-warning").is_some());
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        let recording = &project.selected().unwrap().recording;
+        assert_eq!(recording.inputs()[0].samples.last(), Some(&1.));
+    });
+}
+
+#[test]
 fn changing_only_the_hardware_output_keeps_the_input_clip_indicator() {
     let (mut cx, window, mut ui) = setup();
     super::devices::select_separate_devices(&cx, &mut ui);
