@@ -45,6 +45,15 @@ impl Setup {
     }
 }
 
+impl Report {
+    pub(crate) fn hardware(context: &str, cause: audio_toolkit_cpal::CpalError) -> Self {
+        Self {
+            summary: format!("{} · {context}", cause.failure.summary()),
+            details: Some(format!("{context}\n{cause}")),
+        }
+    }
+}
+
 pub struct Job {
     pub(super) capture: SweepCapture,
     route: Route,
@@ -108,10 +117,7 @@ impl Job {
             Failure::from_capture(error, &context, |cause| {
                 #[cfg(test)]
                 let cause = super::fake::cable_failure(cause);
-                Report {
-                    summary: format!("{} · {context}", cause.failure.summary()),
-                    details: Some(format!("{context}\n{cause}")),
-                }
+                Report::hardware(&context, cause)
             })
         })
     }

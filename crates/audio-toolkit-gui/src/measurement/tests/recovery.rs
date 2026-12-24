@@ -95,7 +95,6 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
         finish_capture(&cx);
 
         let error = ui.debug_bounds("capture-error").unwrap();
-        assert_eq!(error.center().x, shell::minimum_window_size().width / 2.);
         assert!(error.right() < ui.debug_bounds("calibration").unwrap().left());
         assert!(ui.debug_bounds("capture-cancelled").is_none());
         assert!(ui.debug_bounds("stop").is_none());
@@ -113,13 +112,7 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
             assert!(details.contains("device ID usb-0"));
         });
 
-        // The entire short route should fit even at the minimum window width.
-        let wider = shell::default_window_size();
-        cx.simulate_window_resize(window.into(), wider);
-        cx.run_until_parked();
-        let expanded = ui.debug_bounds("capture-error").unwrap();
-        assert_eq!(expanded.center().x, wider.width / 2.);
-        assert_eq!(error.size.width, expanded.size.width);
+        assert_alert_fits(&cx, window, &mut ui);
 
         ui.dispatch_action(shell::ResetLayout);
         click(&mut ui, "peak");
@@ -140,4 +133,54 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
             );
         });
     }
+}
+
+#[test]
+fn hardware_alerts_leave_room_for_the_channels_at_minimum_width() {
+    use crate::capture::{Failure, Report};
+    use audio_toolkit_cpal::{CpalError, CpalFailure};
+
+    for (host, failure) in [
+        ("CoreAudio", CpalFailure::LatePlayback),
+        ("ALSA", CpalFailure::AlsaConfiguration("output")),
+        ("CoreAudio", CpalFailure::Buffer("output", 1024)),
+    ] {
+        let (mut cx, window, mut ui) = setup();
+        super::devices::select_hardware(&cx, &mut ui);
+        let route = format!("{host} · 192,000 Hz · Out 3 → In 2 · USB");
+        let cause = CpalError {
+            configuration: "device ID usb-0".into(),
+            failure,
+        };
+        let details = cause.to_string();
+        let report = Report::hardware(&route, cause);
+        assert!(report.summary.contains(&route));
+        assert!(report.details.as_deref().unwrap().contains(&details));
+
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.project.captured(Err(Failure::Failed(report)));
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        assert_alert_fits(&cx, window, &mut ui);
+    }
+}
+
+fn assert_alert_fits(
+    cx: &TestAppContext,
+    window: WindowHandle<MeasurementWorkspace>,
+    ui: &mut VisualTestContext,
+) {
+    let minimum = ui.debug_bounds("capture-error").unwrap();
+    let wider = shell::default_window_size();
+    cx.simulate_window_resize(window.into(), wider);
+    cx.run_until_parked();
+    let expanded = ui.debug_bounds("capture-error").unwrap();
+
+    assert_eq!(minimum.center().x, shell::minimum_window_size().width / 2.);
+    assert_eq!(expanded.center().x, wider.width / 2.);
+    assert_eq!(minimum.size.width, expanded.size.width);
 }

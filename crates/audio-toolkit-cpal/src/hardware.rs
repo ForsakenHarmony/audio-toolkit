@@ -62,9 +62,9 @@ impl Failure {
                     ErrorKind::DeviceNotAvailable => "Device unavailable",
                     ErrorKind::DeviceBusy => "Device busy",
                     ErrorKind::StreamInvalidated => "Stream invalidated",
-                    ErrorKind::UnsupportedConfig => "Unsupported configuration",
+                    ErrorKind::UnsupportedConfig => "Unsupported setup",
                     ErrorKind::PermissionDenied => "Permission denied",
-                    ErrorKind::Xrun => "Buffer underrun or overrun",
+                    ErrorKind::Xrun => "Overrun or underrun",
                     _ => return (*operation).into(),
                 };
                 format!("{operation} · {reason}")
@@ -74,6 +74,9 @@ impl Failure {
             }
             Self::Route(_) => "recheck route".into(),
             Self::RouteChanged => "recheck route · Rescan in Audio setup".into(),
+            Self::AlsaConfiguration(direction) => format!("verify ALSA {direction}"),
+            Self::Buffer(direction, _) => format!("{direction} buffer size"),
+            Self::LatePlayback => "late playback".into(),
             Self::Timeout(operation) => format!("{operation} timeout"),
             _ => self.to_string(),
         }
