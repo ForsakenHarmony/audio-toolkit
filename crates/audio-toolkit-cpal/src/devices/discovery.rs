@@ -103,6 +103,15 @@ fn pipewire_layouts(
     rate: u32,
     layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
 ) -> Layouts {
+    // CPAL can report zero for both the node and its sole layout when
+    // neither the node nor the server supplies a rate.
+    if rate == 0 {
+        return Err(cpal::Error::with_message(
+            cpal::ErrorKind::UnsupportedConfig,
+            "PipeWire reported no sample rate. Check the graph rate, then rescan.",
+        ));
+    }
+
     let mut allowed = std::collections::BTreeSet::new();
     let matching = reported_rate_layouts(
         rate,
@@ -193,6 +202,22 @@ mod tests {
         task::{Context, Waker},
         time::Duration,
     };
+
+    #[test]
+    fn missing_pipewire_metadata_cannot_make_zero_a_supported_rate() {
+        let layout = cpal::SupportedStreamConfigRange::new(
+            2,
+            0,
+            0,
+            cpal::SupportedBufferSize::Unknown,
+            cpal::SampleFormat::F32,
+        );
+
+        let error = pipewire_layouts(0, std::iter::once(layout)).unwrap_err();
+
+        assert_eq!(error.kind(), cpal::ErrorKind::UnsupportedConfig);
+        assert!(error.to_string().contains("no sample rate"));
+    }
 
     #[test]
     fn conflicting_pipewire_rates_explain_why_the_node_is_unavailable() {
