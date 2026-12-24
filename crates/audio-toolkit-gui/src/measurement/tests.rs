@@ -1,5 +1,7 @@
 mod devices;
 mod history;
+mod levels;
+mod recovery;
 
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
@@ -386,53 +388,6 @@ fn capture_ignores_repeats_modifiers_menus_and_typing() {
     finish_capture(&cx);
     assert!(ui.debug_bounds("magnitude").is_some());
     assert!(ui.debug_bounds("impulse").is_some());
-}
-
-#[test]
-fn hiding_capture_during_a_sweep_preserves_progress_and_stop() {
-    let (mut cx, window, mut ui) = setup();
-    let job = window
-        .update(&mut cx, |view, _, cx| {
-            let job = view.project.start().unwrap();
-            cx.notify();
-            job
-        })
-        .unwrap();
-    cx.run_until_parked();
-    let stop = ui.debug_bounds("stop").unwrap().center();
-    let ui = std::cell::RefCell::new(ui);
-
-    let result = job.run(|_| {
-        let mut ui = ui.borrow_mut();
-        if ui.debug_bounds("pane-capture").is_some() {
-            click(&mut ui, "actions-capture");
-            click(&mut ui, "Close tile");
-            assert!(ui.debug_bounds("pane-capture").is_none());
-            assert!(ui.debug_bounds("Playing and recording · 0%").is_some());
-            return;
-        }
-
-        ui.update(|window, cx| window.simulate_next_frame(cx));
-        cx.run_until_parked();
-        if ui.debug_bounds("Playing and recording · 0%").is_some() {
-            return;
-        }
-        assert!(ui.debug_bounds("Playing and recording · 1%").is_some());
-        assert_eq!(ui.debug_bounds("stop").unwrap().center(), stop);
-        click(&mut ui, "stop");
-    });
-
-    window
-        .update(&mut cx, |view, _, cx| {
-            assert!(view.project.captured(result).is_none());
-            cx.notify();
-        })
-        .unwrap();
-
-    assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().project.status()),
-        "Cancelled"
-    );
 }
 
 fn finish_capture(cx: &TestAppContext) {

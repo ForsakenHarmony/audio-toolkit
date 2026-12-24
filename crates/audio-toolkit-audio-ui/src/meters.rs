@@ -2,15 +2,13 @@ use crate::{clip_light, level_bar, meter_scale};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
-use gpui::{div, prelude::*, px, rgb, Context, FocusHandle, Role, Window};
+use gpui::{div, prelude::*, px, rgb, Context, Role, Window};
 
 struct Channel {
     label: String,
     peak: SamplePeak,
     full_scale_blocks: usize,
     acknowledged: usize,
-    focus: FocusHandle,
-    clip_focus: FocusHandle,
 }
 
 impl Channel {
@@ -42,7 +40,7 @@ pub struct LevelMeters {
 
 impl LevelMeters {
     /// Input device indices are zero-based, in recording order.
-    pub fn new(inputs: &[u16], cx: &mut Context<Self>) -> Self {
+    pub fn new(inputs: &[u16], _cx: &mut Context<Self>) -> Self {
         let labels = std::iter::once("Out".to_owned()).chain(
             inputs
                 .iter()
@@ -57,8 +55,6 @@ impl LevelMeters {
                     peak: SamplePeak::default(),
                     full_scale_blocks: 0,
                     acknowledged: 0,
-                    focus: cx.focus_handle().tab_stop(true),
-                    clip_focus: cx.focus_handle(),
                 }
             })
             .collect();
@@ -80,8 +76,10 @@ impl LevelMeters {
     }
 
     pub fn set_playback(&mut self, peak: SamplePeak, cx: &mut Context<Self>) {
-        self.channels[0].peak = peak;
-        cx.notify();
+        if self.channels[0].peak != peak {
+            self.channels[0].peak = peak;
+            cx.notify();
+        }
     }
 
     /// Use the input's ordinal in the selection and cumulative native hit count.
@@ -93,12 +91,24 @@ impl LevelMeters {
         cx: &mut Context<Self>,
     ) {
         let channel = &mut self.channels[1 + ordinal];
-        channel.peak = peak;
-        channel.full_scale_blocks = full_scale_blocks;
-        cx.notify();
+        if channel.peak != peak || channel.full_scale_blocks != full_scale_blocks {
+            channel.peak = peak;
+            channel.full_scale_blocks = full_scale_blocks;
+            cx.notify();
+        }
     }
 
-    fn channel(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    fn channel(
+        &self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // Each visible copy shares the readings but has its own Tab stops.
+        let handles = window.use_keyed_state(("meter-focus", index), cx, |_, cx| {
+            (cx.focus_handle().tab_stop(true), cx.focus_handle())
+        });
+        let (focus, clip_focus) = handles.read(cx).clone();
         let channel = &self.channels[index];
         let lit = channel.lit();
         let count = channel.full_scale_blocks;
@@ -106,7 +116,7 @@ impl LevelMeters {
         row()
             .gap_0()
             .id(("meter", index))
-            .track_focus(&channel.focus)
+            .track_focus(&focus)
             .debug_selector(move || format!("meter-{index}"))
             .role(Role::Group)
             .aria_label(channel.reading())
@@ -117,12 +127,16 @@ impl LevelMeters {
                     .flex_none()
                     .child(channel.label.clone()),
             )
-            .child(level_bar(channel.peak.dbfs(), None).flex_1())
+            .child(
+                level_bar(channel.peak.dbfs(), None)
+                    .flex_1()
+                    .debug_selector(move || format!("meter-bar-{index}")),
+            )
             .child(div().w(px(13.)).flex_none().when(index != 0, |slot| {
                 slot.child(
                     // The row identifies the channel. A new sweep must also drop pending presses.
                     clip_light(("clip", sweep), &channel.label, lit)
-                        .track_focus(&channel.clip_focus)
+                        .track_focus(&clip_focus)
                         .ml(px(-2.))
                         .debug_selector(move || {
                             format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
@@ -134,7 +148,7 @@ impl LevelMeters {
                             }
                             let channel = &mut this.channels[index];
                             channel.acknowledged = count;
-                            channel.focus.focus(window, cx);
+                            focus.focus(window, cx);
                             cx.notify();
                         })),
                 )
@@ -152,9 +166,11 @@ impl Render for LevelMeters {
             .child(form.heading("Levels"))
             .child(
                 form.group()
-                    .child(self.channel(0, cx))
+                    .child(self.channel(0, window, cx))
                     .child(meter_scale().ml(px(self.label_width)).mr(px(13.)))
-                    .children((1..self.channels.len()).map(|index| self.channel(index, cx))),
+                    .children(
+                        (1..self.channels.len()).map(|index| self.channel(index, window, cx)),
+                    ),
             )
     }
 }

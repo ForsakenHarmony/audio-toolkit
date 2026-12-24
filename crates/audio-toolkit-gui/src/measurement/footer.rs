@@ -10,6 +10,7 @@ impl MeasurementWorkspace {
         &self,
         inspector_visible: bool,
         project_visible: bool,
+        activity: Option<String>,
         cx: &mut Context<Self>,
     ) -> Div {
         let layout = self.workspace.layout();
@@ -72,6 +73,7 @@ impl MeasurementWorkspace {
                         .id("capture-error")
                         .debug_selector(|| "capture-error".into())
                         .role(gpui::Role::Alert)
+                        .tooltip(audio_toolkit_ui::tooltip("capture-error", message))
                         .min_w_0()
                         .truncate(),
                 )
@@ -91,8 +93,8 @@ impl MeasurementWorkspace {
                 ))
             })
             .child(if fake { "Fake audio" } else { "Hardware" })
-            .when(self.project.busy(), |row| {
-                row.child(shell::centered_status("capture-activity", self.project.status()))
+            .when_some(activity, |row, label| {
+                row.child(shell::centered_status("capture-activity", label))
             })
     }
 }

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use super::common::loopback;
 use audio_toolkit_measurement::{
@@ -10,6 +10,8 @@ use audio_toolkit_measurement::{
 pub struct Input<F> {
     pub fake: FakeBackend,
     pub on_prepare: Box<dyn Fn(&mut DuplexInfo)>,
+    pub on_drain: Rc<dyn Fn()>,
+    pub on_close: Rc<dyn Fn()>,
     process: F,
 }
 
@@ -19,6 +21,8 @@ pub fn input<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>>(
     Input {
         fake: loopback(),
         on_prepare: Box::new(|_| {}),
+        on_drain: Rc::new(|| {}),
+        on_close: Rc::new(|| {}),
         process,
     }
 }
@@ -26,6 +30,8 @@ pub fn input<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>>(
 pub struct InputStream<F> {
     inner: FakeStream,
     metadata: DuplexInfo,
+    on_drain: Rc<dyn Fn()>,
+    on_close: Rc<dyn Fn()>,
     process: F,
 }
 
@@ -58,6 +64,8 @@ impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError> + Clone> D
             inner,
             metadata,
             process: self.process.clone(),
+            on_drain: self.on_drain.clone(),
+            on_close: self.on_close.clone(),
         })
     }
 }
@@ -78,5 +86,16 @@ impl<F: FnMut(&mut InputBlock<'_>, usize) -> Result<usize, FakeError>> DuplexStr
     ) -> Result<usize, Self::Error> {
         let frames = self.inner.exchange(output, input)?;
         (self.process)(input, frames)
+    }
+
+    fn drain_output(&mut self) -> Result<(), Self::Error> {
+        (self.on_drain)();
+        Ok(())
+    }
+}
+
+impl<F> Drop for InputStream<F> {
+    fn drop(&mut self) {
+        (self.on_close)();
     }
 }
