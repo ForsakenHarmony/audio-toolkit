@@ -70,9 +70,9 @@ If the primary revision predates the capture script, the warmer finishes the Car
 
 ### Pruning the build cache
 
-The warmer uses [cargo-autoprune](https://github.com/s00d/cargo-autoprune) to remove stale artifacts from the primary checkout's `target/debug/` before building. It leaves release builds and other worktrees alone. If the remaining cache exceeds 10 GiB, the oldest build units go first. Set the budget with `--max-debug-gib N`. The build can grow beyond it again.
+After the build and any screenshot captures succeed, the warmer uses [cargo-autoprune](https://github.com/s00d/cargo-autoprune) to remove stale artifacts from the primary checkout's `target/debug/`. It leaves release builds and other worktrees alone. If the remaining cache exceeds 10 GiB, the oldest build units go first. Set the budget with `--max-debug-gib N`. The build can temporarily exceed this budget.
 
-Install the extension once with `cargo install --locked cargo-autoprune`. If it is missing from `PATH`, the script skips cleanup and continues warming. Preview removals without fetching or building the workspace with `./scripts/warm-cargo-cache.sh --dry-run`.
+Install the extension once with `cargo install --locked cargo-autoprune`. If it is missing from `PATH`, the script skips cleanup. Preview removals without fetching or building the workspace with `./scripts/warm-cargo-cache.sh --dry-run`.
 
 ### UI comparisons
 

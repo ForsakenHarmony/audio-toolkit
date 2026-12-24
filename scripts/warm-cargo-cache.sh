@@ -132,10 +132,10 @@ if "$dry_run"; then
 fi
 
 echo "Warming $CARGO_TARGET_DIR from $revision"
-prune_debug
 cargo build --workspace --locked
 cargo check --workspace --locked
 cargo test --workspace --locked --no-run
 cargo clippy --workspace --all-targets --locked
 check_primary "$revision"
 if "$screenshots"; then warm_screenshots; fi
+prune_debug
