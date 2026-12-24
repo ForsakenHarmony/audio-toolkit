@@ -194,6 +194,22 @@ impl TreeViewport {
     }
 }
 
+// GPUI aligns oversized items to the top. While a detail control owns
+// focus, align the bottom of the group instead so the control stays visible.
+fn reveal_detail(scroll: &ScrollHandle, index: usize) {
+    let view = scroll.bounds();
+    let Some(group) = scroll
+        .bounds_for_item(index)
+        .filter(|group| group.size.height > view.size.height)
+    else {
+        scroll.scroll_to_item(index);
+        return;
+    };
+    let mut offset = scroll.offset();
+    offset.y = view.bottom() - group.bottom();
+    scroll.set_offset(offset);
+}
+
 impl RenderOnce for SelectionTree {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Copies of the tree share selection but can have different viewport sizes.
@@ -236,10 +252,24 @@ impl RenderOnce for SelectionTree {
         });
         let (scroll, previous) = state.read(cx);
         let previous = previous.replace(viewport.clone());
-        if let Some(index) = viewport.reveal_after(&previous, window.last_input_was_keyboard()) {
-            scroll.scroll_to_item(index);
-        }
         let scroll = scroll.clone();
+        if let Some(index) = viewport.reveal_after(&previous, window.last_input_was_keyboard()) {
+            let detail_focused = viewport.has_detail
+                && viewport.selected == Some(index)
+                && focused_row.as_ref().is_some_and(|(i, _)| *i == index);
+            if !detail_focused {
+                scroll.scroll_to_item(index);
+            } else if viewport.height == previous.height {
+                reveal_detail(&scroll, index);
+            } else {
+                // A resize changes the scroll bounds during layout.
+                let scroll = scroll.clone();
+                window.defer(cx, move |window, _| {
+                    reveal_detail(&scroll, index);
+                    window.refresh();
+                });
+            }
+        }
 
         // The tree reports its active descendant to screen readers. A row is
         // only a focus group for its controls. Leave an old control on capture.

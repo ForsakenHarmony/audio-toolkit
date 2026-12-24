@@ -1,6 +1,6 @@
 use super::*;
 
-fn drag_thumb(
+fn drag(
     ui: &mut VisualTestContext,
     start: gpui::Point<gpui::Pixels>,
     end: gpui::Point<gpui::Pixels>,
@@ -23,7 +23,7 @@ fn dragging_the_inspector_scrollbar_leaves_space_below_the_last_field() {
         let pane = ui.debug_bounds("pane-inspector").unwrap();
         let start = gpui::point(pane.right() - px(4.), pane.top() + px(36.));
         let end = gpui::point(start.x, pane.bottom() - px(2.));
-        drag_thumb(&mut ui, start, end);
+        drag(&mut ui, start, end);
         cx.run_until_parked();
 
         let last = ui.debug_bounds("Min. round trip").unwrap();
@@ -148,6 +148,44 @@ fn tab_between_recovery_controls_reveals_the_same_row_after_scrolling() {
     press_space(&mut ui);
     cx.run_until_parked();
     assert!(ui.debug_bounds("eye-1").is_some());
+}
+
+#[test]
+fn minimum_project_height_reveals_the_focused_part_of_a_failed_sweep() {
+    let (cx, mut ui) = split_project_with_failed_sweeps();
+    ui.simulate_keystrokes("tab");
+    let tile = ui.debug_bounds("pane-project").unwrap();
+    let divider = gpui::point(tile.center().x, tile.top() - px(GUTTER / 2.));
+    drag(&mut ui, divider, gpui::point(divider.x, tile.bottom()));
+    cx.run_until_parked();
+    let tile = ui.debug_bounds("pane-project").unwrap();
+    assert_eq!(tile.size.height, px(68.));
+    let top = tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT);
+    let bottom = ui.debug_bounds("show-all").unwrap().top();
+    let check = |ui: &mut VisualTestContext, selector| {
+        let bounds = ui.debug_bounds(selector).unwrap();
+        assert!(
+            bounds.top() >= top && bounds.bottom() <= bottom,
+            "{selector} {bounds:?} outside {top:?}..{bottom:?}"
+        );
+    };
+
+    check(&mut ui, "preview-trigger");
+    for (key, target) in [
+        ("shift-tab", "sweep-1"),
+        ("tab", "preview-trigger"),
+        ("tab", "retry-analysis"),
+        ("shift-tab", "preview-trigger"),
+        ("shift-tab", "sweep-1"),
+    ] {
+        ui.simulate_keystrokes(key);
+        check(&mut ui, target);
+    }
+
+    ui.simulate_keystrokes("tab tab");
+    press_space(&mut ui);
+    cx.run_until_parked();
+    check(&mut ui, "eye-1");
 }
 
 #[test]
@@ -362,7 +400,7 @@ fn both_project_tiles_keep_the_selected_sweep_visible_after_a_split() {
         ui.debug_bounds("solo").unwrap().top() - px(6.),
     );
     let end = gpui::point(start.x, tree.top() + px(23.));
-    drag_thumb(&mut ui, start, end);
+    drag(&mut ui, start, end);
     cx.run_until_parked();
 
     let folder = ui.debug_bounds("Measurements").unwrap();
