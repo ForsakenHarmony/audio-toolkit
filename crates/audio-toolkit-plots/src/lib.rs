@@ -100,7 +100,7 @@ struct Plot {
 
 impl Plot {
     fn new(scale: FrequencyPlot, series: Series, bounds: Bounds<Pixels>) -> Self {
-        let width = f32::from(bounds.size.width).round();
+        let width = f32::from(bounds.size.width);
         let height = f32::from(bounds.size.height).round();
         let overlap = if series.is_phase() {
             ((height - 40.) * 0.12).min(18.)

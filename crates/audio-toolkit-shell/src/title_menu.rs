@@ -74,7 +74,7 @@ impl Menu {
 
 impl Menus {
     pub(super) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        cx.observe_window_bounds(window, |this, window, cx| {
+        crate::observe_window_resize(window, cx, |this, window, cx| {
             if this.open.take().is_some() {
                 if let Some(previous) = this.previous.take() {
                     window.focus(&previous, cx);

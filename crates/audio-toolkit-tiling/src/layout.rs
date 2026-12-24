@@ -30,15 +30,6 @@ pub struct Rect {
 }
 
 impl Rect {
-    /// Map a window-space pointer to a horizontal fraction of this pane.
-    /// Clamp drags outside the pane and handle collapsed splits.
-    pub fn x_fraction(self, window_x: f32) -> f32 {
-        if self.w <= 0. {
-            return 0.;
-        }
-        ((window_x - GUTTER - self.x) / self.w).clamp(0., 1.)
-    }
-
     fn split(self, axis: Axis, first: f32) -> (Self, Self, Self) {
         let span = axis.span(self);
         let gap = GUTTER.min(span);

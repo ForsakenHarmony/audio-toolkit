@@ -571,13 +571,20 @@ fn one_click_displays_both_traces_even_at_minimum_size() {
         assert!(bounds.size.height > px(150.));
         assert_eq!(bounds, ui.debug_bounds(tile).unwrap());
     }
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
     let calibration = ui.debug_bounds("calibration").unwrap();
     assert!(calibration.top() >= ui.debug_bounds("pane-impulse").unwrap().bottom());
     ui.simulate_mouse_move(calibration.center(), None, Default::default());
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    assert!(ui.debug_bounds("calibration-details").is_some());
+    let tooltip = ui.debug_bounds("calibration-details").unwrap();
+    assert!(
+        (tooltip.right() - calibration.center().x).abs() <= px(2.),
+        "{tooltip:?} {calibration:?}"
+    );
+    assert!(tooltip.bottom() <= calibration.center().y);
 }
 
 #[test]
@@ -662,4 +669,49 @@ fn editing_capture_in_a_layout_copy_updates_the_shared_setup() {
     assert!(ui.debug_bounds("magnitude").is_some());
     click(&mut ui, "layout-1");
     assert!(ui.debug_bounds("impulse").is_some());
+}
+
+#[test]
+fn the_painted_cursor_follows_clicks_across_display_scales() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        for scale in [1., 1.25, 1.5, 2.] {
+            ui.simulate_scale_factor_change(scale);
+            cx.run_until_parked();
+            let plot = ui.debug_bounds("magnitude").unwrap();
+            let target = gpui::point(plot.right() - px(61.5), plot.center().y);
+
+            ui.simulate_click(target, Default::default());
+
+            let cursor =
+                ui.update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
+            let expected = target.x.scale(scale).0;
+            assert!(
+                (cursor - expected).abs() <= 1.,
+                "{scale}x at {size:?}: {cursor} vs {expected}"
+            );
+        }
+    }
+}
+
+// GPUI may put a pane with rounded corners in its own layer.
+fn cursor_x(scene: &gpui::Scene) -> Option<f32> {
+    let color = gpui::rgba(audio_toolkit_theme::THEME.plot.cursor_rgba).into();
+    scene
+        .quads
+        .iter()
+        .find(|quad| quad.background.as_solid() == Some(color))
+        .map(|quad| quad.bounds.center().x.0)
+        .or_else(|| {
+            scene
+                .layers
+                .frames
+                .iter()
+                .find_map(|layer| cursor_x(layer.content.scene()?))
+        })
 }

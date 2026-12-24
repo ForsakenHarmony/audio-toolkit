@@ -14,7 +14,10 @@ use gpui::{prelude::*, Div};
 pub use keycap::keycap;
 pub use shortcut::{shortcut, shortcut_action};
 pub use title_bar::{drag_space, title_bar, TITLE_BAR_HEIGHT};
-pub use window::{default_window_size, minimum_window_size, open_main_window, workspace_menus};
+pub use window::{
+    default_window_size, minimum_window_size, observe_window_resize, open_main_window,
+    workspace_menus,
+};
 pub use workspace::{Rename, Workspace};
 pub use workspace_bar::{ResetLayout, TitleBar, UndoLayout, WorkspaceHost};
 

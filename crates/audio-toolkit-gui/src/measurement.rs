@@ -64,7 +64,7 @@ impl MeasurementWorkspace {
                 Some("Measurement && !TitleMenu"),
             ),
         ]);
-        cx.observe_window_bounds(window, |this, window, cx| {
+        shell::observe_window_resize(window, cx, |this, window, cx| {
             this.audio.menu = None;
             let dragging = this.tiling_mut().cancel_drag();
             if dragging || this.menu.is_some() || this.dropdown.is_some() || this.drag.is_some() {

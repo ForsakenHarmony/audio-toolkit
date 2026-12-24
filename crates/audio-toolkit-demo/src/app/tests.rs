@@ -238,12 +238,12 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
     let start = sidebar.center() + point(px(3.), px(0.));
     let end = start + point(px(100.), px(0.));
     ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
     ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
     ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
-    assert_eq!(
-        ui.debug_bounds("divider-Sidebar").unwrap().left(),
-        sidebar.left() + px(100.)
-    );
+    let moved = ui.debug_bounds("divider-Sidebar").unwrap().left();
+    assert!((moved - sidebar.left() - px(100.)).abs() <= px(1. / 1.25));
     assert_eq!(state(), pinned);
 
     let center = ui.debug_bounds("pane-magnitude").unwrap().center();
@@ -277,6 +277,8 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
         ui.debug_bounds("divider-Response").unwrap().center(),
         response
     );
+    ui.simulate_scale_factor_change(2.);
+    cx.run_until_parked();
     assert_ne!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);
     ui.dispatch_action(crate::chrome::ResetLayout);
     assert_eq!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);

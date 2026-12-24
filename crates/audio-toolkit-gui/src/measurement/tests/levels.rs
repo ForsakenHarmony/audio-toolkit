@@ -76,6 +76,8 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
             assert!(ui.debug_bounds("Playing and recording · 50%").is_some());
             click(&mut ui, "actions-capture");
             click(&mut ui, "Close tile");
+            ui.simulate_scale_factor_change(1.25);
+            cx.run_until_parked();
             assert!(ui.debug_bounds("pane-capture").is_none());
             assert!(ui.debug_bounds("Playing and recording · 50%").is_some());
         }
@@ -84,8 +86,8 @@ fn live_readings_follow_playback_and_stop_works_in_the_hidden_recording_tail() {
             cx.run_until_parked();
             assert!(ui.debug_bounds("pane-capture").is_none());
             assert!(ui.debug_bounds("Playing and recording · 96%").is_some());
-            assert_eq!(ui.debug_bounds("stop").unwrap().center(), stop);
-            click(&mut ui, "stop");
+            assert!(ui.debug_bounds("stop").unwrap().contains(&stop));
+            ui.simulate_click(stop, Default::default());
         }
     });
 

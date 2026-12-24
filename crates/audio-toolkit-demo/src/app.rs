@@ -55,7 +55,7 @@ impl AudioToolkitApp {
         focus_handle.focus(window, cx);
         let workspace = demo_workspace();
         window.set_window_title(&workspace.title());
-        cx.observe_window_bounds(window, |this, window, cx| {
+        audio_toolkit_shell::observe_window_resize(window, cx, |this, window, cx| {
             if this.menu.is_some() {
                 window.focus(&this.focus_handle, cx);
             }

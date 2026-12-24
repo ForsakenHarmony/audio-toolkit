@@ -160,7 +160,7 @@ impl Host for MeasurementWorkspace {
             View::Project => frame.child(self.project_tree(tile.id, rect, cx)),
             View::Inspector => frame.child(self.inspector(rect.w)),
             View::Capture => frame.child(self.panel(tile.id, window, cx)),
-            View::Magnitude => frame.child(self.magnitude(tile, rect, cx)),
+            View::Magnitude => frame.child(self.magnitude(tile, cx)),
             View::Impulse => frame.child(self.impulse(tile)),
         }
     }

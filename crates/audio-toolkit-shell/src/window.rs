@@ -25,6 +25,23 @@ pub fn minimum_window_size() -> Size<Pixels> {
     size(px(1000.), px(610.))
 }
 
+/// GPUI also reports moves and display scale changes through the bounds observer.
+/// Only a change in logical viewport size invalidates workspace layout interactions.
+pub fn observe_window_resize<T: 'static>(
+    window: &mut Window,
+    cx: &Context<T>,
+    mut on_resize: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Subscription {
+    let mut size = window.viewport_size();
+    cx.observe_window_bounds(window, move |this, window, cx| {
+        let next = window.viewport_size();
+        if next != size {
+            size = next;
+            on_resize(this, window, cx);
+        }
+    })
+}
+
 pub fn open_main_window<V: Render + 'static>(
     cx: &mut App,
     extra_menus: Vec<Menu>,

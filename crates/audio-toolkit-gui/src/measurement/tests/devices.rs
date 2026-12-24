@@ -517,3 +517,32 @@ fn audio_setup_explains_unverified_devices_until_rescan() {
         assert!(ui.debug_bounds("setup-route-error").is_none());
     }
 }
+
+#[test]
+fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        click(&mut ui, "project-rate");
+        ui.simulate_keystrokes("down");
+
+        for scale in [1., 1.25, 2.] {
+            ui.simulate_scale_factor_change(scale);
+            cx.run_until_parked();
+
+            let field = ui.debug_bounds("project-rate").unwrap();
+            let list = ui.debug_bounds("project-rate-options").unwrap();
+            assert!((list.right() - field.right()).abs() <= px(1. / scale));
+            assert!(list.top() >= field.bottom());
+        }
+
+        ui.simulate_keystrokes("enter escape");
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
+            44_100
+        );
+    }
+}
