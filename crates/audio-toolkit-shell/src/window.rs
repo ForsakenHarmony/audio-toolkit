@@ -1,6 +1,7 @@
 //! Native window and application menu setup.
 use crate::TITLE_BAR_HEIGHT;
 use gpui::{prelude::*, *};
+use std::{cell::Cell, rc::Rc};
 
 actions!(
     audio_toolkit,
@@ -26,7 +27,7 @@ pub fn minimum_window_size() -> Size<Pixels> {
 }
 
 /// GPUI also reports moves and display scale changes through the bounds observer.
-/// Only a change in logical viewport size invalidates workspace layout interactions.
+/// Keep interactions active while the platform adjusts the viewport for a new scale.
 pub fn observe_window_resize<T: 'static>(
     window: &mut Window,
     cx: &Context<T>,
@@ -34,22 +35,22 @@ pub fn observe_window_resize<T: 'static>(
 ) -> Subscription {
     let mut size = window.viewport_size();
     let mut scale = window.scale_factor();
+    let changing_scale = Rc::new(Cell::new(false));
     cx.observe_window_bounds(window, move |this, window, cx| {
         let next = window.viewport_size();
-        if next == size {
-            return;
+        let resized = next != size;
+        size = next;
+
+        if window.scale_factor() != scale {
+            scale = window.scale_factor();
+            // Windows can report the move before recalculating the client area.
+            // Treat both notifications as one display change until the next frame.
+            changing_scale.set(true);
+            let changing_scale = changing_scale.clone();
+            window.on_next_frame(move |_, _| changing_scale.set(false));
         }
 
-        // A move can announce the new scale before Windows reports the rounded
-        // client size. Allow one device pixel at the coarser of the two scales.
-        let next_scale = window.scale_factor();
-        let tolerance = px(1. / scale.min(next_scale));
-        let rounding = scale != next_scale
-            && (next.width - size.width).abs() <= tolerance
-            && (next.height - size.height).abs() <= tolerance;
-        size = next;
-        scale = next_scale;
-        if !rounding {
+        if resized && !changing_scale.get() {
             on_resize(this, window, cx);
         }
     })

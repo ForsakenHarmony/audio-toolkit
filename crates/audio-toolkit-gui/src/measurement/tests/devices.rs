@@ -536,6 +536,7 @@ fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
             let rounded = size.to_device_pixels(scale).to_pixels(scale);
             cx.simulate_window_resize(window.into(), rounded);
             cx.run_until_parked();
+            ui.update(|window, cx| window.simulate_next_frame(cx));
 
             let field = ui.debug_bounds("project-rate").unwrap();
             let list = ui.debug_bounds("project-rate-options").unwrap();
@@ -549,4 +550,35 @@ fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
             44_100
         );
     }
+}
+
+#[test]
+fn a_display_move_can_change_the_client_size_by_more_than_one_pixel() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "settings");
+
+    // Windows scales the outer window and recalculates its borders separately.
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), size(px(1001.6), px(611.2)));
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("title-menu").is_some());
+}
+
+#[test]
+fn an_exact_scale_change_does_not_mask_a_later_one_pixel_resize() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "settings");
+
+    ui.simulate_scale_factor_change(1.);
+    cx.run_until_parked();
+    ui.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(ui.debug_bounds("title-menu").is_some());
+
+    let mut size = shell::minimum_window_size();
+    size.width += px(1.);
+    cx.simulate_window_resize(window.into(), size);
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("title-menu").is_none());
 }
