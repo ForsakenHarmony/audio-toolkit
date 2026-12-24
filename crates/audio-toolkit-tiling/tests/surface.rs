@@ -2,13 +2,13 @@
 #![cfg(debug_assertions)]
 
 use audio_toolkit_tiling::{
-    surface, Axis, Host, Layout, MenuTrigger, Pane, Preset, Rect, Tile, TileId, Tiling, Viewport,
-    GUTTER, TILE_HEADER_HEIGHT,
+    surface, Axis, Host, Layout, MenuTrigger, OpenMenu, Pane, Preset, Rect, Tile, TileId, Tiling,
+    Viewport, GUTTER, TILE_HEADER_HEIGHT,
 };
-use audio_toolkit_ui::{MenuSpec, PopupMenu};
+use audio_toolkit_ui::MenuSpec;
 use gpui::{
-    div, point, prelude::*, px, size, AnyView, Context, Div, FocusHandle, MouseButton, Pixels,
-    Point, Stateful, TestAppContext, VisualTestContext, Window, WindowHandle,
+    div, point, prelude::*, px, size, Context, Div, FocusHandle, MouseButton, Pixels, Point,
+    Stateful, TestAppContext, VisualTestContext, Window, WindowHandle,
 };
 
 const VIEWPORT: Viewport = Viewport {
@@ -46,7 +46,7 @@ impl Pane for View {
 struct Workspace {
     tiling: Tiling<View>,
     focus: FocusHandle,
-    popup: Option<(MenuTrigger, AnyView)>,
+    popup: Option<OpenMenu>,
 }
 
 impl Host for Workspace {
@@ -61,10 +61,8 @@ impl Host for Workspace {
     fn focus_handle(&self) -> &FocusHandle {
         &self.focus
     }
-    fn menu_open(&self, trigger: MenuTrigger) -> bool {
-        self.popup
-            .as_ref()
-            .is_some_and(|(active, _)| *active == trigger)
+    fn menu(&self) -> Option<&OpenMenu> {
+        self.popup.as_ref()
     }
     fn dismiss_menu(&mut self) {
         self.popup = None;
@@ -74,23 +72,10 @@ impl Host for Workspace {
         trigger: MenuTrigger,
         spec: MenuSpec<A>,
         run: impl Fn(&mut Self, A, &mut Context<Self>) + 'static,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        assert_eq!(
-            spec.position,
-            point(px(GUTTER + 19.), px(VIEWPORT.top + TILE_HEADER_HEIGHT))
-        );
-        let finish = cx.listener(move |this, choice: &Option<A>, _, cx| {
-            this.dismiss_menu();
-            if let Some(action) = *choice {
-                run(this, action, cx);
-            }
-            cx.notify();
-        });
-        let popup = cx.new(|cx| PopupMenu::new(spec, finish, cx));
-        self.popup = Some((trigger, popup.into()));
-        cx.notify();
+        self.popup = Some(OpenMenu::new(trigger, spec, run, window, cx));
     }
     fn body(
         &self,
@@ -118,10 +103,7 @@ impl Render for Workspace {
             .flex_col()
             .size_full()
             .child(div().h(px(VIEWPORT.top)))
-            .child(
-                surface(self, VIEWPORT, |_| div(), window, cx)
-                    .when_some(self.popup.as_ref(), |s, (_, popup)| s.child(popup.clone())),
-            )
+            .child(surface(self, VIEWPORT, |_| div(), window, cx))
             .child(div().h(px(VIEWPORT.bottom)))
     }
 }
@@ -174,10 +156,15 @@ fn docking_and_picker_use_the_hosts_window_offsets() {
         ui.debug_bounds("pane-preview").unwrap().bottom(),
         px(VIEWPORT.height - VIEWPORT.bottom)
     );
-    for selector in ["name-editor", "pick-preview"] {
-        let position = ui.debug_bounds(selector).unwrap().center();
-        ui.simulate_click(position, Default::default());
-    }
+    let trigger = ui.debug_bounds("name-editor").unwrap();
+    ui.simulate_click(trigger.center(), Default::default());
+    let popup = ui.debug_bounds("popup-menu").unwrap();
+    assert_eq!(
+        popup.origin,
+        point(px(GUTTER + 19.), px(VIEWPORT.top + TILE_HEADER_HEIGHT))
+    );
+    let choice = ui.debug_bounds("pick-preview").unwrap().center();
+    ui.simulate_click(choice, Default::default());
     cx.read(|cx| {
         assert!(
             window

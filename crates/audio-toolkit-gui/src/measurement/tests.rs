@@ -754,3 +754,52 @@ fn cursor_x(scene: &gpui::Scene) -> Option<f32> {
                 .find_map(|layer| cursor_x(layer.content.scene()?))
         })
 }
+
+#[test]
+fn tile_menus_follow_the_header_when_a_display_move_changes_the_viewport() {
+    for trigger in ["actions-impulse", "name-impulse"] {
+        let (cx, window, mut ui) = setup();
+        click(&mut ui, trigger);
+
+        let scale = 1.25;
+        ui.simulate_scale_factor_change(scale);
+        cx.simulate_window_resize(window.into(), shell::default_window_size());
+        cx.run_until_parked();
+
+        let button = ui.debug_bounds(trigger).unwrap();
+        let popup = ui.debug_bounds("popup-menu").unwrap();
+        let button = button.to_device_pixels(scale);
+        let popup = popup.to_device_pixels(scale);
+        let gap = if trigger == "actions-impulse" {
+            popup.right() - button.right()
+        } else {
+            popup.left() - button.left()
+        };
+        assert!(gap.0.abs() <= 1, "{button:?} {popup:?}");
+        assert!((0..=4).contains(&(popup.top() - button.bottom()).0));
+        ui.simulate_keystrokes("escape");
+        assert!(ui.debug_bounds("popup-menu").is_none());
+    }
+}
+
+#[test]
+fn a_narrower_display_keeps_an_open_range_usable_and_restores_shortcuts() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    for _ in 0..2 {
+        click(&mut ui, "actions-magnitude");
+        click(&mut ui, "Duplicate to right");
+    }
+    click(&mut ui, "range");
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), size(px(1300.), px(800.)));
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width <= px(215.));
+    assert!(ui.debug_bounds("range-options").is_some());
+    ui.simulate_keystrokes("escape c");
+    assert!(ui.debug_bounds("range-options").is_none());
+    assert!(cx.read(|cx| window.read(cx).unwrap().project.busy()));
+}

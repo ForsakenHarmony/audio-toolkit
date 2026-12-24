@@ -123,10 +123,8 @@ impl Host for MeasurementWorkspace {
         &self.focus
     }
 
-    fn menu_open(&self, trigger: MenuTrigger) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.trigger == Some(trigger))
+    fn menu(&self) -> Option<&OpenMenu> {
+        self.menu.as_ref()
     }
 
     fn dismiss_menu(&mut self) {
@@ -145,7 +143,7 @@ impl Host for MeasurementWorkspace {
     ) {
         self.tiling_mut().cancel_drag();
         self.dismiss_menu();
-        self.menu = Some(OpenMenu::new(Some(trigger), spec, run, window, cx));
+        self.menu = Some(OpenMenu::new(trigger, spec, run, window, cx));
     }
 
     fn body(

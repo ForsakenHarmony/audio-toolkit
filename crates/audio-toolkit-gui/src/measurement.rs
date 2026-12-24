@@ -267,7 +267,7 @@ impl Render for MeasurementWorkspace {
                 },
             )
             .child(self.titlebar(true, window, cx))
-            .child(tiles.when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone())))
+            .child(tiles)
             .child(self.footer(inspector_visible, project_visible, activity, cx))
     }
 }

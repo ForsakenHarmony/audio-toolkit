@@ -100,6 +100,14 @@ fn trace_context_menu_supports_keyboard_and_pointer() {
         Some(5)
     );
     open(&mut ui);
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::default_window_size());
+    cx.run_until_parked();
+
+    let popup = ui.debug_bounds("popup-menu").unwrap();
+    assert!((popup.left() - point.x).abs() <= gpui::px(1.));
+    assert!((popup.top() - point.y).abs() <= gpui::px(1.));
     click(&mut ui, "Solo trace");
     assert_eq!(
         cx.read(|cx| window

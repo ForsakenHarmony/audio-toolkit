@@ -153,8 +153,7 @@ impl Render for AudioToolkitApp {
             |panes| self.layout_group(panes.iter().map(|(tile, _)| tile.pane.key())),
             window,
             cx,
-        )
-        .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
+        );
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
         let root = self.bind_actions(audio_toolkit_shell::root(root), cx);
         self.bind_shortcuts(root, window, cx)
@@ -195,10 +194,8 @@ impl Host for AudioToolkitApp {
         &self.focus_handle
     }
 
-    fn menu_open(&self, trigger: MenuTrigger) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.trigger == Some(trigger))
+    fn menu(&self) -> Option<&OpenMenu> {
+        self.menu.as_ref()
     }
 
     fn dismiss_menu(&mut self) {
@@ -214,7 +211,7 @@ impl Host for AudioToolkitApp {
         cx: &mut Context<Self>,
     ) {
         self.clear_tile_interactions();
-        self.menu = Some(OpenMenu::new(Some(trigger), spec, run, window, cx));
+        self.menu = Some(OpenMenu::new(trigger, spec, run, window, cx));
     }
 
     fn body(

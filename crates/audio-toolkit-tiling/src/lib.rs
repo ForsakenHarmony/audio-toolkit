@@ -49,7 +49,7 @@ pub trait Host: Sized + 'static {
     fn tiling(&self) -> &Tiling<Self::Pane>;
     fn tiling_mut(&mut self) -> &mut Tiling<Self::Pane>;
     fn focus_handle(&self) -> &FocusHandle;
-    fn menu_open(&self, trigger: MenuTrigger) -> bool;
+    fn menu(&self) -> Option<&OpenMenu>;
     fn dismiss_menu(&mut self);
     /// Run the chosen action and notify the host when the popup closes
     /// so the new selection and trigger state are painted together.
@@ -93,11 +93,15 @@ pub fn surface<H: Host>(
     use tile_menu::TileMenu;
     let tiling = host.tiling();
     let geometry = tiling.layout.geometry(viewport);
+    let menu = host.menu().and_then(|menu| {
+        let position = menu.trigger.position(&geometry.panes, viewport)?;
+        Some(audio_toolkit_ui::popup_at(position, menu.view.clone()))
+    });
     let panes = container(&geometry.panes).absolute().inset_0().children(
         geometry
             .panes
             .into_iter()
-            .map(|(tile, rect)| frame::frame(host, tile, rect, viewport, window, cx)),
+            .map(|(tile, rect)| frame::frame(host, tile, rect, window, cx)),
     );
     div()
         .relative()
@@ -120,6 +124,7 @@ pub fn surface<H: Host>(
         .when_some(tiling.docking.as_ref(), |s, drag| {
             s.child(drag.layer(viewport, cx))
         })
+        .children(menu)
 }
 
 impl Viewport {

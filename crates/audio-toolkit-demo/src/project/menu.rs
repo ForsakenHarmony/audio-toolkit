@@ -31,14 +31,13 @@ impl AudioToolkitApp {
         }
         let menu = MenuSpec {
             label: "Trace actions",
-            position,
             width: 144.,
             items,
             highlighted: Some(0),
         };
         self.clear_tile_interactions();
         self.menu = Some(audio_toolkit_tiling::OpenMenu::new(
-            None,
+            audio_toolkit_tiling::MenuTrigger::Context(position),
             menu,
             move |this, run, cx| {
                 this.edit(cx, |c| run(c, id));

@@ -1,4 +1,4 @@
-use crate::{header::Header, Host, Pane, Rect, Tile, Viewport};
+use crate::{header::Header, Host, Pane, Rect, Tile};
 use audio_toolkit_theme::THEME;
 use gpui::{div, prelude::*, px, rgb, Context, IntoElement, MouseButton, Window};
 
@@ -6,7 +6,6 @@ pub(crate) fn frame<H: Host>(
     host: &H,
     tile: Tile<H::Pane>,
     rect: Rect,
-    viewport: Viewport,
     window: &Window,
     cx: &mut Context<H>,
 ) -> impl IntoElement {
@@ -46,7 +45,7 @@ pub(crate) fn frame<H: Host>(
             }),
         );
     let frame = host.body(frame, tile, rect, window, cx);
-    frame.child(host.header(tile, rect, viewport, cx)).child(
+    frame.child(host.header(tile, rect, cx)).child(
         div()
             .absolute()
             .inset_0()

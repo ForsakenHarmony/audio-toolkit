@@ -18,7 +18,6 @@ impl Gallery {
             move |this, keyboard, window, cx| {
                 let spec = MenuSpec {
                     label: "Sort by",
-                    position: bounds.get().bottom_left(),
                     width: 134.,
                     items: vec![
                         MenuItem::new("Name", "Name"),
@@ -37,7 +36,7 @@ impl Gallery {
                 });
                 let menu = cx.new(|cx| PopupMenu::new(spec, finish, cx));
                 window.focus(&menu.focus_handle(cx), cx);
-                this.menu = Some(menu);
+                this.menu = Some((bounds.get().bottom_left(), menu));
                 cx.notify();
             },
             cx,

@@ -507,3 +507,35 @@ fn dragging_history_stops_at_phase_minimum_and_keeps_response_fixed() {
     assert_eq!(ui.debug_bounds("divider-History").unwrap(), history);
     assert_eq!(ui.debug_bounds("divider-Response").unwrap(), response);
 }
+
+#[test]
+fn an_open_phase_menu_survives_a_move_to_a_compact_header() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    for _ in 0..2 {
+        click(&mut ui, "actions-phase");
+        click(&mut ui, "Duplicate to right");
+    }
+    click(&mut ui, "wrap");
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("pane-phase").unwrap().size.width <= px(180.));
+    click(&mut ui, "wrap-option-1");
+    assert!(ui.debug_bounds("wrap-options").is_none());
+    let changed = cx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .workspace
+            .layout()
+            .geometry(viewport(1100., 700.))
+            .panes
+            .iter()
+            .any(|(tile, _)| tile.pane == Pane::Phase && tile.settings.wrap == 360.)
+    });
+    assert!(changed);
+}
