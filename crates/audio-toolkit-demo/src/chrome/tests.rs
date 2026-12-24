@@ -419,3 +419,32 @@ fn editor_actions_share_selection_and_clipboard_with_the_keyboard() {
     cx.read(|cx| assert_eq!(window.read(cx).unwrap().workspace.project(), Some("mixc")));
     assert!(!ui.update(|window, cx| window.is_action_available(&edit::Paste, cx)));
 }
+
+#[test]
+fn settings_shortcut_commits_and_removes_the_active_editor() {
+    let (cx, window, mut ui) = setup();
+    let shortcut = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
+
+    double_click(&mut ui, "project-menu");
+    ui.simulate_input("Desk");
+    ui.simulate_keystrokes(shortcut);
+
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().workspace.project(), Some("Desk")));
+    assert!(ui.debug_bounds("name-editor").is_none());
+    ui.simulate_keystrokes("escape");
+
+    click(&mut ui, "delay");
+    ui.simulate_input("3.45");
+    ui.simulate_keystrokes(shortcut);
+
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().comparison.trace(0).delay, 3.45));
+    assert!(ui.debug_bounds("delay-editor").is_none());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+}

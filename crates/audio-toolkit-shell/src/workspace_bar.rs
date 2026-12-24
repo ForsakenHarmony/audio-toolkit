@@ -96,6 +96,23 @@ pub trait WorkspaceHost: Host {
         cx: &Context<Self>,
     ) -> crate::title_menu::AudioSetup;
 
+    /// Finish an inline edit before Settings saves the focus target for dismissal.
+    fn editor_container(
+        cx: &mut Context<Self>,
+        commit: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> Div {
+        let finish = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            commit(this, window, cx);
+            window.focus(this.focus_handle(), cx);
+        };
+        div()
+            .on_mouse_down_out(cx.listener(move |this, _, window, cx| finish(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
+                finish(this, window, cx);
+                cx.propagate();
+            }))
+    }
+
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
             if !this.title().menus.read(cx).settings_open() {
@@ -282,12 +299,8 @@ trait BarInteractions: WorkspaceHost {
 
     fn name_field(&self, edit: &Editing, cx: &mut Context<Self>) -> impl IntoElement {
         let project = edit.target == Rename::Project;
-        div()
+        Self::editor_container(cx, |this, window, cx| this.finish_rename(false, window, cx))
             .flex_none()
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                this.finish_rename(false, window, cx);
-                window.focus(this.focus_handle(), cx);
-            }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if matches!(key, "enter" | "escape" | "tab")

@@ -63,7 +63,7 @@ pub(super) fn install(cx: &mut App, workspace: bool) {
         KeyBinding::new("cmd-alt-h", HideOthers, None),
         KeyBinding::new("cmd-m", Minimize, None),
         KeyBinding::new("ctrl-cmd-f", FullScreen, None),
-        KeyBinding::new("cmd-shift-/", Help, None),
+        KeyBinding::new("cmd-?", Help, None),
     ]);
     cx.set_menus(menus(workspace));
     if let Some(help) = app

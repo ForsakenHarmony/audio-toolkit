@@ -1,5 +1,6 @@
 use super::{button, row, Drag};
 use crate::{layout::TileId, AudioToolkitApp};
+use audio_toolkit_shell::WorkspaceHost;
 use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 use gpui::{
@@ -52,14 +53,10 @@ impl AudioToolkitApp {
         let Some(edit) = &self.delay_edit else {
             return self.delay_part(tile, 0, cx).into_any_element();
         };
-        div()
+        Self::editor_container(cx, |this, _, cx| this.finish_delay(false, cx))
             .flex_1()
             .min_w_0()
             .h_full()
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                this.finish_delay(false, cx);
-                window.focus(&this.focus_handle, cx);
-            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if matches!(key, "enter" | "escape" | "tab" | "up" | "down")
