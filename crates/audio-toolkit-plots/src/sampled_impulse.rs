@@ -51,7 +51,7 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
             let zoom = audio_toolkit_theme::interface_scale(window);
             let width = f32::from(bounds.size.width / zoom);
             let height = f32::from(bounds.size.height / zoom);
-            if width < 80. || height < 76. {
+            if width < 80. || height < 48. {
                 return;
             }
 
@@ -71,7 +71,10 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
             };
             let tick_x = |i| left + span * i as f32 / ticks as f32;
             let mut plot = bounds;
-            plot.size.height -= px(THEME.font.plot_line) * zoom;
+            let short = height < 76.;
+            if !short {
+                plot.size.height -= px(THEME.font.plot_line) * zoom;
+            }
             grid(plot, (0..=ticks).map(tick_x), window);
 
             // The response is relative to the stimulus and can have gain above unity.
@@ -107,6 +110,10 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
             }
             fade_edges(plot, window);
 
+            // In shallow copies, use the whole area below the header for the waveform.
+            if short {
+                return;
+            }
             for tick in 0..=ticks {
                 if compact && tick == 0 {
                     continue;

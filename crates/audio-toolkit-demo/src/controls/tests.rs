@@ -271,3 +271,85 @@ fn tab_reveals_transfer_controls_at_maximum_zoom() {
         );
     }
 }
+
+#[test]
+fn tab_reveals_level_in_a_short_live_tile() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
+    cx.run_until_parked();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    let copy = gpui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let start = ui.debug_bounds("grip-project").unwrap().center();
+    ui.simulate_mouse_down(start, MouseButton::Left, copy);
+    ui.simulate_mouse_move(start + point(px(12.), px(0.)), MouseButton::Left, copy);
+    let top = ui.debug_bounds("dock-Outer(Top)").unwrap().center();
+    ui.simulate_mouse_move(top, MouseButton::Left, copy);
+    ui.simulate_mouse_up(top, MouseButton::Left, copy);
+
+    click(&mut ui, "pause");
+    ui.simulate_keystrokes("tab tab");
+    let pane = ui.debug_bounds("pane-transport").unwrap();
+    let level = ui.debug_bounds("output").unwrap();
+    assert!(
+        level.bottom() <= pane.bottom() + px(1.),
+        "{pane:?} {level:?}"
+    );
+    ui.simulate_keystrokes("shift-tab shift-tab");
+    assert!(
+        ui.debug_bounds("pause").unwrap().top()
+            >= pane.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT * 1.5) - px(1.)
+    );
+}
+
+#[test]
+fn clicking_a_form_caption_keeps_the_space_shortcut() {
+    let (cx, window, mut ui) = setup();
+    let level = ui.debug_bounds("output").unwrap();
+    ui.simulate_click(level.center() + point(px(0.), px(19.)), Default::default());
+    ui.simulate_keystrokes("space");
+
+    assert!(cx.read(|cx| window.read(cx).unwrap().transport.paused));
+}
+
+#[test]
+fn tab_from_a_partly_scrolled_section_reveals_the_next_field() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
+    cx.run_until_parked();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    let pane = ui.debug_bounds("pane-transfer").unwrap();
+    let avg = ui.debug_bounds("avg").unwrap();
+    ui.simulate_event(gpui::ScrollEvent {
+        position: pane.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), pane.bottom() - avg.bottom() - px(2.))),
+        modifiers: Default::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("smooth").unwrap().bottom() > pane.bottom());
+    click(&mut ui, "avg");
+    assert!(ui.debug_bounds("avg-option-0").is_some());
+    ui.simulate_keystrokes("escape tab");
+
+    assert!(ui.debug_bounds("smooth").unwrap().bottom() <= pane.bottom() + px(1.));
+    ui.simulate_keystrokes("down");
+    assert!(ui.debug_bounds("smooth-option-0").is_some());
+}

@@ -25,6 +25,7 @@ pub struct Menus {
     open: Option<Menu>,
     focus: FocusHandle,
     settings_tabs: FocusHandle,
+    settings_done: FocusHandle,
     previous: Option<FocusHandle>,
 }
 
@@ -86,6 +87,7 @@ impl Menus {
             open: None,
             focus: cx.focus_handle(),
             settings_tabs: cx.focus_handle().tab_stop(true),
+            settings_done: cx.focus_handle().tab_stop(true),
             previous: None,
         }
     }
@@ -148,7 +150,17 @@ impl Menus {
                 match event.keystroke.key.as_str() {
                     "escape" => Self::set(&keys, None, window, cx),
                     "tab" | "down" | "up" => {
-                        if event.keystroke.modifiers.shift || event.keystroke.key == "up" {
+                        let back = event.keystroke.modifiers.shift || event.keystroke.key == "up";
+                        let menus = keys.read(cx);
+                        if dialog
+                            && back
+                            && (menus.settings_tabs.is_focused(window)
+                                || menus.focus.is_focused(window))
+                        {
+                            window.focus(&menus.settings_done.clone(), cx);
+                        } else if dialog && !back && menus.settings_done.is_focused(window) {
+                            window.focus(&menus.settings_tabs.clone(), cx);
+                        } else if back {
                             window.focus_prev(cx);
                         } else {
                             window.focus_next(cx);

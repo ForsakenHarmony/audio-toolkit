@@ -28,7 +28,9 @@ pub use button::{action_button, button, shortcut_button};
 pub use details::{details_header, details_row, details_table};
 pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
-pub use field::{caption_row, control_bounds, field, leader, row, slider_field};
+pub use field::{
+    caption_row, control_bounds, field, leader, row, slider_field, stacked_slider_field,
+};
 pub use form::{form_body, Form};
 pub use gpui_base::init;
 pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
@@ -39,7 +41,7 @@ pub use popup_menu::{
 };
 pub use scale::{Linear, Logarithmic, Scale};
 pub use scroll::{scrollable, tracked_scrollable};
-pub use scrollable_form::scrollable_form;
+pub use scrollable_form::{scrollable_form, tab_focus};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;

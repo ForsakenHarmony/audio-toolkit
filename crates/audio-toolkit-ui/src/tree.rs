@@ -295,7 +295,7 @@ impl RenderOnce for SelectionTree {
             {
                 if let Some(row) = &selected_row {
                     window.focus(row, cx);
-                    window.focus_next(cx);
+                    crate::tab_focus(false, window, cx);
                     cx.stop_propagation();
                     window.prevent_default();
                 }

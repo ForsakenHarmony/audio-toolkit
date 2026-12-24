@@ -107,7 +107,7 @@ fn branch<P: Pane>(id: SplitId, axis: Axis, fraction: f32, children: [Node<P>; 2
         size: SplitSize::Ratio(fraction),
         initial_size: SplitSize::Ratio(0.5),
         fold: None,
-        allow_small_default: false,
+        compact_minimum: None,
         default_size: match axis {
             Axis::X => |_, bounds| bounds.w / 2.,
             Axis::Y => |_, bounds| bounds.h / 2.,

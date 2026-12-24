@@ -248,7 +248,7 @@ fn draw(
     ));
     for i in (20..height as usize).step_by(6) {
         window.paint_quad(fill(
-            rect(x(axis.reference) - 0.5, i as f32, 1., 3.),
+            crate::hairline(window, rect(x(axis.reference) - 0.5, i as f32, 1., 3.)),
             rgb(THEME.plot.reference),
         ));
     }
@@ -282,7 +282,7 @@ fn draw(
     }
     let peak = &data.primary;
     window.paint_quad(fill(
-        rect(x(axis.peak(peak)) - 0.5, 0., 1., height),
+        crate::hairline(window, rect(x(axis.peak(peak)) - 0.5, 0., 1., height)),
         rgba(THEME.plot.arrival_rgba),
     ));
 
@@ -362,7 +362,7 @@ pub(super) fn grid(bounds: Bounds<Pixels>, ticks: impl Iterator<Item = f32>, win
     let y = |value: f32| 30. + (1. - value) * (height - 40.) / 2.;
     for tick in ticks {
         window.paint_quad(fill(
-            rect(tick.round(), 0., 1., height),
+            crate::hairline(window, rect(tick.round(), 0., 1., height)),
             rgb(THEME.colors.surface),
         ));
     }
@@ -372,7 +372,10 @@ pub(super) fn grid(bounds: Bounds<Pixels>, ticks: impl Iterator<Item = f32>, win
         } else {
             THEME.colors.border
         };
-        window.paint_quad(fill(rect(0., y(value).round(), width, 1.), rgb(color)));
+        window.paint_quad(fill(
+            crate::hairline(window, rect(0., y(value).round(), width, 1.)),
+            rgb(color),
+        ));
     }
 }
 

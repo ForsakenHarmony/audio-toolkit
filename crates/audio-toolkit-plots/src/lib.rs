@@ -23,6 +23,23 @@ pub use impulse::{ImpulseAxis, ImpulsePlot, ImpulseTrace};
 pub use response::{ResponseAxis, Sample, Trace};
 pub use sampled_impulse::{sampled_impulse, SampledImpulse};
 
+/// GPUI snaps quad edges independently. Snap a grid line or cursor dash
+/// around its center so a subpixel width cannot round down to nothing.
+fn hairline(window: &Window, mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let thickness = window
+        .pixel_snap(px(1.))
+        .max(px(1.) / window.scale_factor());
+    let center = bounds.center();
+    if bounds.size.width < bounds.size.height {
+        bounds.origin.x = window.pixel_snap(center.x - thickness / 2.);
+        bounds.size.width = thickness;
+    } else {
+        bounds.origin.y = window.pixel_snap(center.y - thickness / 2.);
+        bounds.size.height = thickness;
+    }
+    bounds
+}
+
 /// Equal-width logarithmic bands and their vertical display range in dB.
 pub struct Spectrum {
     pub levels: Vec<Option<f32>>,
@@ -149,7 +166,10 @@ impl Plot {
             Series::History { back, .. } => {
                 if *back > 0. {
                     window.paint_quad(fill(
-                        self.rect(0., (self.top + self.bottom) / 2. - 0.5, self.width, 1.),
+                        hairline(
+                            window,
+                            self.rect(0., (self.top + self.bottom) / 2. - 0.5, self.width, 1.),
+                        ),
                         rgb(THEME.plot.history_cursor),
                     ));
                 }
@@ -261,7 +281,7 @@ impl Plot {
         let start = if history { self.top as usize } else { 0 };
         for y in (start..self.height as usize).step_by(6) {
             window.paint_quad(fill(
-                self.rect(self.cursor - 0.5, y as f32, 1., 3.),
+                hairline(window, self.rect(self.cursor - 0.5, y as f32, 1., 3.)),
                 rgba(THEME.plot.cursor_rgba),
             ));
         }

@@ -1,5 +1,5 @@
 use audio_toolkit_theme::{ui, THEME};
-use gpui::{canvas, prelude::*, px, rgb, svg, App, ClickEvent, ScrollHandle, Window};
+use gpui::{canvas, prelude::*, rgb, svg, App, ClickEvent, ScrollHandle, Window};
 use gpui_base::Toggle;
 use std::cell::Cell;
 
@@ -78,15 +78,7 @@ impl RenderOnce for VisibilityToggle {
         button.child(
             canvas(
                 move |bounds, window, cx| {
-                    let viewport = scroll.bounds();
-                    let delta = (viewport.top() - bounds.top()).max(px(0.))
-                        + (viewport.bottom() - bounds.bottom()).min(px(0.));
-                    if delta != px(0.) {
-                        let mut offset = scroll.offset();
-                        offset.y += delta;
-                        scroll.set_offset(offset);
-                        window.defer(cx, |window, _| window.refresh());
-                    }
+                    crate::scroll::reveal(&scroll, bounds, window, cx);
                 },
                 |_, _, _, _| {},
             )

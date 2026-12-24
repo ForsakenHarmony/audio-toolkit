@@ -7,12 +7,18 @@ use audio_toolkit_ui::{button, field, Dropdown, Form};
 use gpui::{div, prelude::*, relative, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn capture_routing(&self, tile: TileId, form: &Form, cx: &mut Context<Self>) -> Div {
+    pub(super) fn capture_routing(
+        &self,
+        tile: TileId,
+        form: &Form,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let setup = self.project.setup();
         let menus = self.title.menus.clone();
         let shortcut = button("capture-audio-setup", "")
             .accessibility_label("Audio setup")
-            .w(relative(0.66))
+            .w(relative(if narrow { 0.5 } else { 0.66 }))
             .px(ui(6.))
             .disabled(self.project.busy())
             .child(
@@ -58,7 +64,7 @@ impl MeasurementWorkspace {
         let group = group
             .child(self.channel_field(
                 tile,
-                ("input", "Input channel"),
+                ("input", if narrow { "Input" } else { "Input channel" }),
                 inputs,
                 setup.input,
                 |s, i| s.input = i,
@@ -66,7 +72,7 @@ impl MeasurementWorkspace {
             ))
             .child(self.channel_field(
                 tile,
-                ("output", "Output channel"),
+                ("output", if narrow { "Output" } else { "Output channel" }),
                 outputs,
                 setup.output,
                 |s, i| s.output = i,
@@ -98,6 +104,7 @@ impl MeasurementWorkspace {
             tile,
             label,
             Dropdown::new(id, label, &names, selected.min(count).into()),
+            0.,
             move |setup, index| {
                 if index < usize::from(count) {
                     choose(setup, index as u16);

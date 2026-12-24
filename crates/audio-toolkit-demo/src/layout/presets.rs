@@ -72,7 +72,7 @@ fn controls(center: Preset, lower: Pane) -> Preset {
     let controls = Preset::split(
         "Live",
         Y,
-        [112., 332.],
+        [111., 332.],
         |viewport, _| {
             if viewport.height <= COMPACT_HEIGHT {
                 111.
@@ -81,8 +81,7 @@ fn controls(center: Preset, lower: Pane) -> Preset {
             }
         },
         [leaf(Live), bottom],
-    )
-    .allow_small_default();
+    );
     Preset::split(
         "Controls",
         X,
@@ -90,7 +89,7 @@ fn controls(center: Preset, lower: Pane) -> Preset {
         audio_toolkit_shell::controls_divider,
         [center, controls],
     )
-    .allow_small_default()
+    .compact_minimum(audio_toolkit_shell::COMPACT_CONTROLS)
 }
 
 pub(crate) fn compare() -> Layout {

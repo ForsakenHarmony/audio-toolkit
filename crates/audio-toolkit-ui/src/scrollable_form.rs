@@ -1,8 +1,33 @@
 use crate::{form_body, tracked_scrollable};
-use gpui::{div, prelude::*, AnyElement, App, ScrollHandle, Window};
+use gpui::{div, prelude::*, AnyElement, App, Bounds, Div, Pixels, ScrollHandle, Window};
 use std::cell::Cell;
 
-/// A scrolling form reveals each group as keyboard focus enters it.
+#[derive(gpui::Action, Clone, PartialEq, Default)]
+#[action(no_json, no_register)]
+struct RevealFocus(Cell<Option<Bounds<Pixels>>>);
+
+/// Move between GPUI tab stops and ask the containing form to reveal the new one.
+/// Mouse focus and wheel scrolling must leave the form where the user put it.
+pub fn tab_focus(backwards: bool, window: &mut Window, cx: &mut App) {
+    if backwards {
+        window.focus_prev(cx);
+    } else {
+        window.focus_next(cx);
+    }
+    window.dispatch_action(Box::<RevealFocus>::default(), cx);
+}
+
+// A section can be taller than the viewport. Bubble the field's own bounds
+// up to the nearest scrolling form without making the section focusable.
+pub(crate) fn report_bounds(row: Div) -> Div {
+    let (bounds, probe) = crate::control_bounds();
+    row.child(probe)
+        .on_action(move |request: &RevealFocus, _, cx| {
+            request.0.set(Some(bounds.get()));
+            cx.propagate();
+        })
+}
+
 pub fn scrollable_form(id: &'static str) -> ScrollableForm {
     ScrollableForm {
         id,
@@ -24,34 +49,29 @@ impl ParentElement for ScrollableForm {
 
 impl RenderOnce for ScrollableForm {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state =
-            window.use_keyed_state(self.id, cx, |_, _| (ScrollHandle::new(), Cell::new(None)));
-        let mut current = None;
+        let scroll = window
+            .use_keyed_state(self.id, cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
         let mut body = form_body().id(self.id);
         for (index, section) in self.sections.into_iter().enumerate() {
-            let group =
-                window.use_keyed_state(("form-group", index), cx, |_, cx| cx.focus_handle());
-            let focus = group.read(cx);
-            if focus.contains_focused(window, cx) {
-                current = Some(index);
-            }
+            let scroll = scroll.clone();
             body = body.child(
                 div()
-                    .id(("section", index))
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .track_focus(focus)
+                    .on_action(move |request: &RevealFocus, window, cx| {
+                        if let Some(bounds) = request.0.get() {
+                            crate::scroll::reveal(&scroll, bounds, window, cx);
+                        } else {
+                            scroll.scroll_to_item(index);
+                            window.refresh();
+                        }
+                    })
                     .child(section),
             );
         }
-        // Scroll once on entry so the mouse wheel can still move a focused group away.
-        let (scroll, previous) = state.read(cx);
-        if previous.replace(current) != current && window.last_input_was_keyboard() {
-            if let Some(index) = current {
-                scroll.scroll_to_item(index);
-            }
-        }
-        tracked_scrollable(body, scroll)
+        tracked_scrollable(body, &scroll)
     }
 }

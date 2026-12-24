@@ -112,6 +112,7 @@ pub(crate) fn dialog<H: WorkspaceHost>(
     };
     let menus = title.menus.clone();
     let done = button("settings-done", "Done")
+        .track_focus(&menus.read(cx).settings_done)
         .w(ui(64.))
         .on_click(move |_, window, cx| Menus::set(&menus, None, window, cx));
     div()

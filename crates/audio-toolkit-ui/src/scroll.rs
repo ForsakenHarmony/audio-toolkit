@@ -77,3 +77,20 @@ impl RenderOnce for ScrollBody {
             .child(bar)
     }
 }
+
+pub(crate) fn reveal(
+    scroll: &ScrollHandle,
+    bounds: gpui::Bounds<gpui::Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let viewport = scroll.bounds();
+    let delta = (viewport.top() - bounds.top()).max(px(0.))
+        + (viewport.bottom() - bounds.bottom()).min(px(0.));
+    if delta != px(0.) {
+        let mut offset = scroll.offset();
+        offset.y += delta;
+        scroll.set_offset(offset);
+        window.defer(cx, |window, _| window.refresh());
+    }
+}

@@ -24,6 +24,7 @@ impl MeasurementWorkspace {
         tile: TileId,
         label: &'static str,
         menu: Dropdown,
+        minimum_width: f32,
         choose: impl Fn(&mut Setup, usize) + Copy + 'static,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -35,7 +36,7 @@ impl MeasurementWorkspace {
             self.dropdown(
                 tile,
                 menu,
-                menu.field_trigger(0.50),
+                menu.field_trigger(0.50).min_w(ui(minimum_width)),
                 cx,
                 move |this, index, _| this.project.edit_setup(|setup| choose(setup, index)),
             ),
@@ -60,6 +61,7 @@ impl MeasurementWorkspace {
             tile,
             label,
             Dropdown::new(id, label, &choices.map(|(name, _)| name), index),
+            74.,
             move |s, i| *value(s) = Duration::from_millis(choices[i].1),
             cx,
         )
@@ -68,10 +70,12 @@ impl MeasurementWorkspace {
     pub(super) fn panel(
         &self,
         tile: TileId,
+        width: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let form = Form::for_window(window);
+        let narrow = width < 196.;
         let setup = self.project.setup();
         let sweep = setup.sweep;
         let level = format!("{:.0} dBFS", sweep.peak_dbfs);
@@ -83,50 +87,56 @@ impl MeasurementWorkspace {
             ("1,000 ms", 1000),
         ];
 
-        let routing = self.capture_routing(tile, &form, cx);
+        let routing = self.capture_routing(tile, &form, narrow, cx);
         let fake = matches!(setup.devices, Devices::Fake(_));
 
         let pipewire = matches!(setup.devices, Devices::Hardware(d) if self.hardware_host(d).is_some_and(|h| h.name == "PipeWire"));
         let signal = setup.stimulus();
+        let frequency = format!(
+            "{} Hz – {}",
+            Sweep::START_HZ,
+            audio_toolkit_plots::format_hz(signal.end_hz() as f32)
+        );
         let stimulus = form
             .group()
             .gap(ui(form.gap))
-            .child(field("Logarithmic sweep", format!("{} s", Sweep::SECONDS)))
             .child(field(
-                "Frequency",
-                format!(
-                    "{} Hz – {}",
-                    Sweep::START_HZ,
-                    audio_toolkit_plots::format_hz(signal.end_hz() as f32)
-                ),
+                if narrow {
+                    "Log sweep"
+                } else {
+                    "Logarithmic sweep"
+                },
+                format!("{} s", Sweep::SECONDS),
             ))
+            .child(if narrow {
+                caption_row().child(frequency)
+            } else {
+                field("Frequency", frequency)
+            })
             .child(self.duration(
                 tile,
-                ("lead", "Lead-in"),
+                ("lead", if narrow { "Lead" } else { "Lead-in" }),
                 &LEAD,
                 |s| &mut s.sweep.lead_in,
                 cx,
             ))
             .child(self.duration(tile, ("tail", "Tail"), &TAIL, |s| &mut s.sweep.tail, cx))
             .child(if self.project.busy() {
-                field("Playback peak", level)
+                field(if narrow { "Peak" } else { "Playback peak" }, level)
             } else {
-                slider_field(
+                let slider = Slider::new(
+                    "peak",
                     "Playback peak",
-                    Slider::new(
-                        "peak",
-                        "Playback peak",
-                        sweep.peak_dbfs,
-                        Linear::new(-60., -6.),
-                        1.,
-                    )
-                    .render(
-                        cx,
-                        |this, drag| this.drag = Some(drag),
-                        Self::set_level,
-                    ),
-                    level,
+                    sweep.peak_dbfs,
+                    Linear::new(-60., -6.),
+                    1.,
                 )
+                .render(cx, |this, drag| this.drag = Some(drag), Self::set_level);
+                if narrow {
+                    audio_toolkit_ui::stacked_slider_field("Peak", slider, level)
+                } else {
+                    slider_field("Playback peak", slider, level)
+                }
             });
 
         let hardware_ready = !self.audio.scanning_hardware(setup)

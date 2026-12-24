@@ -46,7 +46,7 @@ pub fn leader() -> impl IntoElement {
 
 /// Label and trailing control connected by a flexible dotted leader.
 pub fn field(label: impl IntoElement, control: impl IntoElement) -> Div {
-    row().child(label).child(leader()).child(control)
+    crate::scrollable_form::report_bounds(row().child(label).child(leader()).child(control))
 }
 
 pub fn slider_field(
@@ -54,13 +54,29 @@ pub fn slider_field(
     slider: impl IntoElement,
     value: impl IntoElement,
 ) -> Div {
-    row().child(label).child(slider).child(
-        div()
-            .w(ui(61.))
-            .text_right()
-            .text_size(ui(THEME.font.caption))
-            .child(value),
+    crate::scrollable_form::report_bounds(
+        row().child(label).child(slider).child(
+            div()
+                .w(ui(61.))
+                .text_right()
+                .text_size(ui(THEME.font.caption))
+                .child(value),
+        ),
     )
+}
+
+/// Give the slider a full row in narrow panels.
+pub fn stacked_slider_field(
+    label: impl IntoElement,
+    slider: impl IntoElement,
+    value: impl IntoElement,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .child(caption_row().child(label).child(value))
+        .child(crate::scrollable_form::report_bounds(row().child(slider)))
 }
 
 pub fn caption_row() -> Div {

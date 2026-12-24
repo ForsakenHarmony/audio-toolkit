@@ -73,11 +73,7 @@ impl AudioToolkitApp {
                         this.step_delay(if key == "up" { 1 } else { -1 }, cx);
                         this.begin_delay(window, cx);
                     } else if key == "tab" {
-                        if event.keystroke.modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
+                        audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx);
                     } else {
                         window.focus(&this.focus_handle, cx);
                     }

@@ -19,7 +19,7 @@ pub use title_bar::{drag_space, title_bar, TITLE_BAR_HEIGHT};
 pub use window::{
     default_window_size, minimum_window_size, open_main_window, workspace_focus, workspace_menus,
 };
-pub use workspace::{controls_divider, Rename, Workspace};
+pub use workspace::{controls_divider, Rename, Workspace, COMPACT_CONTROLS};
 pub use workspace_bar::{ResetLayout, TitleBar, UndoLayout, WorkspaceHost};
 
 /// Style a full-window column while preserving any layout observers on the root.

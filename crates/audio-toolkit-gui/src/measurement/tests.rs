@@ -717,7 +717,11 @@ fn the_painted_cursor_follows_clicks_across_display_scales() {
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
-    for option in ["interface-scale-option-1", "interface-scale-option-3"] {
+    for option in [
+        "interface-scale-option-0",
+        "interface-scale-option-1",
+        "interface-scale-option-3",
+    ] {
         click(&mut ui, "settings");
         click(&mut ui, "interface-scale");
         click(&mut ui, option);
@@ -729,17 +733,19 @@ fn the_painted_cursor_follows_clicks_across_display_scales() {
                 ui.simulate_scale_factor_change(scale);
                 cx.run_until_parked();
                 let plot = ui.debug_bounds("magnitude").unwrap();
-                let target = gpui::point(plot.right() - px(61.5), plot.center().y);
+                for offset in [61., 61.5] {
+                    let target = gpui::point(plot.right().round() - px(offset), plot.center().y);
 
-                ui.simulate_click(target, Default::default());
+                    ui.simulate_click(target, Default::default());
 
-                let cursor =
-                    ui.update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
-                let expected = target.x.scale(scale).0;
-                assert!(
-                    (cursor - expected).abs() <= 1.,
-                    "{scale}x at {size:?}: {cursor} vs {expected}"
-                );
+                    let cursor = ui
+                        .update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
+                    let expected = target.x.scale(scale).0;
+                    assert!(
+                        (cursor - expected).abs() <= 1.,
+                        "{option} {scale}x at {size:?}: {cursor} vs {expected}"
+                    );
+                }
             }
         }
     }
@@ -747,7 +753,10 @@ fn the_painted_cursor_follows_clicks_across_display_scales() {
 
 fn cursor_x(scene: &gpui::Scene) -> Option<f32> {
     let color = gpui::rgba(audio_toolkit_theme::THEME.plot.cursor_rgba).into();
-    find_quad(scene, |q| q.background.as_solid() == Some(color)).map(|q| q.bounds.center().x.0)
+    find_quad(scene, |q| {
+        q.background.as_solid() == Some(color) && q.bounds.size.width.0 >= 1.
+    })
+    .map(|q| q.bounds.center().x.0)
 }
 
 // GPUI may put a pane with rounded corners in its own layer.
@@ -897,7 +906,7 @@ fn settings_tabs_keep_keyboard_focus_when_switching_pages() {
 
 #[test]
 fn zoomed_docking_preserves_room_for_both_plots() {
-    let (_, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
     for id in [
         "settings",
         "interface-scale",
@@ -935,4 +944,102 @@ fn zoomed_docking_preserves_room_for_both_plots() {
             "Impulse bounds {impulse:?}"
         );
     }
+
+    let routing = ui.debug_bounds("capture-routing").unwrap();
+    for (id, option) in [
+        ("input", "input-option-0"),
+        ("output", "output-option-0"),
+        ("capture-audio-setup", "project-rate"),
+    ] {
+        let control = ui.debug_bounds(id).unwrap();
+        assert!(
+            control.size.width > px(50.) && control.right() <= routing.right(),
+            "{id} {control:?} {routing:?}"
+        );
+        click(&mut ui, id);
+        assert!(ui.debug_bounds(option).is_some(), "{id}");
+        ui.simulate_keystrokes("escape");
+    }
+    let start = ui.debug_bounds("divider-Controls").unwrap().center();
+    let end = start - gpui::point(px(10.), px(0.));
+    ui.simulate_mouse_down(start, left, Default::default());
+    ui.simulate_mouse_move(end, left, Default::default());
+    ui.simulate_mouse_up(end, left, Default::default());
+    assert!(ui.debug_bounds("divider-Controls").unwrap().center().x < start.x);
+    let peak = ui.debug_bounds("peak").unwrap();
+    assert!(peak.size.width > px(40.), "{peak:?}");
+    click(&mut ui, "peak");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup().sweep.peak_dbfs),
+        -33.
+    );
+}
+
+#[test]
+fn short_impulse_copies_both_paint_their_zero_line() {
+    let (_, _, mut ui) = setup();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+        "actions-impulse",
+        "Duplicate below",
+    ] {
+        click(&mut ui, id);
+    }
+    let pane = ui.debug_bounds("pane-impulse").unwrap();
+    ui.update(|window, _| {
+        let color = gpui::rgb(audio_toolkit_theme::THEME.colors.outline).into();
+        let scale = window.scale_factor();
+        let above = |y: f32| {
+            find_quad(window.painted_scene(), |q| {
+                q.background.as_solid() == Some(color)
+                    && (q.bounds.size.width.0 - pane.size.width.scale(scale).0).abs() < 2.
+                    && (q.bounds.center().y.0 - y * scale).abs()
+                        < pane.size.height.scale(scale).0 * 0.4
+            })
+            .is_some()
+        };
+        let lower = f32::from(pane.center().y);
+        assert!(above(lower));
+        assert!(above(lower - f32::from(pane.size.height) - GUTTER * 1.5));
+    });
+}
+
+#[test]
+fn settings_wraps_tab_in_both_directions() {
+    let (_, _, mut ui) = setup();
+    click(&mut ui, "settings");
+    ui.simulate_keystrokes("tab shift-tab");
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    ui.simulate_keystrokes("tab right");
+    assert!(ui.debug_bounds("audio-host").is_some());
+}
+
+#[test]
+fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
+    let (_, _, mut ui) = setup();
+    let drag = |ui: &mut VisualTestContext, delta| {
+        let start = ui.debug_bounds("divider-Controls").unwrap().center();
+        let end = start + gpui::point(px(delta), px(0.));
+        let button = gpui::MouseButton::Left;
+        ui.simulate_mouse_down(start, button, Default::default());
+        ui.simulate_mouse_move(end, button, Default::default());
+        ui.simulate_mouse_up(end, button, Default::default());
+    };
+    drag(&mut ui, -5.);
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+
+    let capture = ui.debug_bounds("pane-capture").unwrap();
+    assert!(capture.size.width >= px(204. * 1.5) - px(1.), "{capture:?}");
+    drag(&mut ui, -30.);
+    assert!(ui.debug_bounds("pane-capture").unwrap().size.width > capture.size.width);
 }

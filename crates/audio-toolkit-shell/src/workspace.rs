@@ -1,6 +1,9 @@
 //! Named layouts with independent tile state and undo history.
 use audio_toolkit_tiling::{Layout, Pane, Rect, Tiling, Viewport};
 
+/// Leave room for an 80-unit plot and a compact form.
+pub const COMPACT_CONTROLS: [f32; 2] = [84., 140.];
+
 /// Keep the right-hand form usable when zoom leaves less room than the
 /// usual plot minimum. The divider can still be moved independently.
 pub fn controls_divider(viewport: Viewport, bounds: Rect) -> f32 {
@@ -8,7 +11,7 @@ pub fn controls_divider(viewport: Viewport, bounds: Rect) -> f32 {
     (bounds.w - controls)
         .max(350.)
         .min(bounds.w - 218.)
-        .max(204.)
+        .max(92.)
 }
 
 pub struct Workspace<P: Pane> {

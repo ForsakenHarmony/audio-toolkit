@@ -59,7 +59,10 @@ impl Plot {
                     _ if value.abs() < 0.001 => rgb(THEME.colors.outline),
                     _ => rgb(THEME.colors.border),
                 };
-                window.paint_quad(fill(self.rect(0., y, self.width, 1.), color));
+                window.paint_quad(fill(
+                    crate::hairline(window, self.rect(0., y, self.width, 1.)),
+                    color,
+                ));
             }
             let center = (y + 0.5).clamp(30., self.height - 10.);
             let mut add_label = |text: ShapedLine, right: bool| {
@@ -125,7 +128,10 @@ impl Plot {
                         }),
                     ),
                 };
-                window.paint_quad(fill(self.rect(x, top, 1., self.height - top), color));
+                window.paint_quad(fill(
+                    crate::hairline(window, self.rect(x, top, 1., self.height - top)),
+                    color,
+                ));
                 if !major {
                     continue;
                 }

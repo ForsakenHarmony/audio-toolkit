@@ -99,8 +99,7 @@ impl MeasurementWorkspace {
                 }
             }
             "tab" if event.is_held => {}
-            "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
-            "tab" => window.focus_next(cx),
+            "tab" => audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx),
             _ => return,
         }
         window.prevent_default();

@@ -157,11 +157,7 @@ impl<'a> Dropdown<'a> {
                 let key = event.keystroke.key.as_str();
                 if key == "tab" && expanded {
                     set_active(this, None);
-                    if event.keystroke.modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
-                    }
+                    crate::tab_focus(event.keystroke.modifiers.shift, window, cx);
                     cx.stop_propagation();
                     cx.notify();
                     return;
