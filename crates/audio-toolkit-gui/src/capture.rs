@@ -217,7 +217,8 @@ impl Project {
         self.confirmed_pipewire = route.map(|route| (self.setup, route));
     }
 
-    pub fn invalidate_changed_route(&mut self) {
+    pub fn edit_setup(&mut self, edit: impl FnOnce(&mut Setup)) {
+        edit(&mut self.setup);
         self.confirmed_pipewire
             .take_if(|(setup, _)| *setup != self.setup);
     }

@@ -98,6 +98,38 @@ pub(super) fn reported_rate_layouts(
         .collect()
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn pipewire_layouts(
+    rate: u32,
+    layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
+) -> Layouts {
+    let mut allowed = std::collections::BTreeSet::new();
+    let matching = reported_rate_layouts(
+        rate,
+        layouts.inspect(|layout| {
+            allowed.insert(layout.min_sample_rate());
+        }),
+    );
+    if !matching.is_empty() {
+        return Ok(matching);
+    }
+
+    let reason = if allowed.is_empty() {
+        "PipeWire reported no allowed rates".to_owned()
+    } else {
+        let rates = allowed
+            .into_iter()
+            .map(|hz| hz.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("Node reports {rate} Hz. PipeWire allows {rates} Hz")
+    };
+    Err(cpal::Error::with_message(
+        cpal::ErrorKind::UnsupportedConfig,
+        format!("{reason}. Match the graph and interface rates, then rescan."),
+    ))
+}
+
 pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
     // A WASAPI render device may allow loopback recording. Only query its
     // playback formats, even if a future CPAL release exposes loopback formats.
@@ -105,10 +137,10 @@ pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -
         DeviceDirection::Output => Ok(Vec::new()),
         #[cfg(target_os = "linux")]
         _ if matches!(device.as_inner(), cpal::platform::DeviceInner::PipeWire(_)) => {
-            Ok(reported_rate_layouts(
+            pipewire_layouts(
                 device.default_input_config()?.sample_rate(),
                 device.supported_input_configs()?,
-            ))
+            )
         }
         _ => device.supported_input_configs().map(Iterator::collect),
     }
@@ -119,10 +151,10 @@ pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) 
         DeviceDirection::Input => Ok(Vec::new()),
         #[cfg(target_os = "linux")]
         _ if matches!(device.as_inner(), cpal::platform::DeviceInner::PipeWire(_)) => {
-            Ok(reported_rate_layouts(
+            pipewire_layouts(
                 device.default_output_config()?.sample_rate(),
                 device.supported_output_configs()?,
-            ))
+            )
         }
         #[cfg(windows)]
         DeviceDirection::Output
@@ -161,6 +193,25 @@ mod tests {
         task::{Context, Waker},
         time::Duration,
     };
+
+    #[test]
+    fn conflicting_pipewire_rates_explain_why_the_node_is_unavailable() {
+        let allowed = [48_000, 48_000, 96_000].into_iter().map(|hz| {
+            cpal::SupportedStreamConfigRange::new(
+                2,
+                hz,
+                hz,
+                cpal::SupportedBufferSize::Unknown,
+                cpal::SampleFormat::F32,
+            )
+        });
+
+        let error = pipewire_layouts(44_100, allowed).unwrap_err();
+
+        assert_eq!(error.kind(), cpal::ErrorKind::UnsupportedConfig);
+        assert!(error.to_string().contains("44100 Hz"));
+        assert!(error.to_string().contains("48000, 96000 Hz"));
+    }
 
     #[test]
     fn a_stalled_driver_does_not_block_polling_or_dropping_discovery() {

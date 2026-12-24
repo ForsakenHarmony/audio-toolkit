@@ -416,6 +416,13 @@ fn experimental_pipewire_requires_a_source_and_sink_on_one_direct_card() {
         Err(RouteError::PipeWireRate("Input", 96_000))
     );
 
+    host.devices[1].interface = InterfaceType::Pci;
+    assert_eq!(
+        host.route("source", "sink", 48_000, CHANNELS),
+        Err(RouteError::DifferentInterfaces)
+    );
+    host.devices[1].interface = InterfaceType::Usb;
+
     let original = host.devices[1].alsa.take();
     assert_eq!(
         host.route("source", "sink", 48_000, CHANNELS),

@@ -1,4 +1,4 @@
-use super::{Device, DeviceDirection, RouteError};
+use super::{Device, DeviceDirection, InterfaceType, RouteError};
 
 /// Candidate hardware reported by a PipeWire node. This does not establish
 /// the active profile, graph links or hardware clock.
@@ -58,12 +58,22 @@ impl PipeWireNode {
     }
 }
 
-pub(super) fn pair(input: &Device, output: &Device) -> Result<[PipeWireNode; 2], RouteError> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Pair {
+    nodes: [PipeWireNode; 2],
+    interfaces: [InterfaceType; 2],
+}
+
+pub(super) fn pair(input: &Device, output: &Device) -> Result<Pair, RouteError> {
     let candidate = |device: &Device, role| {
         device
             .pipewire
             .filter(|node| {
                 node.allows(role)
+                    && !matches!(
+                        device.interface,
+                        InterfaceType::Virtual | InterfaceType::Aggregate
+                    )
                     && !matches!(
                         device.id.as_str(),
                         "unknown" | "input_default" | "output_default" | "sink_default"
@@ -74,7 +84,10 @@ pub(super) fn pair(input: &Device, output: &Device) -> Result<[PipeWireNode; 2],
     };
     let source = candidate(input, Role::Source)?;
     let sink = candidate(output, Role::Sink)?;
-    if source.card != sink.card {
+    let interfaces = [input.interface, output.interface];
+    if source.card != sink.card
+        || (!interfaces.contains(&InterfaceType::Unknown) && input.interface != output.interface)
+    {
         return Err(RouteError::DifferentInterfaces);
     }
     // A sandboxed client may have no local ALSA metadata. When it is
@@ -82,7 +95,10 @@ pub(super) fn pair(input: &Device, output: &Device) -> Result<[PipeWireNode; 2],
     if input.alsa != output.alsa {
         return Err(RouteError::UnverifiedAlsa);
     }
-    Ok([source, sink])
+    Ok(Pair {
+        nodes: [source, sink],
+        interfaces,
+    })
 }
 
 #[cfg(all(test, target_os = "linux"))]

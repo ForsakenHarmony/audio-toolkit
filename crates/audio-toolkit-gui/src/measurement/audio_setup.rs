@@ -124,12 +124,12 @@ impl MeasurementWorkspace {
                         .hardware_host(devices)
                         .and_then(|old| hosts.iter().position(|h| h.name == old.name))
                         .unwrap_or(hosts.len());
-                    this.project
-                        .setup
-                        .select_devices(Devices::Hardware(Hardware {
+                    this.project.edit_setup(|setup| {
+                        setup.select_devices(Devices::Hardware(Hardware {
                             host,
                             ..Hardware::default()
-                        }));
+                        }))
+                    });
                     this.dropdown
                         .take_if(|(_, menu)| matches!(menu.id(), "input" | "output"));
                 }
@@ -164,7 +164,7 @@ impl MeasurementWorkspace {
         options: &[&str],
         selected: usize,
         cx: &Context<Self>,
-        choose: impl Fn(&mut Self, usize) + Copy + 'static,
+        choose: impl Fn(&mut Setup, &[Host], usize) + Copy + 'static,
     ) -> Div {
         let dropdown = Dropdown::new(id, label, options, selected)
             .with_popup_priority(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
@@ -179,8 +179,8 @@ impl MeasurementWorkspace {
                 cx,
                 |this, menu| this.audio.menu = menu,
                 move |this, index, _| {
-                    choose(this, index);
-                    this.project.invalidate_changed_route();
+                    this.project
+                        .edit_setup(|setup| choose(setup, &this.audio.hosts, index))
                 },
             ),
         )
@@ -235,7 +235,7 @@ impl MeasurementWorkspace {
                 &names,
                 current,
                 cx,
-                move |this, index| {
+                move |setup, _, index| {
                     if index == current {
                         return;
                     }
@@ -246,7 +246,7 @@ impl MeasurementWorkspace {
                             ..Hardware::default()
                         }),
                     };
-                    this.project.setup.select_devices(devices);
+                    setup.select_devices(devices);
                 },
             ))
             .child(self.picker(
@@ -255,7 +255,7 @@ impl MeasurementWorkspace {
                 &Setup::RATES.map(|(name, _)| name),
                 setup.rate,
                 cx,
-                |this, index| this.project.setup.rate = index,
+                |setup, _, index| setup.rate = index,
             ));
         panel = panel.child(settings);
         if let Devices::Fake(index) = setup.devices {
@@ -265,7 +265,7 @@ impl MeasurementWorkspace {
                 &Setup::DEVICES.map(|(name, _)| name),
                 index,
                 cx,
-                |this, i| this.project.setup.select_devices(Devices::Fake(i)),
+                |setup, _, i| setup.select_devices(Devices::Fake(i)),
             )));
         }
         match &self.audio.result {

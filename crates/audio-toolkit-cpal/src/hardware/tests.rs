@@ -827,6 +827,12 @@ fn pipewire_requires_a_pinned_route_and_rechecks_the_pcm_before_open() {
 
     reject(&CpalBackend::default(), &host);
     let backend = CpalBackend::with_route(route);
+    let mut replaced = pipewire_host();
+    for device in &mut replaced.devices {
+        device.interface = InterfaceType::Pci;
+    }
+    reject(&backend, &replaced);
+
     let mut reconnected = pipewire_host();
     for device in &mut reconnected.devices {
         device.alsa = Some(Default::default());

@@ -15,10 +15,14 @@ Propose the following additions through [CPAL’s backend extension discussion](
 Expose the inspection methods on the concrete PipeWire device and stream. Keep the constraint on the stream builder so cloning a device does not change how another caller opens it. An illustrative Rust API would look like this.
 
 ```rust
-// Proposed signatures on the PipeWire device, builder and stream respectively.
+// Proposed methods on the device, builder and stream respectively.
 fn endpoint(&self) -> Result<EndpointSnapshot, Error>;
 fn require_direct_route(self, target: EndpointSnapshot, ports: &[PortId]) -> Self;
 fn active_route(&self) -> Result<ActiveRoute, Error>;
+
+// On the output callback info, then on the output stream.
+fn mark_final_frame(&self, frame_in_buffer: usize) -> Result<(), Error>;
+fn playback_complete(&self) -> Result<bool, Error>;
 ```
 
 The builder copies the requested port order. An unsupported request fails at build time. An active route is a snapshot for the worker to inspect after silent startup. The stream retains responsibility for enforcing it until close. Use the existing error callback for invalidation. Do not silently skip a PipeWire-specific builder hook on a different host.
@@ -29,20 +33,22 @@ The builder copies the requested port order. An unsupported request fails at bui
 | Prepare a stream | An opt-in PipeWire builder that takes the snapshot, exact ports and format, and rejects unsupported constraints | Resolve the same device and port identities again. Recheck channels, format, project rate and buffer bounds before opening either direction. A rescan or a restarted server invalidates the previous selection. |
 | Inspect the live route | The effective links, channel map, client and hardware formats, graph rate, clock relationship, conversion state and observed quantum while the stream runs in silence | Require the selected links only, both directions at the project rate, no adaptive resampling or remixing, and compatible observed periods. Reject missing evidence or a timeout. |
 | Guard a running stream | A stream-bound validity check and typed errors for loss or change until the device plays the final frame | Silence invalid output, stop both directions, release the handles and discard incomplete samples. Never resolve a replacement default. |
+| Confirm playback | A callback-safe marker for the final frame and a completion result covering graph and device latency. Return a typed error if completion cannot be established. | Mark the last frame of the tail, even when it falls inside a callback buffer. Keep supplying silence while the worker waits for completion or Stop. |
 
 ### Enforcement inside CPAL
 
 1. Start inactive with explicit node serials and channel positions. Reject implicit targets. Require [routing and conversion controls](https://docs.pipewire.org/page_man_pipewire-props_7.html) including no fallback, movement, reconnection, resampling or remixing. Check effective policy after client and session-manager overrides.
 2. Where supported, create [links with explicit ports](https://docs.pipewire.org/page_module_link_factory.html). Verify the graph while output is silent, including the hardware nodes. Matching client rates alone miss conversion between the graph and hardware. A requested buffer size can also precede the first observed quantum.
 3. Subscribe to node, port and link changes off the audio callback. Reject unexpected links before playback and signal invalidation to both callbacks on the first change. Session-manager settings cannot guarantee that another authorized client will never edit the graph. A block might reach the changed route before notification. Preventing that would require server-side enforcement whose feasibility is unproven.
-4. Invalidate the affected stream on link removal or addition, node or profile replacement, rate or channel changes, incompatible quantum, an xrun or server loss. Deliver the original CPAL cause to the worker. End the guard only after draining and checking validity through the last played frame.
+4. Accept one zero-based frame index within the current callback buffer. Record the marker without blocking or allocating. Reject duplicate or invalid markers. On the worker, `playback_complete` returns false while playback is pending and true only when the marked frame has played and the route remained valid through that frame. A latency estimate alone cannot establish completion.
+5. Invalidate the affected stream on link removal or addition, node or profile replacement, rate or channel changes, incompatible quantum, an xrun or server loss. Deliver the original CPAL cause to the worker. End the guard only after draining and checking validity through the last played frame.
 
 ## Adoption and verification
 
 In `audio-toolkit-cpal`, retain snapshot data on the selected route. Keep live guards with the worker’s stream handles. Today the first input callback releases queued output. Add a separate worker-controlled gate for PipeWire. Until both routes pass inspection, render silence without consuming queued samples and discard startup input before counting frames or establishing timestamps. Bound the wait and honor Stop. Release the prefill and lead-in only after verification.
 
-Today `drain_output` returns when the output callback renders the final frame. The graph and device may still hold buffered audio. For verified capture, CPAL must report playback completion after that latency. Keep the route guard active until then and fail the capture if completion cannot be confirmed within a bounded wait.
+Today `drain_output` returns when the output callback renders the final frame. The graph and device may still hold buffered audio. For verified capture, CPAL must report playback completion after that latency. Keep the route guard active until then and fail the capture if completion cannot be confirmed within a bounded wait. Account for queued frames and graph and device latency in the timeout. Honor Stop throughout the wait.
 
 Preserve the selected channel identities, actual rate, frame counts, generated samples, available timestamps and minimum delay. Enter `Finishing` only after the guarded drain succeeds. Stop before `Finishing` discards the recording. Later cleanup leaves it intact.
 
-Test the upstream contract with an isolated server and controlled graph changes. Include a permitted pair, a sink monitor, two matching device names on different interfaces, changed port order, graph rate mismatch, adaptive conversion at equal nominal rates, default changes, link replacement during playback and loss during drain. Check for silence until verification and after invalidation. Measure the interval between a link change and detection. A virtual graph can exercise routing and invalidation but cannot prove physical device identity. Keep [physical loopback acceptance](https://github.com/ForsakenHarmony/audio-toolkit/issues/66) separate.
+Test the upstream contract with an isolated server and controlled graph changes. Include a permitted pair, a sink monitor, two matching device names on different interfaces, changed port order, graph rate mismatch, adaptive conversion at equal nominal rates, default changes, link replacement during playback and loss during drain. Test a marker in the middle of a buffer followed by silence, a completion timeout and Stop during device latency. Check for silence until verification and after invalidation. Measure the interval between a link change and detection. A virtual graph can exercise routing and invalidation but cannot prove physical device identity. Keep [physical loopback acceptance](https://github.com/ForsakenHarmony/audio-toolkit/issues/66) separate.

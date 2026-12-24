@@ -46,13 +46,13 @@ impl MeasurementWorkspace {
                 || Direction::Output.devices(host).count() > 1)
         {
             let toggle = cx.listener(move |this, _, _, cx| {
-                this.project
-                    .setup
-                    .select_devices(Devices::Hardware(Hardware {
+                this.project.edit_setup(|setup| {
+                    setup.select_devices(Devices::Hardware(Hardware {
                         host: devices.host,
                         separate: !devices.separate,
                         ..Hardware::default()
-                    }));
+                    }))
+                });
                 cx.notify();
             });
             group = group.child(field(
@@ -124,32 +124,39 @@ impl MeasurementWorkspace {
             return field(label, "None available");
         }
         let names: Vec<_> = labels.iter().map(String::as_str).collect();
-        self.picker(id, label, &names, current, cx, move |this, index| {
-            if index == current {
-                return;
-            }
-            let Some(host) = this.hardware_host(devices) else {
-                return;
-            };
-            let device = index
-                .checked_sub(1)
-                .and_then(|i| direction.devices(host).nth(i).map(|(i, _)| i));
-            let next = match direction {
-                Direction::Shared => Hardware {
-                    input: device,
-                    output: device,
-                    ..devices
-                },
-                Direction::Input => Hardware {
-                    input: device,
-                    ..devices
-                },
-                Direction::Output => Hardware {
-                    output: device,
-                    ..devices
-                },
-            };
-            this.project.setup.select_devices(Devices::Hardware(next));
-        })
+        self.picker(
+            id,
+            label,
+            &names,
+            current,
+            cx,
+            move |setup, hosts, index| {
+                if index == current {
+                    return;
+                }
+                let Some(host) = hosts.get(devices.host) else {
+                    return;
+                };
+                let device = index
+                    .checked_sub(1)
+                    .and_then(|i| direction.devices(host).nth(i).map(|(i, _)| i));
+                let next = match direction {
+                    Direction::Shared => Hardware {
+                        input: device,
+                        output: device,
+                        ..devices
+                    },
+                    Direction::Input => Hardware {
+                        input: device,
+                        ..devices
+                    },
+                    Direction::Output => Hardware {
+                        output: device,
+                        ..devices
+                    },
+                };
+                setup.select_devices(Devices::Hardware(next));
+            },
+        )
     }
 }

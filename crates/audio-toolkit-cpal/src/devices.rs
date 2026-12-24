@@ -86,7 +86,7 @@ pub struct Host {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
-    pipewire: Option<[PipeWireNode; 2]>,
+    pipewire: Option<pipewire::Pair>,
     wasapi: Option<wasapi::Interface>,
     pub(crate) alsa: Option<AlsaConnection>,
     pub config: DuplexConfig,

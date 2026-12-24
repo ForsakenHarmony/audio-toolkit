@@ -14,8 +14,8 @@ use gpui::{prelude::*, px, Context, Div, Window};
 
 impl MeasurementWorkspace {
     pub(super) fn set_level(&mut self, value: f32) {
-        self.project.setup.sweep.peak_dbfs = value;
-        self.project.invalidate_changed_route();
+        self.project
+            .edit_setup(|setup| setup.sweep.peak_dbfs = value);
     }
 
     fn choice(
@@ -36,10 +36,7 @@ impl MeasurementWorkspace {
                 menu,
                 menu.field_trigger(0.50),
                 cx,
-                move |this, index, _| {
-                    choose(&mut this.project.setup, index);
-                    this.project.invalidate_changed_route();
-                },
+                move |this, index, _| this.project.edit_setup(|setup| choose(setup, index)),
             ),
         )
     }
