@@ -1,4 +1,4 @@
-use audio_toolkit_cpal::devices::{Capabilities, Device, Host};
+use audio_toolkit_cpal::devices::{Capabilities, Device, Host, RouteError};
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{field, switch, Form};
 use gpui::{div, prelude::*, px, rgb, Context, Div};
@@ -46,13 +46,13 @@ impl MeasurementWorkspace {
                 || Direction::Output.devices(host).count() > 1)
         {
             let toggle = cx.listener(move |this, _, _, cx| {
-                this.project
-                    .setup
-                    .select_devices(Devices::Hardware(Hardware {
+                this.project.edit_setup(|setup| {
+                    setup.select_devices(Devices::Hardware(Hardware {
                         host: devices.host,
                         separate: !devices.separate,
                         ..Hardware::default()
-                    }));
+                    }))
+                });
                 cx.notify();
             });
             group = group.child(field(
@@ -78,14 +78,16 @@ impl MeasurementWorkspace {
     }
 
     pub(in crate::measurement) fn route_error(&self, selector: &'static str) -> Option<Div> {
-        let error = self.project.setup.route(&self.audio.hosts).err()?;
-        Some(
-            div()
-                .debug_selector(move || selector.into())
-                .whitespace_normal()
-                .text_color(rgb(THEME.colors.accent))
-                .child(error.to_string()),
-        )
+        let error = self.project.setup().route(&self.audio.hosts).err()?;
+        Some(Self::route_warning(error, selector))
+    }
+
+    pub(super) fn route_warning(error: RouteError, selector: &'static str) -> Div {
+        div()
+            .debug_selector(move || selector.into())
+            .whitespace_normal()
+            .text_color(rgb(THEME.colors.accent))
+            .child(error.to_string())
     }
 
     fn device(
@@ -122,32 +124,39 @@ impl MeasurementWorkspace {
             return field(label, "None available");
         }
         let names: Vec<_> = labels.iter().map(String::as_str).collect();
-        self.picker(id, label, &names, current, cx, move |this, index| {
-            if index == current {
-                return;
-            }
-            let Some(host) = this.hardware_host(devices) else {
-                return;
-            };
-            let device = index
-                .checked_sub(1)
-                .and_then(|i| direction.devices(host).nth(i).map(|(i, _)| i));
-            let next = match direction {
-                Direction::Shared => Hardware {
-                    input: device,
-                    output: device,
-                    ..devices
-                },
-                Direction::Input => Hardware {
-                    input: device,
-                    ..devices
-                },
-                Direction::Output => Hardware {
-                    output: device,
-                    ..devices
-                },
-            };
-            this.project.setup.select_devices(Devices::Hardware(next));
-        })
+        self.picker(
+            id,
+            label,
+            &names,
+            current,
+            cx,
+            move |setup, hosts, index| {
+                if index == current {
+                    return;
+                }
+                let Some(host) = hosts.get(devices.host) else {
+                    return;
+                };
+                let device = index
+                    .checked_sub(1)
+                    .and_then(|i| direction.devices(host).nth(i).map(|(i, _)| i));
+                let next = match direction {
+                    Direction::Shared => Hardware {
+                        input: device,
+                        output: device,
+                        ..devices
+                    },
+                    Direction::Input => Hardware {
+                        input: device,
+                        ..devices
+                    },
+                    Direction::Output => Hardware {
+                        output: device,
+                        ..devices
+                    },
+                };
+                setup.select_devices(Devices::Hardware(next));
+            },
+        )
     }
 }

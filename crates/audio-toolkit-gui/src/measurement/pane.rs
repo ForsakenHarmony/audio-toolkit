@@ -174,7 +174,7 @@ impl Host for MeasurementWorkspace {
             View::Capture if rect.w <= header::COMPACT_WIDTH => head.child(div().flex_1()),
             View::Capture => head.child(header::badge(format!(
                 "{:.3} s",
-                self.project.setup.duration_seconds()
+                self.project.setup().duration_seconds()
             ))),
             View::Project => head.child(header::badge(match self.project.sweeps().len() {
                 1 => "1 sweep".to_owned(),

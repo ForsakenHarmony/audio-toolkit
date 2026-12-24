@@ -27,7 +27,7 @@ impl Hardware {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub struct Setup {
     pub devices: Devices,
     pub input: u16,

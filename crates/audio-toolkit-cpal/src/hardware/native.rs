@@ -17,8 +17,7 @@ use audio_toolkit_measurement::{DuplexConfig, DuplexInfo, StreamInfo};
 pub(super) fn resolve(
     config: &DuplexConfig,
 ) -> Result<(Host, HashMap<String, cpal::Device>), Failure> {
-    let host_id = cpal::available_hosts()
-        .into_iter()
+    let host_id = devices::host_ids()
         .find(|id| id.name() == config.host)
         .ok_or(Failure::Host)?;
     let devices = cpal::host_from_id(host_id)
@@ -152,23 +151,23 @@ where
     let timeout = Some(Duration::from_secs(1));
     match callbacks {
         Callbacks::Input(mut input) => {
-            let status = input.status.clone();
+            let on_error = input.error_callback();
             device
                 .build_input_stream(
                     config,
                     move |data: &[T], info| input.capture(data, info.timestamp()),
-                    move |e| status.fail(Failure::Native("record input", e)),
+                    on_error,
                     timeout,
                 )
                 .map_err(|e| Failure::Native("open input", e))
         }
         Callbacks::Output(mut output) => {
-            let status = output.status.clone();
+            let on_error = output.error_callback();
             device
                 .build_output_stream(
                     config,
                     move |data: &mut [T], info| output.render(data, info.timestamp()),
-                    move |e| status.fail(Failure::Native("play output", e)),
+                    on_error,
                     timeout,
                 )
                 .map_err(|e| Failure::Native("open output", e))

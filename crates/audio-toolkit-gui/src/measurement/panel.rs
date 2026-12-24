@@ -14,7 +14,8 @@ use gpui::{prelude::*, px, Context, Div, Window};
 
 impl MeasurementWorkspace {
     pub(super) fn set_level(&mut self, value: f32) {
-        self.project.setup.sweep.peak_dbfs = value;
+        self.project
+            .edit_setup(|setup| setup.sweep.peak_dbfs = value);
     }
 
     fn choice(
@@ -35,7 +36,7 @@ impl MeasurementWorkspace {
                 menu,
                 menu.field_trigger(0.50),
                 cx,
-                move |this, index, _| choose(&mut this.project.setup, index),
+                move |this, index, _| this.project.edit_setup(|setup| choose(setup, index)),
             ),
         )
     }
@@ -48,7 +49,7 @@ impl MeasurementWorkspace {
         value: fn(&mut Setup) -> &mut Duration,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut setup = self.project.setup;
+        let mut setup = self.project.setup();
         let current = *value(&mut setup);
         let index = choices
             .iter()
@@ -70,7 +71,7 @@ impl MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let form = Form::for_window(window);
-        let setup = self.project.setup;
+        let setup = self.project.setup();
         let sweep = setup.sweep;
         let level = format!("{:.0} dBFS", sweep.peak_dbfs);
         const LEAD: [(&str, u64); 3] = [("50 ms", 50), ("100 ms", 100), ("250 ms", 250)];
@@ -84,6 +85,7 @@ impl MeasurementWorkspace {
         let routing = self.capture_routing(tile, &form, cx);
         let fake = matches!(setup.devices, Devices::Fake(_));
 
+        let pipewire = matches!(setup.devices, Devices::Hardware(d) if self.hardware_host(d).is_some_and(|h| h.name == "PipeWire"));
         let signal = setup.stimulus();
         let stimulus = form
             .group()
@@ -126,17 +128,16 @@ impl MeasurementWorkspace {
                 )
             });
 
+        let hardware_ready = !self.audio.scanning_hardware(setup)
+            && self.project.hardware_route(&self.audio.hosts).is_some();
         let can_stop = self.project.can_stop();
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else if fake {
             shortcut_button("capture-sweep", "Capture sweep", "C").disabled(self.project.busy())
         } else {
-            action_button("capture-sweep", "Capture sweep").disabled(
-                self.project.busy()
-                    || self.audio.scanning_hardware(setup)
-                    || setup.route(&self.audio.hosts).is_err(),
-            )
+            action_button("capture-sweep", "Capture sweep")
+                .disabled(self.project.busy() || !hardware_ready)
         }
         .on_click(cx.listener(move |this, click: &gpui::ClickEvent, _, cx| {
             // The first click swaps the action under the pointer.
@@ -164,6 +165,13 @@ impl MeasurementWorkspace {
                         .child(format!("Delay · {} ms", Setup::DELAY_MS))
                         .child("Fake audio"),
                 )
+            })
+            .when(pipewire, |body| {
+                body.child(caption_row().mt(px(form.gap)).child(if hardware_ready {
+                    "Experimental · PipeWire"
+                } else {
+                    "Confirm in Audio setup"
+                }))
             })
             .map(audio_toolkit_ui::scrollable)
     }

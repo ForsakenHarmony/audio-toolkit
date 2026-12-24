@@ -236,7 +236,7 @@ fn unavailable_pair_keeps_both_channel_selectors() {
 
     assert!(ui.debug_bounds("route-unavailable").is_some());
     let channels = cx.read(|cx| {
-        let setup = window.read(cx).unwrap().project.setup;
+        let setup = window.read(cx).unwrap().project.setup();
         (setup.input, setup.output)
     });
     assert_eq!(channels, (1, 1));
@@ -280,7 +280,7 @@ fn resizing_keeps_the_output_dropdown_open_until_an_outside_click() {
     click(&mut ui, "title-drag-space");
     assert!(ui.debug_bounds("output-option-1").is_none());
 
-    let devices = cx.read(|cx| window.read(cx).unwrap().project.setup.devices);
+    let devices = cx.read(|cx| window.read(cx).unwrap().project.setup().devices);
     assert!(matches!(
         devices,
         Devices::Hardware(Hardware {
@@ -305,7 +305,7 @@ fn keyboard_selection_scrolls_to_the_last_channel_and_escape_dismisses_the_dropd
     ui.simulate_keystrokes("enter");
 
     let channels = cx.read(|cx| {
-        let setup = window.read(cx).unwrap().project.setup;
+        let setup = window.read(cx).unwrap().project.setup();
         (setup.input, setup.output)
     });
     assert_eq!(channels, (0, 15));
@@ -334,7 +334,7 @@ fn wheel_scroll_reaches_channels_beyond_the_first_page() {
     assert!(after.top() < before.top());
     click(&mut ui, "output-option-12");
     let channels = cx.read(|cx| {
-        let setup = window.read(cx).unwrap().project.setup;
+        let setup = window.read(cx).unwrap().project.setup();
         (setup.input, setup.output)
     });
     assert_eq!(channels, (0, 12));
@@ -423,7 +423,7 @@ fn rescan_closes_pickers_that_refer_to_the_previous_device_list() {
         assert!(ui.debug_bounds(option).is_none(), "{picker}");
         cx.read(|cx| {
             let view = window.read(cx).unwrap();
-            let setup = view.project.setup;
+            let setup = view.project.setup();
             assert!(view.dropdown.is_none(), "{picker}");
             assert!(view.audio.menu.is_none(), "{picker}");
             assert_eq!((setup.input, setup.output), (0, 0), "{picker}");
@@ -445,7 +445,7 @@ fn rescan_does_not_interrupt_a_project_rate_edit() {
     click(&mut ui, "project-rate-option-1");
 
     assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
+        cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
         44_100
     );
     assert!(ui.debug_bounds("device-scan").is_none());
@@ -474,7 +474,7 @@ fn stalled_discovery_allows_switching_to_fake_audio_and_capturing() {
 
     assert!(ui.debug_bounds("magnitude").is_some());
     assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
+        cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
         44_100
     );
     assert!(ui.debug_bounds("device-scan").is_some());
@@ -520,7 +520,7 @@ fn rescan_invalidates_hardware_channels_but_keeps_the_project_rate() {
     cx.run_until_parked();
     ui.simulate_keystrokes("escape");
 
-    let setup = cx.read(|cx| window.read(cx).unwrap().project.setup);
+    let setup = cx.read(|cx| window.read(cx).unwrap().project.setup());
     assert_eq!(setup.rate_hz(), 44_100);
     assert_eq!((setup.input, setup.output), (0, 0));
     assert!(ui.debug_bounds("output").is_none());
@@ -619,6 +619,110 @@ fn a_rescan_blocks_capture_on_the_old_device_list() {
 }
 
 #[test]
+fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        for id in [
+            "audio-host",
+            "audio-host-option-3",
+            "project-rate",
+            "project-rate-option-1",
+            "input-device",
+            "input-device-option-1",
+            "output-device",
+            "output-device-option-1",
+        ] {
+            click(&mut ui, id);
+        }
+        click(&mut ui, "project-rate");
+        click(&mut ui, "project-rate-option-2");
+        assert!(ui.debug_bounds("confirm-pipewire").is_none());
+        assert!(ui.debug_bounds("setup-route-error").is_some());
+        click(&mut ui, "project-rate");
+        click(&mut ui, "project-rate-option-1");
+        let consent = ui.debug_bounds("confirm-pipewire").unwrap();
+        assert!(consent.bottom() <= px(height));
+        assert!(ui.debug_bounds("audio-setup").unwrap().bottom() <= px(height));
+        ui.simulate_keystrokes("escape");
+        ui.simulate_keystrokes("c");
+        click(&mut ui, "capture-sweep");
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.status()),
+            "Idle"
+        );
+
+        for id in [
+            "input",
+            "input-option-1",
+            "output",
+            "output-option-2",
+            "audio-device",
+            "confirm-pipewire",
+        ] {
+            click(&mut ui, id);
+        }
+        ui.simulate_keystrokes("escape");
+        ui.simulate_keystrokes("c");
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.status()),
+            "Idle"
+        );
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            let measurement = project.measurement().unwrap();
+            let recording = measurement.source();
+            assert!((measurement.impulse_peak().unwrap().seconds - 0.01).abs() < 0.00003);
+            assert_eq!(recording.config().host, "PipeWire");
+            assert_eq!(recording.config().rate_hz, 44_100);
+            assert_eq!(recording.playback().output.index, 2);
+            assert_eq!(recording.inputs()[0].channel.index, 1);
+        });
+        assert!(ui.debug_bounds("pipewire-warning").is_some());
+        assert!(ui.debug_bounds("Requested buffer").is_some());
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_some());
+        ui.simulate_keystrokes("escape");
+        finish_capture(&cx);
+        assert_eq!(
+            cx.read(|cx| window.read(cx).unwrap().project.sweeps().len()),
+            1
+        );
+
+        for id in ["output", "output-option-0", "output", "output-option-2"] {
+            click(&mut ui, id);
+        }
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_none());
+        for id in ["audio-device", "confirm-pipewire", "rescan"] {
+            click(&mut ui, id);
+        }
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("confirm-pipewire").is_none());
+        assert!(ui.debug_bounds("input-device").is_some());
+        assert!(ui.debug_bounds("output-device").is_some());
+        cx.read(|cx| {
+            let view = window.read(cx).unwrap();
+            let Devices::Hardware(devices) = view.project.setup().devices else {
+                panic!("host lost")
+            };
+            assert_eq!(view.hardware_host(devices).unwrap().name, "PipeWire");
+            assert_eq!((devices.input, devices.output), (None, None));
+        });
+        ui.simulate_keystrokes("escape");
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_none());
+        assert!(ui.debug_bounds("pipewire-warning").is_some());
+    }
+}
+
+#[test]
 fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
     for size in [shell::minimum_window_size(), shell::default_window_size()] {
         let (cx, window, mut ui) = setup();
@@ -645,7 +749,7 @@ fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
 
         ui.simulate_keystrokes("enter escape");
         assert_eq!(
-            cx.read(|cx| window.read(cx).unwrap().project.setup.rate_hz()),
+            cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
             44_100
         );
     }

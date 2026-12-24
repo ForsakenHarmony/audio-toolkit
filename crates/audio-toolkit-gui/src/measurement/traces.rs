@@ -13,7 +13,7 @@ impl MeasurementWorkspace {
             .visible()
             .map(|(_, _, m)| m.source().config().rate_hz)
             .max()
-            .unwrap_or_else(|| self.project.setup.rate_hz());
+            .unwrap_or_else(|| self.project.setup().rate_hz());
         let frequency = FrequencyPlot {
             cursor_hz: self.cursor_hz,
             nyquist_hz: rate as f32 / 2.,
@@ -61,7 +61,7 @@ impl MeasurementWorkspace {
             .visible()
             .filter_map(|(_, _, m)| m.impulse().last().map(|point| point.seconds))
             .reduce(f64::max)
-            .unwrap_or(self.project.setup.sweep.tail.as_secs_f64());
+            .unwrap_or(self.project.setup().sweep.tail.as_secs_f64());
         let duration = tile
             .settings
             .duration_ms

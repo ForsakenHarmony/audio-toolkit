@@ -212,7 +212,7 @@ fn completed_sweep_clears_the_bars_but_keeps_a_last_frame_clip() {
     ui.simulate_accessibility_activation();
     window
         .update(&mut cx, |view, _, _| {
-            let last = view.project.setup.stimulus().frames() - 1;
+            let last = view.project.setup().stimulus().frames() - 1;
             view.project.next_input = FakeInput::FullScaleAtFrame(last);
         })
         .unwrap();

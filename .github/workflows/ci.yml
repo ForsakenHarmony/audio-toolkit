@@ -41,9 +41,38 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-x11-dev
+          sudo apt-get install -y libasound2-dev libpipewire-0.3-dev pipewire libclang-dev libfontconfig1-dev libwayland-dev libxkbcommon-x11-dev
       - run: cargo fmt --all -- --check
       - run: cargo check --workspace --locked
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
+      - name: Discover ALSA and rescan after PipeWire starts
+        if: runner.os == 'Linux'
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+          export ALSA_CONFIG_PATH="$XDG_RUNTIME_DIR/alsa.conf"
+          # Exercise the hw: probe path with a null PCM in this test process only.
+          cat > "$ALSA_CONFIG_PATH" <<'EOF'
+          pcm.hw {
+            @args [ CARD DEV ]
+            @args.CARD { type string }
+            @args.DEV { type integer }
+            type null
+          }
+          namehint.pcm.fixture "hw:CARD=AtkFixture,DEV=0|Audio Toolkit test PCM"
+          EOF
+          export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config"
+          mkdir -p "$XDG_CONFIG_HOME/pipewire/pipewire.conf.d"
+          cat > "$XDG_CONFIG_HOME/pipewire/pipewire.conf.d/fixture.conf" <<'EOF'
+          context.objects = [
+            { factory = adapter args = {
+                factory.name = support.null-audio-sink
+                node.name = atk-test-sink
+                media.class = Audio/Sink
+                audio.position = [ FL FR ]
+            } }
+          ]
+          EOF
+          cargo test --locked -p audio-toolkit-cpal --test devices alsa_discovery_and_pipewire_rescan -- --ignored --exact
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings

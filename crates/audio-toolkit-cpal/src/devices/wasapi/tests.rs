@@ -33,6 +33,7 @@ fn endpoint(id: &str, direction: DeviceDirection, unit: u128) -> Device {
         id: id.into(),
         name: "USB Audio".into(),
         interface: InterfaceType::Unknown,
+        pipewire: None,
         alsa: None,
         wasapi: properties(unit).endpoint(direction),
         input: Ok(vec![layout]),
@@ -175,7 +176,10 @@ fn conversion_only_playback_rates_do_not_satisfy_the_project_rate() {
         )
     });
     host.devices[0].input = Ok(layouts.to_vec());
-    host.devices[1].output = Ok(super::playback_layouts(48_000, layouts.into_iter()));
+    host.devices[1].output = Ok(crate::devices::discovery::reported_rate_layouts(
+        48_000,
+        layouts.into_iter(),
+    ));
 
     let route = host.route("mic", "speakers", 96_000, CHANNELS);
 

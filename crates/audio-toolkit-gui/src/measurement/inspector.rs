@@ -31,16 +31,35 @@ impl MeasurementWorkspace {
         } else {
             "recording"
         };
+        let pipewire = recording.config().host == "PipeWire";
         let recording_fields = fields
             .table(
                 "Recording",
                 [
-                    ("Actual rate", audio_toolkit_plots::format_hz(rate as f32)),
+                    (
+                        if pipewire {
+                            "Stream rate"
+                        } else {
+                            "Actual rate"
+                        },
+                        audio_toolkit_plots::format_hz(rate as f32),
+                    ),
                     ("Host", recording.config().host.clone()),
                     ("Input device", streams.input.device_description.clone()),
                     ("Input channel", channel_label("Input", &input.channel)),
                 ],
             )
+            .when(pipewire, |table| {
+                table.child(
+                    div()
+                        .debug_selector(|| "pipewire-warning".into())
+                        .px(px(6.))
+                        .py(px(2.))
+                        .whitespace_normal()
+                        .text_color(rgb(THEME.plot.reference))
+                        .child("Unverified PipeWire route"),
+                )
+            })
             .when(input.reached_full_scale, |table| {
                 table.child(tooltip_label(
                     "clipping-warning",
@@ -85,8 +104,18 @@ impl MeasurementWorkspace {
                     ("Tail", format!("{} ms", settings.tail.as_millis())),
                 ],
             ))
-            .child(fields.stream("Input stream", &streams.input, input.samples.len()))
-            .child(fields.stream("Output stream", &streams.output, playback.samples.len()))
+            .child(fields.stream(
+                "Input stream",
+                &streams.input,
+                input.samples.len(),
+                pipewire,
+            ))
+            .child(fields.stream(
+                "Output stream",
+                &streams.output,
+                playback.samples.len(),
+                pipewire,
+            ))
             .when_some(streams.minimum_round_trip_frames, |s, frames| {
                 s.child(fields.table("Timing", [("Min. round trip", format!("{frames} frames"))]))
             })
@@ -163,7 +192,13 @@ impl InspectorFields {
         ]))
     }
 
-    fn stream(&self, title: &'static str, info: &StreamInfo, samples: usize) -> Div {
+    fn stream(
+        &self,
+        title: &'static str,
+        info: &StreamInfo,
+        samples: usize,
+        pipewire: bool,
+    ) -> Div {
         self.table(
             title,
             [
@@ -171,7 +206,11 @@ impl InspectorFields {
                 ("Channels", info.channels.to_string()),
                 ("Format", info.format.clone()),
                 (
-                    "Buffer",
+                    if pipewire {
+                        "Requested buffer"
+                    } else {
+                        "Buffer"
+                    },
                     info.buffer_frames
                         .map_or_else(|| "Unspecified".into(), |n| format!("{n} frames")),
                 ),

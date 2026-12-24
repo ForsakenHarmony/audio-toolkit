@@ -5,7 +5,7 @@ mod setup;
 mod tests;
 
 use audio_toolkit_analysis::{AnalysisError, Measurement, SweepAnalysis};
-use audio_toolkit_cpal::devices::Host;
+use audio_toolkit_cpal::devices::{Host, Route};
 use audio_toolkit_measurement::{
     CaptureControl, CaptureError, CaptureProgress, Progress, RecordedInput, SweepRecording,
 };
@@ -59,7 +59,8 @@ impl Job {
 
 #[derive(Default)]
 pub struct Project {
-    pub setup: Setup,
+    setup: Setup,
+    confirmed_pipewire: Option<(Setup, Route)>,
     #[cfg(test)]
     pub next_input: FakeInput,
     state: State,
@@ -212,6 +213,33 @@ impl Project {
         .into()
     }
 
+    pub fn confirm_pipewire(&mut self, route: Option<Route>) {
+        self.confirmed_pipewire = route.map(|route| (self.setup, route));
+    }
+
+    pub fn setup(&self) -> Setup {
+        self.setup
+    }
+
+    pub fn edit_setup(&mut self, edit: impl FnOnce(&mut Setup)) {
+        edit(&mut self.setup);
+        self.confirmed_pipewire
+            .take_if(|(setup, _)| *setup != self.setup);
+    }
+
+    pub fn pipewire_confirmed(&self, route: &Route) -> bool {
+        self.confirmed_pipewire
+            .as_ref()
+            .is_some_and(|(setup, selected)| self.setup == *setup && selected == route)
+    }
+
+    pub fn hardware_route(&self, hosts: &[Host]) -> Option<Route> {
+        self.setup
+            .route(hosts)
+            .ok()
+            .filter(|route| route.config.host != "PipeWire" || self.pipewire_confirmed(route))
+    }
+
     pub fn start(&mut self, hosts: &[Host]) -> Option<Job> {
         if self.busy() {
             return None;
@@ -224,7 +252,7 @@ impl Project {
                 (job.capture.control(), Job::Fake(job, self.setup))
             }
             Devices::Hardware(_) => {
-                let route = self.setup.route(hosts).ok()?;
+                let route = self.hardware_route(hosts)?;
                 let job = hardware::Job::new(self.setup, route);
                 (job.capture.control(), Job::Hardware(job))
             }
@@ -274,7 +302,10 @@ impl Project {
             Err(error) => {
                 self.state = match error {
                     Failure::Cancelled => State::Cancelled,
-                    Failure::Failed(reason) => State::Failed(reason),
+                    Failure::Failed(reason) => {
+                        self.confirm_pipewire(None);
+                        State::Failed(reason)
+                    }
                 };
                 None
             }
