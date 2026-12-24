@@ -121,9 +121,9 @@ impl Job {
             .with_input(self.input)
             .run(_wait);
         result.map_err(|error| {
-            Failure::from_capture(error, &context, Some(device_ids), |cause| {
+            Failure::from_capture(error, &context, Some(&device_ids), |cause| {
                 #[cfg(test)]
-                let cause = super::fake::cable_failure(cause);
+                let cause = super::fake::cable_failure(cause, &device_ids);
                 Report::hardware(&context, cause)
             })
         })

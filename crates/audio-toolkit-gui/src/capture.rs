@@ -43,7 +43,7 @@ impl Failure {
     fn from_capture<E>(
         error: CaptureError<E>,
         context: &str,
-        device_ids: Option<String>,
+        device_ids: Option<&str>,
         backend: impl FnOnce(E) -> Report,
     ) -> Self {
         let message = match error {

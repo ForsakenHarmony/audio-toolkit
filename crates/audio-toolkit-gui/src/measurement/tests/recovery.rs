@@ -104,12 +104,13 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
         let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
         let route = "CoreAudio · 44,100 Hz · Out 3 → In 2 · USB";
         assert!(alert.contains(&format!("Failed · {operation} · {route}")));
-        assert!(alert.contains("device ID usb-0"));
+        let selected = format!("device ID {}", first.config().input_device);
+        assert!(alert.contains(&selected));
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
             let details = project.capture_error().unwrap().details.as_deref().unwrap();
             assert!(details.contains(route));
-            assert!(details.contains("device ID usb-0"));
+            assert!(details.contains(&selected));
         });
 
         assert_alert_fits(&cx, window, &mut ui);
@@ -140,11 +141,6 @@ fn a_short_hardware_tail_identifies_the_selected_device_and_allows_retry() {
     let (mut cx, window, mut ui) = setup();
     ui.simulate_accessibility_activation();
     super::devices::select_hardware(&cx, &mut ui);
-    window
-        .update(&mut cx, |view, _, _| {
-            view.audio.hosts[0].devices[0].id = "usb-42".into();
-        })
-        .unwrap();
     let mut capture_with_prefill = |ui: &mut VisualTestContext| {
         window
             .update(&mut cx, |view, _, _| {

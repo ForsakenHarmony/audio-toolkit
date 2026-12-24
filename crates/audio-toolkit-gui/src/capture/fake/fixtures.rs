@@ -104,10 +104,13 @@ impl FakeInput {
 }
 
 // Translate the cable's two injection points to transport errors at the same stage.
-pub(in crate::capture) fn cable_failure(cause: FakeError) -> audio_toolkit_cpal::CpalError {
+pub(in crate::capture) fn cable_failure(
+    cause: FakeError,
+    device_ids: &str,
+) -> audio_toolkit_cpal::CpalError {
     use audio_toolkit_cpal::{devices::RouteError, CpalError, CpalFailure};
     CpalError {
-        configuration: "device ID usb-0".into(),
+        configuration: device_ids.into(),
         failure: match cause {
             FakeError::DelayTooLong => CpalFailure::Route(RouteError::Device("Input")),
             FakeError::BlockSize => CpalFailure::Timeout("input"),
