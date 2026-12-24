@@ -17,12 +17,20 @@ pub fn workspace_menus() -> Vec<Menu> {
     ]
 }
 
+pub fn default_window_size() -> Size<Pixels> {
+    size(px(1440.), px(900.))
+}
+
+pub fn minimum_window_size() -> Size<Pixels> {
+    size(px(1000.), px(610.))
+}
+
 pub fn open_main_window<V: Render + 'static>(
     cx: &mut App,
     extra_menus: Vec<Menu>,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+    let bounds = Bounds::centered(None, default_window_size(), cx);
 
     let opening = cx.open_window(
         WindowOptions {
@@ -39,7 +47,7 @@ pub fn open_main_window<V: Render + 'static>(
                 None
             },
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(1000.), px(610.))),
+            window_min_size: Some(minimum_window_size()),
             ..Default::default()
         },
         move |window, cx| cx.new(|entity_cx| build(window, entity_cx)),
