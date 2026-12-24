@@ -66,6 +66,8 @@ Run [`./scripts/warm-cargo-cache.sh`](scripts/warm-cargo-cache.sh) from any work
 
 After merges, run `./scripts/warm-cargo-cache.sh --update` to fetch and fast-forward to `origin/main` first. This works on Git `main` or with an empty, undescribed working change in a colocated jj checkout. Without `--update`, the script uses the current primary revision.
 
+If the primary revision predates the capture script, the warmer finishes the Cargo build and leaves any existing screenshot baseline untouched. Run `./scripts/capture-screenshots.sh` in the linked worktree to capture its own UI.
+
 ### Pruning the build cache
 
 The warmer uses [cargo-autoprune](https://github.com/s00d/cargo-autoprune) to remove stale artifacts from the primary checkout's `target/debug/` before building. It leaves release builds and other worktrees alone. If the remaining cache exceeds 10 GiB, the oldest build units go first. Set the budget with `--max-debug-gib N`. The build can grow beyond it again.

@@ -53,6 +53,12 @@ complete_capture() {
 }
 
 warm_screenshots() {
+    # A linked worktree can have newer tooling than the revision being warmed.
+    if [ ! -e ./scripts/capture-screenshots.sh ]; then
+        echo "Skipping screenshots. Primary revision $revision has no capture script." >&2
+        return 0
+    fi
+
     cache=$common/audio-toolkit-screenshots
     images="measurement-default measurement-minimum demo-default demo-minimum"
     mkdir -p "$cache"
