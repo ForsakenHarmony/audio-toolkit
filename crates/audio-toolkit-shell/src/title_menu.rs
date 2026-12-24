@@ -92,6 +92,10 @@ impl Menus {
         }
     }
 
+    pub(super) fn settings_open(&self) -> bool {
+        matches!(self.open, Some(Menu::Settings | Menu::AudioSettings))
+    }
+
     pub fn set(menus: &Entity<Self>, menu: Option<Menu>, window: &mut Window, cx: &mut App) {
         menus.update(cx, |state, cx| {
             if matches!(menu, Some(Menu::Device | Menu::AudioSettings)) {
@@ -101,7 +105,7 @@ impl Menus {
                 if state.open.is_none() {
                     state.previous = window.focused(cx);
                 }
-                if matches!(state.open, Some(Menu::Settings | Menu::AudioSettings))
+                if state.settings_open()
                     && matches!(menu, Some(Menu::Settings | Menu::AudioSettings))
                 {
                     window.focus(&state.settings_tabs, cx);
@@ -261,7 +265,7 @@ pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -
         .flex_col()
         .child(action(menus, name, RenameProject));
     let undo = if workspace.tiling().can_undo() {
-        action(menus, "Undo layout change", crate::UndoLayout)
+        action(menus, "Undo layout change", crate::Undo)
     } else {
         disabled_command("Undo layout change")
     };

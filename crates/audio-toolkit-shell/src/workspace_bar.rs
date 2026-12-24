@@ -61,7 +61,7 @@ struct Editing {
 
 gpui::actions!(
     chrome,
-    [RenameProject, RemoveLayout, UndoLayout, ResetLayout]
+    [RenameProject, RemoveLayout, OpenSettings, ResetLayout]
 );
 
 /// Applications provide the layouts and commands for their title bar.
@@ -97,7 +97,13 @@ pub trait WorkspaceHost: Host {
     ) -> crate::title_menu::AudioSetup;
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &RenameProject, window, cx| {
+        root.on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+            if !this.title().menus.read(cx).settings_open() {
+                this.clear_tile_interactions();
+                Menus::set(&this.title().menus, Some(Menu::Settings), window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &RenameProject, window, cx| {
             this.begin_rename(Rename::Project, window, cx);
         }))
         .on_action(cx.listener(|this, _: &RemoveLayout, window, cx| {
@@ -114,8 +120,22 @@ pub trait WorkspaceHost: Host {
             this.workspace_mut().remove();
             this.layout_changed(window, cx);
         }))
+    }
+
+    /// Install layout commands only when the workspace owns the keyboard.
+    fn bind_layout_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        if self.title().menus.read(cx).settings_open() {
+            return root;
+        }
+        root.when(self.tiling().can_redo(), |root| {
+            root.on_action(cx.listener(|this, _: &crate::Redo, _, cx| {
+                this.clear_tile_interactions();
+                this.tiling_mut().redo();
+                cx.notify();
+            }))
+        })
         .when(self.tiling().can_undo(), |root| {
-            root.on_action(cx.listener(|this, _: &UndoLayout, _, cx| {
+            root.on_action(cx.listener(|this, _: &crate::Undo, _, cx| {
                 this.clear_tile_interactions();
                 this.tiling_mut().undo();
                 cx.notify();

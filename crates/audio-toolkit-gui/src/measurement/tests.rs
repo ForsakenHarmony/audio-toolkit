@@ -124,7 +124,7 @@ fn menus_align_with_their_triggers_at_minimum_window_size() {
 fn tile_actions_and_layout_commands_edit_the_same_layout() {
     let (_cx, _window, mut ui) = single_tile();
     let full = ui.debug_bounds("pane-magnitude").unwrap().size;
-    assert!(!ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::Undo, cx)));
 
     click(&mut ui, "actions-magnitude");
     assert!(ui.debug_bounds("Maximize tile").is_none());
@@ -137,14 +137,14 @@ fn tile_actions_and_layout_commands_edit_the_same_layout() {
     ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
 
-    assert!(ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    assert!(ui.update(|window, cx| window.is_action_available(&shell::Undo, cx)));
     ui.dispatch_action(shell::ResetLayout);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
-    ui.dispatch_action(shell::UndoLayout);
+    ui.dispatch_action(shell::Undo);
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
     ui.simulate_keystrokes("ctrl-z");
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
-    assert!(!ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::Undo, cx)));
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn a_single_tile_can_be_copied_but_has_nowhere_to_move() {
     ui.simulate_mouse_up(edge, MouseButton::Left, copy);
 
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < pane.size.width);
-    ui.dispatch_action(shell::UndoLayout);
+    ui.dispatch_action(shell::Undo);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), pane);
 }
 
@@ -657,6 +657,11 @@ fn plot_ranges_are_local_to_each_layout_and_undoable() {
     click(&mut ui, "project-menu");
     click(&mut ui, "Undo layout change");
     assert_eq!(range(), 18.);
+    click(&mut ui, "layout-0");
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::Redo, cx)));
+    click(&mut ui, "layout-1");
+    ui.dispatch_action(shell::Redo);
+    assert_eq!(range(), 24.);
 }
 
 #[test]
@@ -1095,4 +1100,56 @@ fn docking_on_controls_uses_the_new_split_minimum_after_zoom() {
 
     let plot = ui.debug_bounds("pane-magnitude").unwrap();
     assert_eq!(plot.size.width, px(152. * 1.5));
+}
+
+#[test]
+fn settings_shortcut_replaces_audio_dropdown_and_preserves_a_running_sweep() {
+    let (cx, _, mut ui) = setup();
+    let shortcut = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    click(&mut ui, "project-rate");
+    ui.simulate_keystrokes(shortcut);
+    assert!(ui.debug_bounds("project-rate-option-1").is_none());
+    assert!(ui.debug_bounds("interface-scale").is_some());
+    click(&mut ui, "settings-audio");
+    ui.simulate_keystrokes(shortcut);
+    assert!(ui.debug_bounds("project-rate").is_some());
+    assert!(ui.debug_bounds("project-rate-option-1").is_none());
+    ui.simulate_keystrokes("escape");
+
+    click(&mut ui, "capture-sweep");
+    ui.simulate_keystrokes(shortcut);
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+}
+
+#[test]
+fn layout_redo_restores_a_split_and_a_new_edit_discards_redo() {
+    let (_, _, mut ui) = single_tile();
+    let full = ui.debug_bounds("pane-magnitude").unwrap().size;
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Duplicate to right");
+    let split = ui.debug_bounds("pane-magnitude").unwrap().size;
+    let redo = if cfg!(target_os = "macos") {
+        "cmd-shift-z"
+    } else {
+        "ctrl-y"
+    };
+    ui.simulate_keystrokes("ctrl-z");
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
+    ui.simulate_keystrokes(redo);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, split);
+    ui.simulate_keystrokes("ctrl-z");
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Close tile");
+    ui.simulate_keystrokes(redo);
+    assert!(ui.debug_bounds("pane-magnitude").is_none());
 }

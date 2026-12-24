@@ -1,20 +1,31 @@
 //! Native window and application menu setup.
-use crate::TITLE_BAR_HEIGHT;
+use crate::{workspace_bar::OpenSettings, TITLE_BAR_HEIGHT};
 use gpui::{prelude::*, *};
 
-actions!(
-    audio_toolkit,
-    [CloseWindow, Quit, Hide, HideOthers, ShowAll]
-);
+actions!(audio_toolkit, [CloseWindow, Quit]);
 
-pub fn workspace_menus() -> Vec<Menu> {
-    vec![
-        #[cfg(target_os = "macos")]
-        Menu::new("Layout").items([
-            MenuItem::action("Undo Layout Change", crate::UndoLayout),
-            MenuItem::action("Reset Layout", crate::ResetLayout),
-        ]),
-    ]
+struct WorkspaceKeys;
+impl Global for WorkspaceKeys {}
+
+fn bind_workspace_keys(cx: &mut App) {
+    if cx.has_global::<WorkspaceKeys>() {
+        return;
+    }
+    cx.set_global(WorkspaceKeys);
+    let workspace = Some("Workspace && !TitleMenu");
+    let settings = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
+    cx.bind_keys([
+        KeyBinding::new(settings, OpenSettings, None),
+        KeyBinding::new("cmd-z", crate::Undo, workspace),
+        KeyBinding::new("cmd-shift-z", crate::Redo, workspace),
+        KeyBinding::new("ctrl-z", crate::Undo, workspace),
+        KeyBinding::new("ctrl-y", crate::Redo, workspace),
+        KeyBinding::new("ctrl-shift-z", crate::Redo, workspace),
+    ]);
 }
 
 pub fn default_window_size() -> Size<Pixels> {
@@ -28,6 +39,7 @@ pub fn minimum_window_size() -> Size<Pixels> {
 /// Keep keyboard navigation working when a focused control disappears, such
 /// as Stop after a sweep or a dropdown in a header that became compact.
 pub fn workspace_focus<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> FocusHandle {
+    bind_workspace_keys(cx);
     let focus = cx.focus_handle();
     focus.focus(window, cx);
     cx.on_focus_lost(window, |_, window, cx| {
@@ -41,12 +53,21 @@ pub fn workspace_focus<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> 
     focus
 }
 
+pub fn open_workspace<V: Render + 'static>(
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
+) {
+    bind_workspace_keys(cx);
+    open_main_window(cx, build);
+}
+
 pub fn open_main_window<V: Render + 'static>(
     cx: &mut App,
-    extra_menus: Vec<Menu>,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
     crate::scale::InterfaceScale::load(cx);
+    // AppKit registers the window in the Window menu when GPUI first sets its title.
+    init_app(cx);
     let bounds = Bounds::centered(None, default_window_size(), cx);
 
     let opening = cx.open_window(
@@ -71,52 +92,22 @@ pub fn open_main_window<V: Render + 'static>(
     );
     cx.spawn(async move |cx| {
         opening.await.expect("failed to open window");
-        cx.update(|cx| init_app(cx, "Audio Toolkit", extra_menus));
+        cx.update(|cx| cx.activate(true));
     })
     .detach();
 }
 
-fn init_app(cx: &mut App, name: impl Into<SharedString>, extra_menus: Vec<Menu>) {
-    let name = name.into();
-
-    cx.activate(true);
+fn init_app(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
-    #[cfg(target_os = "macos")]
-    cx.on_action(|_: &Hide, cx| cx.hide());
-    #[cfg(target_os = "macos")]
-    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
-    #[cfg(target_os = "macos")]
-    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
     ]);
-    let mut menus = vec![
-        Menu {
-            name: name.clone(),
-            items: vec![
-                #[cfg(target_os = "macos")]
-                MenuItem::os_submenu("Services", SystemMenuType::Services),
-                #[cfg(target_os = "macos")]
-                MenuItem::separator(),
-                #[cfg(target_os = "macos")]
-                MenuItem::action(format!("Hide {}", name), Hide),
-                #[cfg(target_os = "macos")]
-                MenuItem::action("Hide Others", HideOthers),
-                #[cfg(target_os = "macos")]
-                MenuItem::action("Show All", ShowAll),
-                #[cfg(target_os = "macos")]
-                MenuItem::separator(),
-                MenuItem::action(format!("Quit {}", name), Quit),
-            ],
-            disabled: false,
-        },
-        Menu {
-            name: "File".into(),
-            items: vec![MenuItem::action("Close Window", CloseWindow)],
-            disabled: false,
-        },
-    ];
-    menus.extend(extra_menus);
-    cx.set_menus(menus);
+    #[cfg(target_os = "macos")]
+    crate::macos::install(cx, cx.has_global::<WorkspaceKeys>());
+    #[cfg(not(target_os = "macos"))]
+    cx.set_menus([
+        Menu::new("Audio Toolkit").items([MenuItem::action("Quit Audio Toolkit", Quit)]),
+        Menu::new("File").items([MenuItem::action("Close Window", CloseWindow)]),
+    ]);
 }

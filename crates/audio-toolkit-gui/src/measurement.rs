@@ -17,7 +17,7 @@ use audio_toolkit_measurement::Progress;
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
 use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
 use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
-use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Window};
+use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyDownEvent, Window};
 use pane::View;
 
 pub(crate) struct MeasurementWorkspace {
@@ -43,18 +43,6 @@ impl MeasurementWorkspace {
         let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
         window.set_window_title(&workspace.title());
         let focus = shell::workspace_focus(window, cx);
-        cx.bind_keys([
-            KeyBinding::new(
-                "cmd-z",
-                shell::UndoLayout,
-                Some("Measurement && !TitleMenu"),
-            ),
-            KeyBinding::new(
-                "ctrl-z",
-                shell::UndoLayout,
-                Some("Measurement && !TitleMenu"),
-            ),
-        ]);
 
         let project = Project::default();
         Self {
@@ -248,7 +236,8 @@ impl Render for MeasurementWorkspace {
             .when(
                 self.menu.is_none() && self.dropdown.is_none() && !self.title.is_editing(),
                 |root| {
-                    root.key_context("Measurement")
+                    self.bind_layout_actions(root, cx)
+                        .key_context("Workspace")
                         .on_key_down(cx.listener(Self::key_down))
                 },
             )

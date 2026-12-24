@@ -133,7 +133,7 @@ fn picker_changes_one_view_and_actions_address_the_clicked_copy() {
         .geometry(viewport(1100., 700.))
         .panes
         .contains(&original)));
-    ui.dispatch_action(crate::chrome::UndoLayout);
+    ui.dispatch_action(crate::chrome::Undo);
     assert_eq!(count(), 3);
     ui.dispatch_action(crate::chrome::ResetLayout);
     assert_eq!(count(), 1);
@@ -448,7 +448,7 @@ fn plot_undo_skips_no_ops_and_is_scoped_to_the_active_layout() {
     click(&mut ui, "layout-0");
     ui.simulate_keystrokes("ctrl-z");
     assert!(can_undo());
-    ui.dispatch_action(crate::chrome::UndoLayout);
+    ui.dispatch_action(crate::chrome::Undo);
     assert!(!can_undo());
 }
 

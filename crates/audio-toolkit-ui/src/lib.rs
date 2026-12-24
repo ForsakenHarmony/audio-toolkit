@@ -34,7 +34,7 @@ pub use field::{
 };
 pub use form::{form_body, Form};
 pub use gpui_base::init;
-pub use inline_editor::{utf16_prefix, EditorStyle, InlineEditor};
+pub use inline_editor::{edit, utf16_prefix, EditorStyle, InlineEditor};
 pub use navigation::Navigation;
 pub use popover::preview_popover;
 pub use popup_menu::{

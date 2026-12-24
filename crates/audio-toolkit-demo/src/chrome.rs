@@ -1,9 +1,9 @@
 mod footer;
 mod menus;
 
+pub(crate) use audio_toolkit_shell::{keycap, TitleBar};
 #[cfg(all(test, debug_assertions))]
-pub(crate) use audio_toolkit_shell::ResetLayout;
-pub(crate) use audio_toolkit_shell::{keycap, TitleBar, UndoLayout};
+pub(crate) use audio_toolkit_shell::{ResetLayout, Undo};
 pub(crate) use footer::footer;
 
 pub(crate) const CAPTURE_LIVE: &str = "Capture live";

@@ -362,3 +362,60 @@ fn settings_zoom_keeps_audio_and_dividers_at_the_pointer() {
     ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
     assert!((ui.debug_bounds("divider-Sidebar").unwrap().center().x - end.x).abs() <= px(1.));
 }
+
+#[test]
+fn settings_shortcut_replaces_a_popup_and_leaves_quick_audio_available() {
+    let (_cx, _window, mut ui) = setup();
+    click(&mut ui, "project-menu");
+    ui.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    });
+    assert!(ui.debug_bounds("Solo selected trace").is_none());
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "audio-device");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+    assert!(ui.debug_bounds("simulated-audio").is_some());
+}
+
+#[test]
+fn editor_actions_undo_and_redo_without_changing_the_layout() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "name-phase");
+    click(&mut ui, "pick-rta");
+    double_click(&mut ui, "project-menu");
+    assert!(!ui.update(|window, cx| window.is_action_available(&Undo, cx)));
+    ui.simulate_keystrokes("a b c");
+    ui.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z cmd-shift-z cmd-z"
+    } else {
+        "ctrl-z ctrl-y ctrl-z"
+    });
+    ui.simulate_keystrokes("enter");
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().workspace.project(), Some("ab")));
+    assert!(ui.debug_bounds("grip-rta").is_some());
+    ui.simulate_keystrokes("ctrl-z");
+    assert!(ui.debug_bounds("grip-phase").is_some());
+}
+
+#[test]
+fn editor_actions_share_selection_and_clipboard_with_the_keyboard() {
+    use audio_toolkit_ui::edit;
+    let (cx, window, mut ui) = setup();
+    double_click(&mut ui, "project-menu");
+    ui.simulate_keystrokes("m i c");
+    ui.dispatch_action(edit::SelectAll);
+    ui.dispatch_action(edit::Cut);
+    ui.dispatch_action(edit::Paste);
+    ui.simulate_keystrokes("shift-left");
+    ui.dispatch_action(edit::Copy);
+    ui.dispatch_action(edit::DeleteSelection);
+    ui.simulate_keystrokes("x");
+    ui.dispatch_action(edit::Paste);
+    ui.simulate_keystrokes("enter");
+
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().workspace.project(), Some("mixc")));
+    assert!(!ui.update(|window, cx| window.is_action_available(&edit::Paste, cx)));
+}

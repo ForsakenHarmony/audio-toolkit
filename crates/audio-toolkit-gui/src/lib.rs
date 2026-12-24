@@ -11,9 +11,5 @@ pub fn measurement_workspace(window: &mut Window, cx: &mut App) -> Entity<impl R
 }
 
 pub fn open_main_window(cx: &mut App) {
-    audio_toolkit_shell::open_main_window(
-        cx,
-        audio_toolkit_shell::workspace_menus(),
-        MeasurementWorkspace::new,
-    );
+    audio_toolkit_shell::open_workspace(cx, MeasurementWorkspace::new);
 }
