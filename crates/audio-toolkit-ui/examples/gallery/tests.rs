@@ -67,6 +67,9 @@ fn tab_saves_the_inline_edit_and_moves_to_the_menu() {
     assert!(ui.debug_bounds("Manual order").is_some());
     ui.simulate_resize(size(px(1440.), px(900.)));
     cx.run_until_parked();
+    assert!(ui.debug_bounds("Manual order").is_some());
+
+    click(&mut ui, "increment");
     assert!(ui.debug_bounds("Manual order").is_none());
 }
 

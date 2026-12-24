@@ -56,22 +56,12 @@ impl MeasurementWorkspace {
                 Some("Measurement && !TitleMenu"),
             ),
         ]);
-        shell::observe_window_resize(window, cx, |this, window, cx| {
-            this.audio.menu = None;
-            let dragging = this.tiling_mut().cancel_drag();
-            if dragging || this.menu.is_some() || this.dropdown.is_some() || this.drag.is_some() {
-                this.dismiss_menu();
-                window.focus(&this.focus, cx);
-                cx.notify();
-            }
-        })
-        .detach();
 
         let project = Project::default();
         Self {
             focus,
             workspace,
-            title: TitleBar::new(window, cx),
+            title: TitleBar::new(cx),
             menu: None,
             show_shortcuts: true,
             meters: cx.new(|cx| LevelMeters::new(&[project.setup.input], cx)),

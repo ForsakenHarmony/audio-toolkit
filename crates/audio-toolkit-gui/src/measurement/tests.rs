@@ -163,7 +163,7 @@ fn closing_the_last_tile_offers_the_measurement_views() {
 }
 
 #[test]
-fn settings_only_offer_relevant_shortcuts_and_resize_dismisses_the_menu() {
+fn settings_only_offer_relevant_shortcuts_and_stay_open_across_resizes() {
     let (cx, window, mut ui) = setup();
 
     click(&mut ui, "settings");
@@ -176,6 +176,8 @@ fn settings_only_offer_relevant_shortcuts_and_resize_dismisses_the_menu() {
     cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
     cx.run_until_parked();
 
+    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("Show status bar shortcuts").is_none());
     ui.simulate_keystrokes("enter");
     ui.simulate_event(gpui::KeyUpEvent {

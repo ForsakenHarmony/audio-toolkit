@@ -57,6 +57,8 @@ fn graph_menus_commit_and_cancel_without_moving_the_cursor() {
     );
     click(&mut ui, "range");
 
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::default_window_size());
+    cx.run_until_parked();
     ui.simulate_scale_factor_change(1.25);
     cx.run_until_parked();
 

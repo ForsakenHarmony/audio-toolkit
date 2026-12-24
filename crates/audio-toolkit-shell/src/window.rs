@@ -1,7 +1,6 @@
 //! Native window and application menu setup.
 use crate::TITLE_BAR_HEIGHT;
 use gpui::{prelude::*, *};
-use std::{cell::Cell, rc::Rc};
 
 actions!(
     audio_toolkit,
@@ -40,36 +39,6 @@ pub fn workspace_focus<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> 
     })
     .detach();
     focus
-}
-
-/// GPUI also reports moves and display scale changes through the bounds observer.
-/// Keep interactions active while the platform adjusts the viewport for a new scale.
-pub fn observe_window_resize<T: 'static>(
-    window: &mut Window,
-    cx: &Context<T>,
-    mut on_resize: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
-) -> Subscription {
-    let mut size = window.viewport_size();
-    let mut scale = window.scale_factor();
-    let changing_scale = Rc::new(Cell::new(false));
-    cx.observe_window_bounds(window, move |this, window, cx| {
-        let next = window.viewport_size();
-        let resized = next != size;
-        size = next;
-
-        if window.scale_factor() != scale {
-            scale = window.scale_factor();
-            // Windows can report the move before recalculating the client area.
-            // Treat both notifications as one display change until the next frame.
-            changing_scale.set(true);
-            let changing_scale = changing_scale.clone();
-            window.on_next_frame(move |_, _| changing_scale.set(false));
-        }
-
-        if resized && !changing_scale.get() {
-            on_resize(this, window, cx);
-        }
-    })
 }
 
 pub fn open_main_window<V: Render + 'static>(

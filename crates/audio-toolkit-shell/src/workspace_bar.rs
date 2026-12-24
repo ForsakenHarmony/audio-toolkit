@@ -22,8 +22,8 @@ pub struct TitleBar {
 }
 
 impl TitleBar {
-    pub fn new<H: WorkspaceHost>(window: &mut Window, cx: &mut Context<H>) -> Self {
-        let menus = cx.new(|cx| Menus::new(window, cx));
+    pub fn new<H: WorkspaceHost>(cx: &mut Context<H>) -> Self {
+        let menus = cx.new(Menus::new);
         cx.observe(&menus, |_, _, cx| cx.notify()).detach();
         cx.subscribe(
             &menus,

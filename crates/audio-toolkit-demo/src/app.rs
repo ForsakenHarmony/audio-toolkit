@@ -54,16 +54,6 @@ impl AudioToolkitApp {
         let focus_handle = audio_toolkit_shell::workspace_focus(window, cx);
         let workspace = demo_workspace();
         window.set_window_title(&workspace.title());
-        audio_toolkit_shell::observe_window_resize(window, cx, |this, window, cx| {
-            if this.menu.is_some() {
-                window.focus(&this.focus_handle, cx);
-            }
-            if this.dropdown.is_some() || this.menu.is_some() || this.tiling().dragging() {
-                this.clear_tile_interactions();
-                cx.notify();
-            }
-        })
-        .detach();
         Self {
             workspace,
             comparison: Rc::new(Comparison::default()),
@@ -71,7 +61,7 @@ impl AudioToolkitApp {
             history: crate::history::History::new(),
             menu: None,
             focus_handle,
-            title: chrome::TitleBar::new(window, cx),
+            title: chrome::TitleBar::new(cx),
             tree: crate::project::ProjectTree::default(),
             dropdown: None,
             drag: None,
