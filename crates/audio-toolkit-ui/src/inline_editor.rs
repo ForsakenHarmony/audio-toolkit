@@ -67,6 +67,7 @@ pub mod edit {
 
 #[derive(Default)]
 struct History {
+    pending: Option<Snapshot>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
 }
@@ -253,7 +254,10 @@ impl InlineEditor {
     }
 
     fn replace(&mut self, range: Option<Range<usize>>, text: &str) -> Range<usize> {
-        let composing = self.composing();
+        // The first marked text can equal the selection before the IME converts it.
+        if self.history.pending.is_none() {
+            self.history.pending = Some(self.snapshot());
+        }
         let range = range
             .map(|r| self.to_bytes(r))
             .or(self.marked.take())
@@ -262,19 +266,25 @@ impl InlineEditor {
             + self.text[range.end..].encode_utf16().count();
         let clean = text.replace(['\n', '\r'], " ");
         let inserted = utf16_prefix(&clean, self.max_utf16.saturating_sub(remaining));
-        // A marked IME composition is a single edit, including its final commit.
-        if !composing && &self.text[range.clone()] != inserted {
-            if self.history.undo.len() == 100 {
-                self.history.undo.remove(0);
-            }
-            self.history.undo.push(self.snapshot());
-            self.history.redo.clear();
-        }
         let start = range.start;
         self.text.replace_range(range, inserted);
         self.caret = start + inserted.len();
         self.anchor = self.caret;
         start..self.caret
+    }
+
+    fn finish_edit(&mut self) {
+        self.marked = None;
+        let Some(previous) = self.history.pending.take() else {
+            return;
+        };
+        if previous.text != self.text {
+            if self.history.undo.len() == 100 {
+                self.history.undo.remove(0);
+            }
+            self.history.undo.push(previous);
+            self.history.redo.clear();
+        }
     }
 }
 
@@ -308,7 +318,7 @@ impl EntityInputHandler for InlineEditor {
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.marked = None;
+        self.finish_edit();
         cx.notify();
     }
 
@@ -320,6 +330,7 @@ impl EntityInputHandler for InlineEditor {
         cx: &mut Context<Self>,
     ) {
         self.replace(range, text);
+        self.finish_edit();
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -338,7 +349,11 @@ impl EntityInputHandler for InlineEditor {
             self.anchor = inserted.start + utf16_prefix(marked, selection.start).len();
             self.caret = inserted.start + utf16_prefix(marked, selection.end).len();
         }
-        self.marked = (!inserted.is_empty()).then_some(inserted);
+        if inserted.is_empty() {
+            self.finish_edit();
+        } else {
+            self.marked = Some(inserted);
+        }
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -542,5 +557,29 @@ mod tests {
         assert_eq!(utf16_prefix(text, 2), "A");
         assert_eq!(utf16_prefix(text, 3), "A𝄞");
         assert_eq!(utf16_prefix(text, 5), text);
+    }
+
+    #[test]
+    fn ime_conversion_is_one_edit_even_if_the_first_mark_matches_the_selection() {
+        let mut cx = gpui::TestAppContext::single();
+        let editor = cx.add_window(|_, cx| {
+            InlineEditor::new("editor", "Name", "かな", EditorStyle::Number, 40, cx)
+        });
+        editor
+            .update(&mut cx, |editor, window, cx| {
+                editor.replace_and_mark_text_in_range(None, "かな", None, window, cx);
+                editor.replace_and_mark_text_in_range(None, "仮名", None, window, cx);
+                editor.unmark_text(window, cx);
+
+                editor.undo(&edit::Undo, window, cx);
+                assert_eq!(editor.text(), "かな");
+                assert_eq!(editor.selection(), 0.."かな".len());
+
+                editor.replace_and_mark_text_in_range(None, "仮名", None, window, cx);
+                editor.replace_text_in_range(None, "かな", window, cx);
+                editor.redo(&edit::Redo, window, cx);
+                assert_eq!(editor.text(), "仮名");
+            })
+            .unwrap();
     }
 }

@@ -127,6 +127,7 @@ impl AudioToolkitApp {
 
     pub(crate) fn clear_tile_interactions(&mut self) {
         self.tiling_mut().cancel_drag();
+        self.drag = None;
         self.menu = None;
         self.dropdown = None;
     }

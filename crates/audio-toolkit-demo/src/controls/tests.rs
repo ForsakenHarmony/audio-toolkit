@@ -382,3 +382,21 @@ fn tab_from_a_partly_scrolled_section_reveals_the_next_field() {
     ui.simulate_keystrokes("down");
     assert!(ui.debug_bounds("smooth-option-0").is_some());
 }
+
+#[test]
+fn settings_shortcut_cancels_pending_delay_edit_and_keeps_keyboard_focus() {
+    let (_cx, _window, mut ui) = setup();
+    let delay = ui.debug_bounds("delay").unwrap().center();
+    ui.simulate_mouse_down(delay, MouseButton::Left, Default::default());
+    ui.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    });
+    ui.simulate_mouse_up(delay, MouseButton::Left, Default::default());
+
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    assert!(ui.debug_bounds("delay-editor").is_none());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+}
