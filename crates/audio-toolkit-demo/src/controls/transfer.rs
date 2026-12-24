@@ -3,7 +3,7 @@ use crate::{comparison::signed, AudioToolkitApp};
 use audio_toolkit_audio_ui::meter_scale;
 use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::DropdownHost;
-use audio_toolkit_ui::{field, form_body, shortcut_button, Dropdown};
+use audio_toolkit_ui::{field, scrollable_form, shortcut_button, Dropdown};
 use gpui::{div, prelude::*, rgb, Context, Div, Window};
 
 const INPUTS: &[&str] = &["Mic 1 · On-axis", "Mic 2 · 30°", "Mic 3 · Front"];
@@ -22,8 +22,7 @@ impl AudioToolkitApp {
         let live = c.trace(0);
         let delay = live.delay;
         let offset = live.arrival - delay;
-        form_body()
-            .id("transfer-fields")
+        scrollable_form("transfer-fields")
             .child(
                 spacing
                     .group()
@@ -112,7 +111,6 @@ impl AudioToolkitApp {
                     })
                     .mt(ui(spacing.gap * 2.)),
             )
-            .map(audio_toolkit_ui::scrollable)
     }
 
     fn field(

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::AudioToolkitApp;
 use audio_toolkit_theme::ui;
-use audio_toolkit_ui::{caption_row, field, form_body, slider_field, Linear, Slider};
+use audio_toolkit_ui::{caption_row, field, scrollable_form, slider_field, Linear, Slider};
 use gpui::{prelude::*, Context, Window};
 
 impl AudioToolkitApp {
@@ -19,39 +19,36 @@ impl AudioToolkitApp {
         });
         let noise = audio_toolkit_ui::switch("noise", "Pink noise · OUT 1", on)
             .on_change(move |_, event, window, cx| toggle(event, window, cx));
-        form_body()
-            .id("live-fields")
-            .child(
-                spacing
-                    .group()
-                    .gap(ui(spacing.gap))
-                    .child(field(
-                        "All views",
-                        button("pause", if t.paused { "Resume" } else { "Pause" })
-                            .disabled(!on)
-                            .aria_keyshortcuts("Space")
-                            .w(ui(61.))
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(crate::chrome::TogglePause), cx)
-                            }),
-                    ))
-                    .child(field("Pink noise · OUT 1", noise))
-                    .child(slider_field(
-                        "Level",
-                        self.level_slider(cx),
-                        format!("{} dBFS", t.level),
-                    ))
-                    .child(
-                        caption_row()
-                            .child(if t.fade < 1. {
-                                format!("Fade in · {:.0}%", t.fade * 100.)
-                            } else {
-                                "Fade in · 1 s".into()
-                            })
-                            .child("Max −6 dBFS"),
-                    ),
-            )
-            .map(audio_toolkit_ui::scrollable)
+        scrollable_form("live-fields").child(
+            spacing
+                .group()
+                .gap(ui(spacing.gap))
+                .child(field(
+                    "All views",
+                    button("pause", if t.paused { "Resume" } else { "Pause" })
+                        .disabled(!on)
+                        .aria_keyshortcuts("Space")
+                        .w(ui(61.))
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::chrome::TogglePause), cx)
+                        }),
+                ))
+                .child(field("Pink noise · OUT 1", noise))
+                .child(slider_field(
+                    "Level",
+                    self.level_slider(cx),
+                    format!("{} dBFS", t.level),
+                ))
+                .child(
+                    caption_row()
+                        .child(if t.fade < 1. {
+                            format!("Fade in · {:.0}%", t.fade * 100.)
+                        } else {
+                            "Fade in · 1 s".into()
+                        })
+                        .child("Max −6 dBFS"),
+                ),
+        )
     }
 
     pub(super) fn set_output_level(&mut self, value: f32) {

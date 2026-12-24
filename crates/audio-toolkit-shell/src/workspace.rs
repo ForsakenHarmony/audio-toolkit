@@ -5,7 +5,10 @@ use audio_toolkit_tiling::{Layout, Pane, Rect, Tiling, Viewport};
 /// usual plot minimum. The divider can still be moved independently.
 pub fn controls_divider(viewport: Viewport, bounds: Rect) -> f32 {
     let controls = (viewport.width * 0.2).clamp(249., 310.);
-    (bounds.w - controls).max(350.).min(bounds.w - 218.)
+    (bounds.w - controls)
+        .max(350.)
+        .min(bounds.w - 218.)
+        .max(204.)
 }
 
 pub struct Workspace<P: Pane> {

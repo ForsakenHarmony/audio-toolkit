@@ -4,7 +4,7 @@ use crate::{
     title_bar, WorkspaceHost,
 };
 use audio_toolkit_theme::{ui, THEME};
-use audio_toolkit_ui::{button, dropdown_field, field, row, switch, Dropdown, Form};
+use audio_toolkit_ui::{button, dropdown_field, field, row, switch, Dropdown, Form, Navigation};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Div, Window};
 
 /// The same live controls appear in the device dropdown and in Settings.
@@ -42,6 +42,8 @@ pub(crate) fn dialog<H: WorkspaceHost>(
 ) -> Div {
     let title = host.title();
     let form = Form::for_window(window);
+    let tabs = &title.menus.read(cx).settings_tabs;
+    let focused = tabs.is_focused(window) && window.last_input_was_keyboard();
     let tab = |id: &'static str, label: &'static str, target| {
         let active = page == target;
         let menus = title.menus.clone();
@@ -51,9 +53,8 @@ pub(crate) fn dialog<H: WorkspaceHost>(
             .role(gpui::Role::Tab)
             .aria_label(label)
             .aria_selected(active)
-            .focusable()
-            .tab_stop(true)
-            .focus_visible(|s| s.bg(rgb(THEME.colors.hover)))
+            .when(active, |s| s.aria_active_descendant())
+            .when(active && focused, |s| s.bg(rgb(THEME.colors.focus())))
             .h(ui(19.))
             .when(!active, |s| {
                 s.cursor_pointer().hover(|s| s.bg(rgb(THEME.colors.raised)))
@@ -64,6 +65,7 @@ pub(crate) fn dialog<H: WorkspaceHost>(
                 }
             })
     };
+    let pages = title.menus.clone();
     let header = row()
         .h(ui(27.))
         .px(ui(8.))
@@ -81,6 +83,21 @@ pub(crate) fn dialog<H: WorkspaceHost>(
             row()
                 .id("settings-tabs")
                 .role(gpui::Role::TabList)
+                .track_focus(tabs)
+                .on_key_down(move |event, window, cx| {
+                    let choices = [Menu::Settings, Menu::AudioSettings];
+                    let index = usize::from(page == Menu::AudioSettings);
+                    if let Some(next) = Navigation::Tabs.next_highlight(
+                        &event.keystroke.key,
+                        Some(index),
+                        choices.len(),
+                    ) {
+                        if next != index {
+                            Menus::set(&pages, Some(choices[next]), window, cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                })
                 .gap(ui(2.))
                 .rounded(ui(THEME.radius.control))
                 .bg(rgb(THEME.colors.subtle))

@@ -745,21 +745,23 @@ fn the_painted_cursor_follows_clicks_across_display_scales() {
     }
 }
 
-// GPUI may put a pane with rounded corners in its own layer.
 fn cursor_x(scene: &gpui::Scene) -> Option<f32> {
     let color = gpui::rgba(audio_toolkit_theme::THEME.plot.cursor_rgba).into();
-    scene
-        .quads
-        .iter()
-        .find(|quad| quad.background.as_solid() == Some(color))
-        .map(|quad| quad.bounds.center().x.0)
-        .or_else(|| {
-            scene
-                .layers
-                .frames
-                .iter()
-                .find_map(|layer| cursor_x(layer.content.scene()?))
-        })
+    find_quad(scene, |q| q.background.as_solid() == Some(color)).map(|q| q.bounds.center().x.0)
+}
+
+// GPUI may put a pane with rounded corners in its own layer.
+fn find_quad(
+    scene: &gpui::Scene,
+    matches: impl Fn(&gpui::Quad) -> bool + Copy,
+) -> Option<&gpui::Quad> {
+    scene.quads.iter().find(|q| matches(q)).or_else(|| {
+        scene
+            .layers
+            .frames
+            .iter()
+            .find_map(|layer| find_quad(layer.content.scene()?, matches))
+    })
 }
 
 #[test]
@@ -877,4 +879,60 @@ fn settings_scale_survives_display_changes_and_keeps_stop_reachable() {
     click(&mut ui, "stop");
     finish_capture(&cx);
     assert!(ui.debug_bounds("stop").is_none());
+}
+
+#[test]
+fn settings_tabs_keep_keyboard_focus_when_switching_pages() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "settings");
+    ui.simulate_keystrokes("tab right");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("audio-host").is_some());
+    ui.simulate_keystrokes("left");
+    assert!(ui.debug_bounds("interface-scale").is_some());
+
+    ui.simulate_keystrokes("right tab down");
+    assert!(ui.debug_bounds("audio-host-option-0").is_some());
+}
+
+#[test]
+fn zoomed_docking_preserves_room_for_both_plots() {
+    let (_, _, mut ui) = setup();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    let copy = gpui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let left = gpui::MouseButton::Left;
+    for _ in 0..2 {
+        let start = ui.debug_bounds("grip-project").unwrap().center();
+        ui.simulate_mouse_down(start, left, copy);
+        ui.simulate_mouse_move(start + gpui::point(px(12.), px(0.)), left, copy);
+        let end = ui.debug_bounds("dock-Outer(Left)").unwrap().center();
+        ui.simulate_mouse_move(end, left, copy);
+        ui.simulate_mouse_up(end, left, copy);
+        let impulse = ui.debug_bounds("pane-impulse").unwrap();
+        // The zero line spans the whole impulse plot, even without a recording.
+        assert!(
+            ui.update(|window, _| {
+                let color = gpui::rgb(audio_toolkit_theme::THEME.colors.outline).into();
+                let scale = window.scale_factor();
+                find_quad(window.painted_scene(), |q| {
+                    q.background.as_solid() == Some(color)
+                        && q.bounds.size.width.0 >= 80. * 1.5 * scale
+                        && q.bounds.center().y.0 > impulse.top().scale(scale).0
+                        && q.bounds.center().y.0 < impulse.bottom().scale(scale).0
+                })
+                .is_some()
+            }),
+            "Impulse bounds {impulse:?}"
+        );
+    }
 }

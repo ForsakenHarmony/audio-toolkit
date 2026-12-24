@@ -15,6 +15,7 @@ mod popover;
 mod popup_menu;
 mod scale;
 mod scroll;
+mod scrollable_form;
 mod slider;
 mod swatch;
 mod switch;
@@ -38,6 +39,7 @@ pub use popup_menu::{
 };
 pub use scale::{Linear, Logarithmic, Scale};
 pub use scroll::{scrollable, tracked_scrollable};
+pub use scrollable_form::scrollable_form;
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;

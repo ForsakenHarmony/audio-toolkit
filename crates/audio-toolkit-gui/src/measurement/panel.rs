@@ -8,8 +8,8 @@ use audio_toolkit_measurement::Sweep;
 use audio_toolkit_theme::ui;
 use audio_toolkit_tiling::{DropdownHost, TileId};
 use audio_toolkit_ui::{
-    action_button, caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form,
-    Linear, Slider,
+    action_button, caption_row, field, scrollable_form, shortcut_button, slider_field, Dropdown,
+    Form, Linear, Slider,
 };
 use gpui::{prelude::*, Context, Div, Window};
 
@@ -152,8 +152,7 @@ impl MeasurementWorkspace {
             }
         }));
 
-        form_body()
-            .id("capture-fields")
+        scrollable_form("capture-fields")
             .child(routing)
             .child(form.heading("Stimulus"))
             .child(stimulus)
@@ -174,6 +173,5 @@ impl MeasurementWorkspace {
                     "Confirm in Audio setup"
                 }))
             })
-            .map(audio_toolkit_ui::scrollable)
     }
 }

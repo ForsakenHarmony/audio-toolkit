@@ -238,3 +238,36 @@ fn escape_restores_the_original_level_after_dragging_beyond_the_track() {
     ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
     assert_eq!(level(), initial);
 }
+
+#[test]
+fn tab_reveals_transfer_controls_at_maximum_zoom() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
+    cx.run_until_parked();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+        "align",
+    ] {
+        click(&mut ui, id);
+    }
+    let pane = ui.debug_bounds("pane-transfer").unwrap();
+    for (key, id) in [
+        ("tab", "avg"),
+        ("tab", "smooth"),
+        ("tab", "capture"),
+        ("shift-tab", "smooth"),
+        ("shift-tab", "avg"),
+        ("shift-tab", "align"),
+    ] {
+        ui.simulate_keystrokes(key);
+        let field = ui.debug_bounds(id).unwrap();
+        assert!(
+            field.top() >= pane.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT * 1.5)
+                && field.bottom() <= pane.bottom(),
+            "{id}: {field:?} {pane:?}"
+        );
+    }
+}

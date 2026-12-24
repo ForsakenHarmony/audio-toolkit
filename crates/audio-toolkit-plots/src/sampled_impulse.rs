@@ -51,15 +51,18 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
             let zoom = audio_toolkit_theme::interface_scale(window);
             let width = f32::from(bounds.size.width / zoom);
             let height = f32::from(bounds.size.height / zoom);
-            if width < 160. || height < 76. {
+            if width < 80. || height < 76. {
                 return;
             }
 
             let at = |x, y| bounds.origin + point(px(x), px(y)) * zoom;
             // Leave room for amplitude labels even when a peak arrives at time zero.
-            let left = 56.;
-            let span = (width - left - 28.).floor();
-            let ticks = if span < 285. {
+            let compact = width < 160.;
+            let left = if compact { 36. } else { 56. };
+            let span = (width - left - if compact { 8. } else { 28. }).floor();
+            let ticks = if compact {
+                1
+            } else if span < 285. {
                 2
             } else if ((duration_s * 1000.).round() as u32).is_multiple_of(5) {
                 5
@@ -105,11 +108,18 @@ pub fn sampled_impulse(duration_s: f64, traces: Vec<SampledImpulse>) -> impl Int
             fade_edges(plot, window);
 
             for tick in 0..=ticks {
+                if compact && tick == 0 {
+                    continue;
+                }
                 let seconds = duration_s * tick as f64 / ticks as f64;
                 let text = label(window, format!("{seconds:.3} s"), THEME.colors.caption);
                 let _ = text.paint(
                     at(
-                        tick_x(tick) - f32::from(text.width / zoom) / 2.,
+                        if compact {
+                            width - 8. - f32::from(text.width / zoom)
+                        } else {
+                            tick_x(tick) - f32::from(text.width / zoom) / 2.
+                        },
                         height - 10. - THEME.font.plot_line / 2.,
                     ),
                     px(THEME.font.plot_line) * zoom,

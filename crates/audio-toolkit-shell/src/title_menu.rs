@@ -24,6 +24,7 @@ pub enum Menu {
 pub struct Menus {
     open: Option<Menu>,
     focus: FocusHandle,
+    settings_tabs: FocusHandle,
     previous: Option<FocusHandle>,
 }
 
@@ -84,6 +85,7 @@ impl Menus {
         Self {
             open: None,
             focus: cx.focus_handle(),
+            settings_tabs: cx.focus_handle().tab_stop(true),
             previous: None,
         }
     }
@@ -97,7 +99,13 @@ impl Menus {
                 if state.open.is_none() {
                     state.previous = window.focused(cx);
                 }
-                window.focus(&state.focus, cx);
+                if matches!(state.open, Some(Menu::Settings | Menu::AudioSettings))
+                    && matches!(menu, Some(Menu::Settings | Menu::AudioSettings))
+                {
+                    window.focus(&state.settings_tabs, cx);
+                } else {
+                    window.focus(&state.focus, cx);
+                }
             } else if let Some(previous) = state.previous.take() {
                 window.focus(&previous, cx);
             }
