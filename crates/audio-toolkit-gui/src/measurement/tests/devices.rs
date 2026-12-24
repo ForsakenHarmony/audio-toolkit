@@ -1,7 +1,17 @@
 use super::*;
 use crate::capture::{Devices, Hardware};
 
-fn select_hardware(cx: &TestAppContext, ui: &mut VisualTestContext) {
+pub(super) fn select_test_cable(ui: &mut VisualTestContext) {
+    click(ui, "capture-audio-setup");
+    click(ui, "project-rate");
+    click(ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
+    for id in ["input", "input-option-1", "output", "output-option-2"] {
+        click(ui, id);
+    }
+}
+
+pub(super) fn select_hardware(cx: &TestAppContext, ui: &mut VisualTestContext) {
     click(ui, "capture-audio-setup");
     cx.run_until_parked();
     click(ui, "audio-host");
@@ -46,22 +56,47 @@ fn a_valid_hardware_route_needs_no_extra_status_row() {
 }
 
 #[test]
-fn hardware_routing_never_runs_the_fake_sweep() {
+fn hardware_sweep_requires_a_click_and_uses_the_selected_channels_and_rate() {
     let (cx, window, mut ui) = setup();
     select_hardware(&cx, &mut ui);
     assert!(ui.debug_bounds("shortcut-C").is_none());
 
     ui.simulate_keystrokes("c");
-    click(&mut ui, "output");
-    ui.simulate_keystrokes("end enter");
+    finish_capture(&cx);
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Idle"
+    );
+
+    select_test_cable(&mut ui);
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
     cx.read(|cx| {
         let project = &window.read(cx).unwrap().project;
-        assert!(project.measurement().is_none());
-        assert_eq!(project.status(), "Idle");
+        assert_eq!(project.status(), "Complete");
+        let measurement = project.measurement().unwrap();
+        let recording = measurement.source();
+        assert_eq!(recording.config().host, "CoreAudio");
+        assert_eq!(recording.config().input_device, "USB");
+        assert_eq!(recording.config().output_device, "USB");
+        assert_eq!(recording.streams().input.rate_hz, 44_100);
+        assert_eq!(recording.streams().output.channels, 4);
+        assert_eq!(recording.inputs().len(), 1);
+        assert_eq!(recording.inputs()[0].channel.index, 1);
+        assert_eq!(recording.playback().output.index, 2);
+        assert_eq!(recording.inputs()[0].samples.len(), 246_960);
+        assert_eq!(recording.playback().samples.len(), 246_960);
+        assert!((measurement.impulse_peak().unwrap().seconds - 0.01).abs() < 0.00003);
     });
+    for id in [
+        "sweep-1",
+        "magnitude-sweep-1",
+        "impulse-sweep-1",
+        "Output 3 → Input 2",
+    ] {
+        assert!(ui.debug_bounds(id).is_some(), "missing {id}");
+    }
     click(&mut ui, "capture-audio-setup");
     click(&mut ui, "audio-host");
     click(&mut ui, "audio-host-option-0");
@@ -70,7 +105,14 @@ fn hardware_routing_never_runs_the_fake_sweep() {
     assert!(ui.debug_bounds("shortcut-C").is_some());
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
-    assert!(ui.debug_bounds("magnitude").is_some());
+    assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert_eq!(project.sweeps().len(), 2);
+        let recording = project.measurement().unwrap().source();
+        assert_eq!(recording.config().host, "Fake audio");
+        assert_eq!(recording.config().rate_hz, 44_100);
+    });
 }
 
 #[test]
@@ -167,11 +209,8 @@ fn host_options_paint_above_the_audio_setup_fields() {
     assert_eq!(background, Some(gpui::rgb(selected).into()));
 }
 
-#[test]
-fn unavailable_pair_keeps_both_channel_selectors() {
-    let (cx, window, mut ui) = setup();
-
-    click(&mut ui, "audio-device");
+pub(super) fn select_separate_devices(cx: &TestAppContext, ui: &mut VisualTestContext) {
+    click(ui, "audio-device");
     cx.run_until_parked();
     for id in [
         "audio-host",
@@ -181,9 +220,16 @@ fn unavailable_pair_keeps_both_channel_selectors() {
         "output-device",
         "output-device-option-1",
     ] {
-        click(&mut ui, id);
+        click(ui, id);
     }
     ui.simulate_keystrokes("escape");
+}
+
+#[test]
+fn unavailable_pair_keeps_both_channel_selectors() {
+    let (cx, window, mut ui) = setup();
+
+    select_separate_devices(&cx, &mut ui);
     for id in ["input", "input-option-1", "output", "output-option-1"] {
         click(&mut ui, id);
     }
@@ -198,7 +244,7 @@ fn unavailable_pair_keeps_both_channel_selectors() {
 
 #[test]
 fn changing_rate_rechecks_the_chosen_channel_without_replacing_it() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
 
     select_hardware(&cx, &mut ui);
     click(&mut ui, "output");
@@ -209,6 +255,11 @@ fn changing_rate_rechecks_the_chosen_channel_without_replacing_it() {
     ui.simulate_keystrokes("escape");
 
     assert!(ui.debug_bounds("route-unavailable").is_some());
+    click(&mut ui, "capture-sweep");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Idle"
+    );
 
     click(&mut ui, "output");
     click(&mut ui, "output-option-0");
@@ -517,4 +568,49 @@ fn audio_setup_explains_unverified_devices_until_rescan() {
         cx.run_until_parked();
         assert!(ui.debug_bounds("setup-route-error").is_none());
     }
+}
+
+#[test]
+fn first_hardware_sweep_can_be_stopped_from_the_footer_with_capture_hidden() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        select_hardware(&cx, &mut ui);
+
+        let tile = ui.debug_bounds("pane-capture").unwrap();
+        let action = ui.debug_bounds("capture-sweep").unwrap();
+        assert!(action.bottom() <= tile.bottom());
+        assert!(ui.debug_bounds("meter-1").unwrap().bottom() < action.top());
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_some());
+        click(&mut ui, "actions-capture");
+        click(&mut ui, "Close tile");
+        assert!(ui.debug_bounds("pane-capture").is_none());
+        assert!(ui.debug_bounds("capture-activity").is_some());
+
+        click(&mut ui, "stop");
+        finish_capture(&cx);
+
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            assert_eq!(project.status(), "Cancelled");
+            assert!(project.sweeps().is_empty());
+        });
+    }
+}
+
+#[test]
+fn a_rescan_blocks_capture_on_the_old_device_list() {
+    let (mut cx, window, mut ui) = setup();
+    select_hardware(&cx, &mut ui);
+    start_delayed_rescan(&mut cx, window);
+    cx.run_until_parked();
+
+    click(&mut ui, "capture-sweep");
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.status()),
+        "Idle"
+    );
 }

@@ -18,6 +18,7 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
     let device = |id: &str, input, output| Device {
         name: id.into(),
         id: id.into(),
+        alsa: None,
         wasapi: None,
         interface: InterfaceType::Usb,
         input: Ok(input),
@@ -28,8 +29,8 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
             "CoreAudio",
             vec![device(
                 "USB",
-                vec![layout(1, 44_100), layout(1, 48_000)],
-                vec![layout(1, 44_100), layout(16, 48_000)],
+                vec![layout(2, 44_100), layout(1, 48_000)],
+                vec![layout(4, 44_100), layout(16, 48_000)],
             )],
         ),
         Host::new(

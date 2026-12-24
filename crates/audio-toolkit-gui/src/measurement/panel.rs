@@ -7,7 +7,8 @@ use crate::capture::{Devices, Setup};
 use audio_toolkit_measurement::Sweep;
 use audio_toolkit_tiling::{DropdownHost, TileId};
 use audio_toolkit_ui::{
-    caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form, Linear, Slider,
+    action_button, caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form,
+    Linear, Slider,
 };
 use gpui::{prelude::*, px, Context, Div, Window};
 
@@ -128,9 +129,14 @@ impl MeasurementWorkspace {
         let can_stop = self.project.can_stop();
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
+        } else if fake {
+            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(self.project.busy())
         } else {
-            shortcut_button("capture-sweep", "Capture sweep", "C")
-                .disabled(!fake || self.project.busy())
+            action_button("capture-sweep", "Capture sweep").disabled(
+                self.project.busy()
+                    || self.audio.scanning_hardware(setup)
+                    || setup.route(&self.audio.hosts).is_err(),
+            )
         }
         .on_click(cx.listener(move |this, click: &gpui::ClickEvent, _, cx| {
             // The first click swaps the action under the pointer.
@@ -149,17 +155,16 @@ impl MeasurementWorkspace {
             .child(routing)
             .child(form.heading("Stimulus"))
             .child(stimulus)
-            .when(fake, |body| body.child(self.meters.clone()))
+            .child(self.meters.clone())
             .child(action.mt(px(form.gap * 2.)))
-            .child(
-                caption_row()
-                    .mt(px(form.gap))
-                    .when(fake, |row| {
-                        row.child(format!("Delay · {} ms", Setup::DELAY_MS))
-                            .child("Fake audio")
-                    })
-                    .when(!fake, |row| row.child("Hardware capture unavailable")),
-            )
+            .when(fake, |body| {
+                body.child(
+                    caption_row()
+                        .mt(px(form.gap))
+                        .child(format!("Delay · {} ms", Setup::DELAY_MS))
+                        .child("Fake audio"),
+                )
+            })
             .map(audio_toolkit_ui::scrollable)
     }
 }

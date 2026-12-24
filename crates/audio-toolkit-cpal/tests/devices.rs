@@ -16,6 +16,7 @@ fn device(id: &str) -> Device {
     Device {
         id: id.into(),
         name: "USB Audio".into(),
+        alsa: Some(Default::default()),
         wasapi: None,
         interface: InterfaceType::Usb,
         input: Ok(vec![stereo()]),
@@ -109,14 +110,17 @@ fn matching_names_and_rates_never_identify_hardware_or_turn_render_into_capture(
 }
 
 #[test]
-fn shared_uid_does_not_prove_a_physical_device() {
-    let mut device = device("uid");
-    device.interface = InterfaceType::Unknown;
-    let host = Host::new("CoreAudio", vec![device]);
+fn a_shared_core_audio_uid_accepts_intentional_loopbacks_and_unknown_device_types() {
+    for interface in [InterfaceType::Virtual, InterfaceType::Unknown] {
+        let mut device = device("uid");
+        device.interface = interface;
+        let host = Host::new("CoreAudio", vec![device]);
 
-    let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
+        let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
 
-    assert!(route.check_physical_routing);
+        assert_eq!(route.config.input_device, "uid");
+        assert_eq!(route.config.output_device, "uid");
+    }
 }
 
 fn with_caps(direction: &str, caps: Capabilities) -> Host {
@@ -334,4 +338,23 @@ fn higher_precision_cannot_displace_a_usable_period() {
     let route = host.route("uid", "uid", 48_000, CHANNELS).unwrap();
 
     assert_eq!(route.input.sample_format(), SampleFormat::I16);
+}
+
+#[test]
+fn alsa_requires_a_known_connection_for_both_directions() {
+    let input = "hw:CARD=1,DEV=0";
+    let output = "hw:CARD=1,DEV=2";
+    let mut host = split("ALSA", input, output);
+    host.devices[1].alsa = None;
+
+    assert_eq!(
+        host.route(input, output, 48_000, CHANNELS),
+        Err(RouteError::UnverifiedAlsa)
+    );
+
+    host.devices[0].alsa = None;
+    assert_eq!(
+        host.route(input, output, 48_000, CHANNELS),
+        Err(RouteError::UnverifiedAlsa)
+    );
 }

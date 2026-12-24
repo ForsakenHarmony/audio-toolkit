@@ -10,7 +10,7 @@ use crate::{
     devices::{self, Device, Host},
     sample::InputSample,
 };
-use audio_toolkit_measurement::DuplexConfig;
+use audio_toolkit_measurement::{DuplexConfig, DuplexInfo, StreamInfo};
 
 /// Retain the handles whose capabilities were checked. Never resolve a
 /// display name or fall back to a newly selected system default.
@@ -78,6 +78,43 @@ fn identified_devices<T>(
         ),
     };
     Ok(first.into_iter().chain(devices.flatten()))
+}
+
+// CoreAudio reports the current channel count for every advertised rate.
+// Building the streams can change the nominal rate and with it the channel
+// count. Recheck both directions on the shared device before either plays.
+pub(super) fn verify_core_audio(device: &cpal::Device, info: &DuplexInfo) -> Result<(), Failure> {
+    let input = |e| Failure::Native("recheck CoreAudio input", e);
+    let output = |e| Failure::Native("recheck CoreAudio output", e);
+    if !core_audio_matches(
+        &info.input,
+        device.default_input_config().map_err(input)?.sample_rate(),
+        device.supported_input_configs().map_err(input)?,
+    ) || !core_audio_matches(
+        &info.output,
+        device
+            .default_output_config()
+            .map_err(output)?
+            .sample_rate(),
+        device.supported_output_configs().map_err(output)?,
+    ) {
+        return Err(Failure::RouteChanged);
+    }
+    Ok(())
+}
+
+pub(super) fn core_audio_matches(
+    selected: &StreamInfo,
+    active_rate: u32,
+    mut layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
+) -> bool {
+    // The default stream format can describe only one stream. CPAL sums
+    // channels across all buffers when it queries the supported layouts.
+    active_rate == selected.rate_hz
+        && layouts.any(|layout| {
+            layout.channels() == selected.channels
+                && layout.try_with_sample_rate(active_rate).is_some()
+        })
 }
 
 pub(super) fn open(

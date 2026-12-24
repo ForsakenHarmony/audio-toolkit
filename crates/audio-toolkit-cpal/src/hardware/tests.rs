@@ -32,13 +32,9 @@ fn unavailable_host_fails_without_falling_back_to_default() {
     };
 
     let message = error.to_string();
-    for detail in ["host", "missing", "usb", "44100", "1"] {
+    for detail in ["host", "missing", "usb", "44100", "channel 2"] {
         assert!(message.contains(detail), "{message}");
     }
-}
-
-fn verified() -> CpalBackend {
-    CpalBackend::with_verified_core_audio_uid("usb".into())
 }
 
 fn host() -> Host {
@@ -60,6 +56,7 @@ fn host_with_input(format: SampleFormat) -> Host {
         vec![Device {
             id: "usb".into(),
             name: "USB interface".into(),
+            alsa: None,
             wasapi: None,
             interface: InterfaceType::Unknown,
             input: Ok(vec![layout(format)]),
@@ -148,7 +145,7 @@ where
         let control = self.control.clone().unwrap();
         let ready = Rc::new(RefCell::new(None));
         let host = host_with_input(T::FORMAT);
-        verified()
+        CpalBackend::default()
             .open(&host, config, required, |_, layout, format, callbacks| {
                 assert_eq!(layout.sample_rate, RATE);
                 assert_eq!(layout.channels, 2);
@@ -465,10 +462,6 @@ fn rechecks_the_route_before_opening_either_stream() {
         Failure::Route(RouteError::Rate("Input", 192_000))
     ));
 
-    let unverified = rejected(&snapshot, &request());
-
-    assert!(matches!(unverified, Failure::Unverified));
-
     snapshot.devices.push(host().devices.remove(0));
 
     let duplicate = rejected(&snapshot, &request());
@@ -493,7 +486,7 @@ fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
     let control = sweep().control();
 
     // The test driver reports 256 frames even though output requires 512.
-    let result = verified().open(&snapshot, &request(), STEREO, |_, _, _, _| {
+    let result = CpalBackend::default().open(&snapshot, &request(), STEREO, |_, _, _, _| {
         Ok(Handle {
             start: RefCell::new(None),
             closed: closed.clone(),
@@ -514,11 +507,8 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
     let closed = Rc::new(RefCell::new(Vec::new()));
     let control = sweep().control();
 
-    let result = verified().open(
-        &host(),
-        &request(),
-        STEREO,
-        |_, _, _, callbacks| match callbacks {
+    let result = CpalBackend::default().open(&host(), &request(), STEREO, |_, _, _, callbacks| {
+        match callbacks {
             Callbacks::Input(_) => Ok(Handle {
                 start: RefCell::new(None),
                 closed: closed.clone(),
@@ -528,8 +518,8 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
                 "open output",
                 cpal::ErrorKind::DeviceBusy.into(),
             )),
-        },
-    );
+        }
+    });
 
     assert_eq!(*closed.borrow(), [Progress::Ready]);
     let Err(error) = result else {
@@ -571,7 +561,7 @@ fn prefill_rounds_up_to_cover_ten_milliseconds() {
     };
     let control = sweep().control();
 
-    let stream = verified()
+    let stream = CpalBackend::default()
         .open(&host(), &config, STEREO, |_, _, _, _| {
             Ok(Handle {
                 start: RefCell::new(None),
@@ -585,20 +575,24 @@ fn prefill_rounds_up_to_cover_ten_milliseconds() {
 }
 
 #[test]
-fn confirmation_for_a_different_core_audio_uid_cannot_authorize_playback() {
-    let backend = CpalBackend::with_verified_core_audio_uid("another-device".into());
+fn a_changed_core_audio_uid_cannot_authorize_playback() {
+    let mut snapshot = host();
+    snapshot.devices[0].id = "previous".into();
+    let route = snapshot
+        .route("previous", "previous", 44_100, STEREO)
+        .unwrap();
 
-    let result = backend.open(
+    let result = CpalBackend::with_route(route).open(
         &host(),
         &request(),
         STEREO,
-        |_, _, _, _| -> Result<Handle, _> { panic!("opened unverified device") },
+        |_, _, _, _| -> Result<Handle, _> { panic!("opened another device") },
     );
 
     assert!(matches!(
         result,
         Err(CpalError {
-            failure: Failure::Unverified,
+            failure: Failure::RouteChanged,
             ..
         })
     ));
@@ -622,42 +616,27 @@ fn failed_input_start_releases_both_handles_and_reports_the_driver_error() {
 }
 
 #[test]
-fn alsa_requires_native_byte_order_confirmation_for_the_current_layout() {
+fn alsa_rechecks_the_layout_before_opening_streams() {
     let mut snapshot = host();
     snapshot.name = "ALSA".into();
     let id = "hw:CARD=PCH,DEV=0";
     snapshot.devices[0].id = id.into();
+    snapshot.devices[0].alsa = Some(Default::default());
     let route = snapshot.route(id, id, 44_100, STEREO).unwrap();
     let config = route.config.clone();
-    let control = sweep().control();
-    let prepare = |backend: &CpalBackend, host: &Host| {
-        backend.open(host, &config, STEREO, |_, _, _, _| {
-            Ok(Handle {
-                start: RefCell::new(None),
-                closed: Rc::default(),
-                control: control.clone(),
-            })
-        })
-    };
-
-    let unconfirmed = prepare(&CpalBackend::default(), &snapshot);
-    let backend = CpalBackend::with_verified_native_endian_alsa(route);
-    let confirmed = prepare(&backend, &snapshot);
     snapshot.devices[0].output = snapshot.devices[0].input.clone();
-    let changed = prepare(&backend, &snapshot);
+
+    let result = CpalBackend::with_route(route).open(
+        &snapshot,
+        &config,
+        STEREO,
+        |_, _, _, _| -> Result<Handle, _> { panic!("opened changed layout") },
+    );
 
     assert!(matches!(
-        unconfirmed,
+        result,
         Err(CpalError {
-            failure: Failure::ByteOrder,
-            ..
-        })
-    ));
-    assert!(confirmed.is_ok());
-    assert!(matches!(
-        changed,
-        Err(CpalError {
-            failure: Failure::ByteOrder,
+            failure: Failure::RouteChanged,
             ..
         })
     ));
@@ -668,7 +647,7 @@ fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reco
     let original = Host::wasapi_fixture(1);
     let route = original.route("mic", "speakers", 48_000, STEREO).unwrap();
     let config = route.config.clone();
-    let backend = CpalBackend::with_wasapi_route(route);
+    let backend = CpalBackend::with_route(route);
     let control = sweep().control();
 
     let selected = backend.open(&original, &config, STEREO, |_, _, _, _| {
@@ -691,7 +670,7 @@ fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reco
         assert!(matches!(
             result,
             Err(CpalError {
-                failure: Failure::WasapiRoute,
+                failure: Failure::RouteChanged,
                 ..
             })
         ));
@@ -705,7 +684,7 @@ fn wasapi_includes_the_gap_between_input_and_output_callbacks_in_playback_covera
     let config = route.config.clone();
     let control = sweep().control();
     let mut callbacks = Vec::new();
-    let mut stream = CpalBackend::with_wasapi_route(route)
+    let mut stream = CpalBackend::with_route(route)
         .open(&host, &config, STEREO, |_, _, _, callback| {
             callbacks.push(callback);
             Ok(Handle {
@@ -731,5 +710,88 @@ fn wasapi_includes_the_gap_between_input_and_output_callbacks_in_playback_covera
     assert!(matches!(
         stream.worker.send(&[]),
         Err(Failure::LatePlayback)
+    ));
+}
+
+#[test]
+fn core_audio_can_repeat_a_sweep_when_the_range_changes_but_the_period_still_fits() {
+    let mut snapshot = host();
+    let route = snapshot.route("usb", "usb", 44_100, STEREO).unwrap();
+    let mut with_minimum = |min| {
+        snapshot.devices[0].output = Ok(vec![SupportedStreamConfigRange::new(
+            2,
+            44_100,
+            48_000,
+            SupportedBufferSize::Range { min, max: 4096 },
+            SampleFormat::F32,
+        )]);
+        snapshot.route("usb", "usb", 44_100, STEREO).unwrap()
+    };
+
+    let backend = CpalBackend::with_route(route);
+
+    assert!(backend.verify_route(&with_minimum(14)).is_ok());
+    assert!(matches!(
+        backend.verify_route(&with_minimum(512)),
+        Err(Failure::RouteChanged)
+    ));
+}
+
+#[test]
+fn alsa_rejects_reuse_of_the_same_pcm_id_and_layout_by_another_card() {
+    let mut snapshot = host();
+    snapshot.name = "ALSA".into();
+    let id = "hw:CARD=1,DEV=0";
+    snapshot.devices[0].id = id.into();
+    snapshot.devices[0].alsa = Some(Default::default());
+    let route = snapshot.route(id, id, 44_100, STEREO).unwrap();
+    let config = route.config.clone();
+    snapshot.devices[0].alsa.as_mut().unwrap().inode += 1;
+
+    let result = CpalBackend::with_route(route).open(
+        &snapshot,
+        &config,
+        STEREO,
+        |_, _, _, _| -> Result<Handle, _> { panic!("opened replacement hardware") },
+    );
+
+    assert!(matches!(
+        result,
+        Err(CpalError {
+            failure: Failure::RouteChanged,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn core_audio_must_still_have_the_selected_channels_after_the_rate_switch() {
+    let selected = SupportedStreamConfig::new(
+        8,
+        96_000,
+        SupportedBufferSize::Range { min: 32, max: 512 },
+        SampleFormat::F32,
+    );
+    let output = layout(&selected, "USB", "output").unwrap();
+    let at_rate = |channels| {
+        std::iter::once(SupportedStreamConfigRange::new(
+            channels,
+            44_100,
+            96_000,
+            *selected.buffer_size(),
+            SampleFormat::F32,
+        ))
+    };
+
+    assert!(native::core_audio_matches(&output.info, 96_000, at_rate(8)));
+    assert!(!native::core_audio_matches(
+        &output.info,
+        96_000,
+        at_rate(4)
+    ));
+    assert!(!native::core_audio_matches(
+        &output.info,
+        48_000,
+        at_rate(8)
     ));
 }

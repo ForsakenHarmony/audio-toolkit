@@ -1,8 +1,11 @@
 //! CPAL discovery and sweep routing. A snapshot contains no live devices.
 //! Resolve IDs again after rescanning, even within the same process.
 
+mod alsa;
 mod discovery;
 mod wasapi;
+pub(crate) use alsa::card_dir;
+pub use alsa::AlsaConnection;
 pub use discovery::discover;
 pub(crate) use discovery::{input_layouts, output_layouts};
 pub use wasapi::WasapiEndpoint;
@@ -21,6 +24,7 @@ pub struct Device {
     pub name: String,
     pub interface: InterfaceType,
     pub wasapi: Option<WasapiEndpoint>,
+    pub alsa: Option<AlsaConnection>,
     pub input: Capabilities,
     pub output: Capabilities,
 }
@@ -37,6 +41,11 @@ impl Device {
             name: description.name().to_owned(),
             interface: description.interface_type(),
             wasapi: wasapi::identify(id, description.direction()),
+            alsa: if id.host().name() == "ALSA" {
+                AlsaConnection::identify(id.id())
+            } else {
+                None
+            },
             input,
             output,
         }
@@ -53,24 +62,38 @@ pub struct Host {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Route {
     wasapi: Option<wasapi::Interface>,
-    /// A shared CoreAudio UID identifies one device, but its type can be
-    /// unknown. Callers requiring a physical interface must verify it
-    /// separately when this flag is set.
-    pub check_physical_routing: bool,
+    pub(crate) alsa: Option<AlsaConnection>,
     pub config: DuplexConfig,
     pub channels: RequiredChannels,
     pub input: SupportedStreamConfig,
     pub output: SupportedStreamConfig,
 }
 
+impl Route {
+    pub(crate) fn same_selection(&self, current: &Self) -> bool {
+        // CoreAudio's advertised buffer range can change when a sweep
+        // changes the nominal rate. Compare the period we actually request.
+        if self.config.host != "CoreAudio" {
+            return self == current;
+        }
+        let layout = |s: &SupportedStreamConfig| (s.config(), s.sample_format(), period(s));
+        self.config == current.config
+            && self.channels == current.channels
+            && layout(&self.input) == layout(&current.input)
+            && layout(&self.output) == layout(&current.output)
+    }
+}
+
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum RouteError {
-    #[error("{0} device is missing or its ID is ambiguous")]
+    #[error("{0} device is missing or its ID is ambiguous. Choose Rescan in Audio setup.")]
     Device(&'static str),
     #[error("Choose direct ALSA hardware (hw). This PCM does not identify a physical card without conversion.")]
     Indirect,
     #[error("ALSA card IDs differ. Choose the same numeric card ID for input and output.")]
     DifferentCardIds,
+    #[error("Cannot verify the ALSA card connection. Choose Rescan in Audio setup.")]
+    UnverifiedAlsa,
     #[error("CPAL cannot confirm that these {0} devices share one physical interface")]
     Ambiguous(String),
     #[error("Playback loopback cannot serve as a WASAPI microphone input")]
@@ -119,15 +142,12 @@ impl Host {
                 if alsa_card(&input.id)? != alsa_card(&output.id)? {
                     return Err(RouteError::DifferentCardIds);
                 }
+                if input.alsa.is_none() || input.alsa != output.alsa {
+                    return Err(RouteError::UnverifiedAlsa);
+                }
                 None
             }
-            "CoreAudio"
-                if input.id == output.id
-                    && !matches!(
-                        input.interface,
-                        InterfaceType::Aggregate | InterfaceType::Virtual
-                    ) =>
-            {
+            "CoreAudio" if input.id == output.id && input.interface != InterfaceType::Aggregate => {
                 None
             }
             "WASAPI" => Some(wasapi::pair(input, output)?),
@@ -146,8 +166,7 @@ impl Host {
 
         Ok(Route {
             wasapi,
-            check_physical_routing: self.name == "CoreAudio"
-                && input.interface == InterfaceType::Unknown,
+            alsa: input.alsa,
             channels,
             config: DuplexConfig {
                 host: self.name.clone(),
@@ -242,17 +261,23 @@ fn select(
 
 // CPAL enumerates physical PCMs in this form, alongside arbitrary plugin hints.
 pub(crate) fn alsa_card(id: &str) -> Result<&str, RouteError> {
+    alsa_pcm(id).map(|(card, _)| card)
+}
+
+pub(crate) fn alsa_pcm(id: &str) -> Result<(&str, u32), RouteError> {
     let (card, pcm) = id
         .strip_prefix("hw:CARD=")
         .and_then(|id| id.split_once(",DEV="))
         .ok_or(RouteError::Indirect)?;
-    if card.is_empty() || card.contains(',') || pcm.parse::<u32>().is_err() {
+    let pcm = pcm.parse().map_err(|_| RouteError::Indirect)?;
+    if card.is_empty() || card.contains(',') {
         return Err(RouteError::Indirect);
     }
     // snd_card_get_index reads one or two digits with %i. Only 00..07
     // are unambiguous zero-padded indices. Longer tokens can be card IDs.
-    match card.as_bytes() {
-        [b'0', b'0'..=b'7'] => Ok(&card[1..]),
-        _ => Ok(card),
-    }
+    let card = match card.as_bytes() {
+        [b'0', b'0'..=b'7'] => &card[1..],
+        _ => card,
+    };
+    Ok((card, pcm))
 }

@@ -37,6 +37,10 @@ struct PendingScan {
 }
 
 impl Discovery {
+    pub(super) fn scanning_hardware(&self, setup: Setup) -> bool {
+        self.pending.is_some() && matches!(setup.devices, Devices::Hardware(_))
+    }
+
     pub(super) fn missing_host_message(&self) -> &'static str {
         match self.result {
             ScanResult::Failed(_) => "Device scan failed. Retry in Audio setup.",

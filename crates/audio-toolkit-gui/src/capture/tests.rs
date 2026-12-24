@@ -13,10 +13,10 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
     project.setup.rate = 1;
     project.setup.sweep.peak_dbfs = -6.;
 
-    let job = project.start().unwrap();
+    let job = project.start(&[]).unwrap();
 
     assert_eq!(project.status(), "Preparing");
-    assert!(project.start().is_none());
+    assert!(project.start(&[]).is_none());
 
     let recording = project.captured(job.run(|_| {})).unwrap();
 
@@ -41,7 +41,7 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
 #[test]
 fn stopping_during_recording_discards_partial_input() {
     let mut project = Project::default();
-    let job = project.start().unwrap();
+    let job = project.start(&[]).unwrap();
 
     let result = job.run(|_| {
         assert!(project.status().starts_with("Playing and recording"));
@@ -54,7 +54,7 @@ fn stopping_during_recording_discards_partial_input() {
     assert!(!project.can_stop());
     assert!(project.sweeps().is_empty());
     assert!(project.measurement().is_none());
-    assert!(project.start().is_some());
+    assert!(project.start(&[]).is_some());
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
     let mut project = Project::default();
     project.setup.sweep.tail = std::time::Duration::from_millis(5);
 
-    let result = project.start().unwrap().run(|_| {});
+    let result = project.start(&[]).unwrap().run(|_| {});
     let recording = project.captured(result).unwrap();
     project.analyzed(analyze(&recording));
 
@@ -73,7 +73,7 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
     assert!(project.measurement().is_none());
 
     project.setup.sweep.tail = std::time::Duration::from_millis(500);
-    let result = project.start().unwrap().run(|_| {});
+    let result = project.start(&[]).unwrap().run(|_| {});
     let retry = project.captured(result).unwrap();
     project.analyzed(analyze(&retry));
 
@@ -88,7 +88,7 @@ fn short_tail_explains_how_to_recover_with_a_new_sweep() {
 #[test]
 fn analysis_can_establish_a_short_tail_without_a_backend_flag() {
     let mut project = Project::default();
-    let result = project.start().unwrap().run(|_| {});
+    let result = project.start(&[]).unwrap().run(|_| {});
     let recording = project.captured(result).unwrap();
     assert!(!recording.inputs()[0].truncated);
 
@@ -102,7 +102,7 @@ fn analysis_can_establish_a_short_tail_without_a_backend_flag() {
 #[test]
 fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
     let mut project = Project::default();
-    let first = project.start().unwrap().run(|_| {});
+    let first = project.start(&[]).unwrap().run(|_| {});
 
     let original = project.captured(first).unwrap();
 
@@ -116,7 +116,7 @@ fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
     let measurement = project.measurement().unwrap().clone();
 
     project.setup.rate = 1;
-    let second = project.start().unwrap().run(|_| {});
+    let second = project.start(&[]).unwrap().run(|_| {});
 
     let recording = project.captured(second).unwrap();
 
@@ -150,7 +150,7 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     assert!(project.selected().unwrap().error().is_some());
     assert!(original.inputs()[0].reached_full_scale);
 
-    let second = project.start().unwrap().run(|_| {});
+    let second = project.start(&[]).unwrap().run(|_| {});
     let quiet = project.captured(second).unwrap();
     project.analyzed(analyze(&quiet));
 
@@ -172,7 +172,7 @@ fn retry_uses_original_samples_and_warnings_even_if_selection_changes() {
     assert_eq!(project.visible().count(), 1);
 
     assert!(Arc::ptr_eq(&original, &source));
-    assert!(project.start().is_none());
+    assert!(project.start(&[]).is_none());
     assert!(project.retry().is_none());
 
     project.select(1);
@@ -200,7 +200,7 @@ fn unchanged_analysis_cannot_repair_invalid_samples_or_a_missing_channel() {
         AnalysisError::MissingInput(1),
     ] {
         let mut project = Project::default();
-        let result = project.start().unwrap().run(|_| {});
+        let result = project.start(&[]).unwrap().run(|_| {});
         let recording = project.captured(result).unwrap();
         project.analyzed(Err(error));
 
@@ -215,7 +215,7 @@ fn unchanged_analysis_cannot_repair_invalid_samples_or_a_missing_channel() {
 fn visibility_does_not_change_the_inspected_recording() {
     let mut project = Project::default();
     for _ in 0..2 {
-        let result = project.start().unwrap().run(|_| {});
+        let result = project.start(&[]).unwrap().run(|_| {});
         let source = project.captured(result).unwrap();
         project.analyzed(analyze(&source));
     }
