@@ -38,7 +38,7 @@ pub(super) fn resolve(
         }
         let description = device
             .description()
-            .map_err(|e| Failure::Native("describe device", e))?;
+            .map_err(|e| description_error(config, id.id(), e))?;
         let inputs = if input {
             devices::input_layouts(&device, description.direction())
                 .map_err(|e| Failure::Native(operation::LIST_INPUT_MODES, e))?
@@ -60,6 +60,15 @@ pub(super) fn resolve(
         handles.insert(id.id().to_owned(), device);
     }
     Ok((snapshot, handles))
+}
+
+pub(super) fn description_error(config: &DuplexConfig, id: &str, error: cpal::Error) -> Failure {
+    let operation = match (id == config.input_device, id == config.output_device) {
+        (true, false) => operation::DESCRIBE_INPUT,
+        (false, true) => operation::DESCRIBE_OUTPUT,
+        _ => "describe device",
+    };
+    Failure::Native(operation, error)
 }
 
 // An unrelated device may disappear during enumeration. A single usable ID

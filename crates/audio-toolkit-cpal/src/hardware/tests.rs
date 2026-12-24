@@ -84,6 +84,7 @@ enum Scenario {
     Stop,
     LatePlayback,
     StartFailure,
+    DescriptionFailed(&'static str),
     InputLostDuringOpen,
     InputLostDuringVerification,
     BufferQueryFailed(DeviceDirection),
@@ -160,6 +161,13 @@ where
         required: RequiredChannels,
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
+        if let Scenario::DescriptionFailed(id) = self.scenario {
+            let error = cpal::ErrorKind::DeviceNotAvailable.into();
+            return Err(PrepareError::Backend(CpalError {
+                configuration: describe_request(config, required),
+                failure: native::description_error(config, id, error),
+            }));
+        }
         let ready = Rc::new(RefCell::new(None));
         let mut disconnect_input = None;
         let (host, backend) = if config.host == "PipeWire" {
@@ -231,6 +239,7 @@ where
                                     input.capture(&[T::EQUILIBRIUM; FRAMES * 2], input_at(0))
                                 }
                                 Scenario::StartFailure
+                                | Scenario::DescriptionFailed(_)
                                 | Scenario::InputLostDuringOpen
                                 | Scenario::BufferQueryFailed(_)
                                 | Scenario::InputLostDuringVerification => {
@@ -639,6 +648,50 @@ fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
     assert!(matches!(error.failure, Failure::Buffer("output", 256)));
     assert!(error.configuration.contains("512 frames"));
     assert_eq!(*closed.borrow(), [Progress::Ready; 2]);
+}
+
+#[test]
+fn losing_a_device_during_description_identifies_its_role_in_the_route() {
+    let separate = pipewire_host()
+        .route("source", "sink", RATE, STEREO)
+        .unwrap()
+        .config;
+    let shared = DuplexConfig {
+        rate_hz: RATE,
+        ..request()
+    };
+    for (config, id, operation, reason) in [
+        (
+            separate.clone(),
+            "source",
+            "describe input device",
+            "Input device unavailable",
+        ),
+        (
+            separate,
+            "sink",
+            "describe output device",
+            "Output device unavailable",
+        ),
+        (shared, "usb", "describe device", "Audio device unavailable"),
+    ] {
+        let job = sweep_on(config);
+        let mut driver = Driver {
+            control: Some(job.control()),
+            scenario: Scenario::DescriptionFailed(id),
+            ..Driver::<i32>::default()
+        };
+
+        let result = job.run(&mut driver);
+
+        let Err(CaptureError::Backend(error)) = result else {
+            panic!("expected preparation to fail before opening streams");
+        };
+        assert_eq!(error.failure.summary(), reason);
+        assert!(matches!(error.failure, Failure::Native(name, e)
+            if name == operation && e.kind() == cpal::ErrorKind::DeviceNotAvailable));
+        assert!(driver.closed.borrow().is_empty());
+    }
 }
 
 #[test]
