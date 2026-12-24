@@ -97,6 +97,8 @@ fn narrow_copies_keep_warnings_and_rate_markers_clear_of_the_peak_and_eye() {
         let rate = ui.debug_bounds("rate-mismatch-1").unwrap();
         let warning = ui.debug_bounds("input-warning").unwrap();
         let status = ui.debug_bounds("status-1").unwrap();
+        let heading = ui.debug_bounds("peak-heading").unwrap();
+        assert_eq!(heading.right(), status.right());
         assert!(id.right() <= rate.left());
         assert!(rate.right() <= warning.left());
         assert!(warning.right() <= status.left());
@@ -112,6 +114,10 @@ fn narrow_copies_keep_warnings_and_rate_markers_clear_of_the_peak_and_eye() {
     let eye = ui.debug_bounds("eye-1").unwrap();
     assert_eq!(status.left(), ui.debug_bounds("status-1").unwrap().left());
     assert!(ui.debug_bounds("status-1").unwrap().right() <= eye.left());
+    cx.simulate_window_resize(window.into(), size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    check(&mut ui);
+
     click(&mut ui, "eye-1");
     assert!(ui.debug_bounds("clipping-warning").is_some());
     assert!(ui.debug_bounds("impulse").is_none());
@@ -142,6 +148,20 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
         eye.top() >= tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT),
         "{eye:?} {tile:?}"
     );
+
+    // Returning to the tree must reveal its active descendant even when
+    // the navigation key leaves the selection unchanged.
+    let controls = ui.debug_bounds("show-all").unwrap();
+    for key in ["end", "shift-tab"] {
+        assert!(ui.debug_bounds("sweep-3").unwrap().bottom() > controls.top());
+        ui.simulate_keystrokes(key);
+        assert!(
+            ui.debug_bounds("sweep-3").unwrap().bottom() <= controls.top(),
+            "{key}"
+        );
+        ui.simulate_keystrokes("tab shift-tab shift-tab");
+    }
+
     press_space(&mut ui);
 
     assert_eq!(

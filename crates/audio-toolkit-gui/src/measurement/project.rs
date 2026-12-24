@@ -5,13 +5,23 @@ mod waveform;
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::AnalysisError;
+use audio_toolkit_audio_ui::impulse_peak_readout;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{Rect, TileId};
 use audio_toolkit_ui::{
     dim_tree_content, selection_tree, tooltip_label, tree_action, tree_actions, tree_header,
-    tree_item, tree_row, tree_value, visibility_toggle, VISIBILITY_WIDTH,
+    tree_item, tree_row, tree_value, visibility_toggle, TREE_GUTTER, TREE_VALUE_GAP,
+    VISIBILITY_WIDTH,
 };
 use gpui::{div, prelude::*, px, rgb, Context, Div};
+
+fn peak_gap(compact: bool) -> f32 {
+    if compact {
+        1.
+    } else {
+        TREE_VALUE_GAP
+    }
+}
 
 pub(super) fn sweep_name(index: usize) -> String {
     format!("Sweep {}", index + 1)
@@ -64,9 +74,9 @@ impl MeasurementWorkspace {
             .size_full()
             .when(headings, |s| {
                 s.child(
-                    tree_header()
+                    tree_header(TREE_GUTTER, peak_gap(compact))
                         .child(if compact { "ID" } else { "Name" })
-                        .child("Peak"),
+                        .child(div().debug_selector(|| "peak-heading".into()).child("Peak")),
                 )
             })
             .child(tree)
@@ -110,10 +120,9 @@ impl MeasurementWorkspace {
             Analysis::Pending => "Analyzing".into(),
             Analysis::Failed(AnalysisError::Truncated) => "Short tail".into(),
             Analysis::Failed(_) => "Failed".into(),
-            Analysis::Complete(m) => m.impulse_peak().map_or_else(
-                || "—".into(),
-                |peak| format!("{:.2} ms", peak.seconds * 1000.),
-            ),
+            Analysis::Complete(m) => {
+                impulse_peak_readout(m.impulse_peak().map(|peak| peak.seconds))
+            }
         };
         let has_traces = item.measurement().is_some();
         let dim = |s: Div| s.when(has_traces && item.hidden, dim_tree_content);
@@ -122,10 +131,11 @@ impl MeasurementWorkspace {
             format!("{name}, {status}"),
             selected,
             selected,
+            peak_gap(compact),
         )
         .debug_selector(move || format!("sweep-{number}"))
         .when(compact, |row| {
-            row.px(px(1.)).gap(px(1.)).text_size(px(THEME.font.caption))
+            row.pl(px(1.)).gap(px(1.)).text_size(px(THEME.font.caption))
         })
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
         .child(dim(div()

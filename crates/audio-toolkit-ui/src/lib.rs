@@ -43,6 +43,6 @@ pub use switch::switch;
 pub use tooltip::{tooltip, tooltip_label};
 pub use tree::{
     dim_tree_content, selection_tree, tree_action, tree_actions, tree_branch, tree_folder,
-    tree_header, tree_item, tree_row, tree_value,
+    tree_header, tree_item, tree_row, tree_value, TREE_GUTTER, TREE_VALUE_GAP,
 };
 pub use visibility::{visibility_toggle, VisibilityToggle, VISIBILITY_WIDTH};

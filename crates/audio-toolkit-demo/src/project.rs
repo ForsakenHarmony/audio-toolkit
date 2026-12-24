@@ -7,9 +7,12 @@ use crate::{
 use audio_toolkit_theme::THEME;
 use audio_toolkit_ui::{
     dim_tree_content, tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item,
-    tree_row, tree_value, visibility_toggle,
+    tree_row, tree_value, visibility_toggle, TREE_VALUE_GAP,
 };
 use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div, IntoElement};
+
+const SCROLL_GUTTER: f32 = 7.;
+const ROW_INSET: f32 = 3.;
 
 #[derive(Default)]
 pub(crate) struct ProjectTree {
@@ -43,7 +46,9 @@ impl AudioToolkitApp {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let header = tree_header().child("Name").child("Peak");
+        let header = tree_header(SCROLL_GUTTER + ROW_INSET, TREE_VALUE_GAP)
+            .child("Name")
+            .child("Peak");
         let inputs = self.folder(
             Folder::Live,
             "Live inputs",
@@ -81,7 +86,7 @@ impl AudioToolkitApp {
             .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
             .flex_1()
             .min_h_0()
-            .pr(px(7.))
+            .pr(px(SCROLL_GUTTER))
             .child(self.folder(
                 Folder::Project,
                 self.workspace.project().unwrap_or("No project").to_owned(),
@@ -155,19 +160,25 @@ impl AudioToolkitApp {
                     .child(if a { "A" } else { "B" })
             })
             .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
-        let file = tree_item(("file", id), trace.name.to_string(), a || b, a)
-            .debug_selector(move || format!("trace-{id}"))
-            .when(!visible, dim_tree_content)
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.edit(cx, |c| c.choose(id, event.modifiers().shift));
-            }))
-            .child(badge)
-            .child(div().flex_1().truncate().child(trace.name.to_string()))
-            .child(
-                tree_value(54.)
-                    .text_color(rgb(THEME.colors.label))
-                    .child(format!("{:.2} ms", trace.arrival)),
-            );
+        let file = tree_item(
+            ("file", id),
+            trace.name.to_string(),
+            a || b,
+            a,
+            TREE_VALUE_GAP,
+        )
+        .debug_selector(move || format!("trace-{id}"))
+        .when(!visible, dim_tree_content)
+        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            this.edit(cx, |c| c.choose(id, event.modifiers().shift));
+        }))
+        .child(badge)
+        .child(div().flex_1().truncate().child(trace.name.to_string()))
+        .child(
+            tree_value(54.)
+                .text_color(rgb(THEME.colors.label))
+                .child(format!("{:.2} ms", trace.arrival)),
+        );
         let eye = visibility_toggle(
             id,
             &trace.name,
@@ -185,7 +196,7 @@ impl AudioToolkitApp {
                     this.open_trace_menu(id, event.position, window, cx);
                 }),
             )
-            .pr(px(3.))
+            .pr(px(ROW_INSET))
             .child(file)
             .child(eye)
     }
