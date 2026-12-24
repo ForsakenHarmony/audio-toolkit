@@ -1,24 +1,32 @@
 use super::{group, hint, section, Gallery};
-use audio_toolkit_ui::{
-    control_bounds, dropdown_field, field, menu_trigger, MenuItem, MenuSpec, PopupMenu,
-};
+use audio_toolkit_ui::{dropdown_field, field, menu_trigger, MenuItem, MenuSpec, PopupMenu};
 use gpui::{prelude::*, Context, Div, Focusable};
 
 impl Gallery {
     pub(super) fn menus(&self, cx: &mut Context<Self>) -> Div {
-        let (bounds, probe) = control_bounds();
         let trigger = menu_trigger(
             dropdown_field("Sort by")
                 .id("sort")
                 .debug_selector(|| "sort".into())
                 .track_focus(&self.menu_focus)
-                .child(probe),
+                .when_some(self.menu.clone(), |button, menu| {
+                    button.child(
+                        gpui::div()
+                            .absolute()
+                            .left_0()
+                            .top_full()
+                            .child(gpui::deferred(
+                                gpui::anchored()
+                                    .snap_to_window_with_margin(gpui::px(4.))
+                                    .child(menu),
+                            )),
+                    )
+                }),
             "Sort by".into(),
             self.menu.is_some(),
             move |this, keyboard, window, cx| {
                 let spec = MenuSpec {
                     label: "Sort by",
-                    position: bounds.get().bottom_left(),
                     width: 134.,
                     items: vec![
                         MenuItem::new("Name", "Name"),

@@ -1,6 +1,6 @@
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{row, swatch};
-use gpui::{div, prelude::*, px, rgb, Div};
+use gpui::{div, prelude::*, rgb, Div};
 
 /// Magnitude at the cursor, omitted when the response has a gap.
 pub fn magnitude_readout(db: Option<f64>) -> String {
@@ -15,8 +15,8 @@ pub fn impulse_peak_readout(seconds: Option<f64>) -> String {
 /// A trace key with an optional color-matched reading.
 pub fn trace_key(color: u32, name: String, reading: Option<String>) -> Div {
     row()
-        .gap(px(4.))
-        .text_size(px(THEME.font.compact))
+        .gap(ui(4.))
+        .text_size(ui(THEME.font.compact))
         .whitespace_nowrap()
         .child(swatch(color, false))
         .child(div().flex_none().child(name))

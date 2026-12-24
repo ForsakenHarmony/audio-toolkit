@@ -1,6 +1,9 @@
 //! Shared desktop window and chrome. Applications supply their own content and actions.
 mod footer;
 mod keycap;
+#[cfg(target_os = "macos")]
+mod macos;
+mod scale;
 mod shortcut;
 mod title_bar;
 pub mod title_menu;
@@ -9,19 +12,26 @@ mod window_controls;
 mod workspace;
 mod workspace_bar;
 
+pub use audio_toolkit_ui::edit::{Redo, Undo};
 pub use footer::{
-    footer, footer_alert, footer_center, footer_divider, footer_status, status, FOOTER_HEIGHT,
+    footer, footer_alert, footer_divider, footer_group, footer_label, footer_status, status,
+    FOOTER_HEIGHT,
 };
 use gpui::{prelude::*, Div};
 pub use keycap::keycap;
+pub use scale::workspace_size;
 pub use shortcut::{shortcut, shortcut_action};
 pub use title_bar::{drag_space, title_bar, TITLE_BAR_HEIGHT};
-pub use window::{default_window_size, minimum_window_size, open_main_window, workspace_menus};
-pub use workspace::{Rename, Workspace};
-pub use workspace_bar::{ResetLayout, TitleBar, UndoLayout, WorkspaceHost};
+pub use window::{
+    default_window_size, minimum_window_size, open_main_window, open_workspace, workspace_focus,
+};
+pub use workspace::{controls_divider, Rename, Workspace, COMPACT_CONTROLS};
+pub use workspace_bar::{ResetLayout, TitleBar, WorkspaceHost};
 
 /// Style a full-window column while preserving any layout observers on the root.
 pub fn root(container: Div) -> Div {
+    #[cfg(target_os = "macos")]
+    let container = macos::bind_window(container);
     audio_toolkit_theme::root_style(container)
         .on_action(|_: &window::CloseWindow, window, _| window.remove_window())
         .size_full()

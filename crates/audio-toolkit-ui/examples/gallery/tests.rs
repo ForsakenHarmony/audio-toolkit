@@ -67,6 +67,9 @@ fn tab_saves_the_inline_edit_and_moves_to_the_menu() {
     assert!(ui.debug_bounds("Manual order").is_some());
     ui.simulate_resize(size(px(1440.), px(900.)));
     cx.run_until_parked();
+    assert!(ui.debug_bounds("Manual order").is_some());
+
+    click(&mut ui, "increment");
     assert!(ui.debug_bounds("Manual order").is_none());
 }
 
@@ -320,4 +323,21 @@ fn a_new_sweep_keeps_clip_focus_but_discards_the_held_key() {
         assert!(ui.debug_bounds("clip-lit-1").is_none());
         assert!(ui.debug_bounds("clip-lit-2").is_some());
     }
+}
+
+#[test]
+fn sort_menu_stays_under_its_button_when_the_gallery_recenters() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "sort");
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+
+    let button = ui.debug_bounds("sort").unwrap();
+    let menu = ui.debug_bounds("popup-menu").unwrap();
+    assert!((button.left() - menu.left()).abs() <= px(1.));
+    assert!((button.bottom() - menu.top()).abs() <= px(1.));
+    click(&mut ui, "Manual order");
+    assert_eq!(cx.read(|cx| window.read(cx).unwrap().sort), "Manual order");
 }

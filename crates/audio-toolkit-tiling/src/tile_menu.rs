@@ -1,6 +1,6 @@
 //! One compact action menu for both the persistent header button and right-click.
 use crate::{docking::Side, Host, Pane, Rect, Tile, TileId, Viewport, GUTTER, TILE_HEADER_HEIGHT};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{MenuItem, MenuSpec};
 use gpui::{div, point, prelude::*, px, rgb, Context, Div, Pixels, Point, Window};
 
@@ -20,33 +20,25 @@ enum Action {
 
 impl<H: Host> TileMenu for H {}
 pub(crate) trait TileMenu: Host {
-    fn tile_actions(
-        &self,
-        tile: Tile<Self::Pane>,
-        rect: Rect,
-        viewport: Viewport,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let open = self.menu_open(MenuTrigger::Tile(tile.id));
-        let anchor = point(
-            px(GUTTER + rect.x + rect.w - WIDTH - 3.),
-            px(viewport.top + rect.y + TILE_HEADER_HEIGHT),
-        );
+    fn tile_actions(&self, tile: Tile<Self::Pane>, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self
+            .menu()
+            .is_some_and(|menu| matches!(menu.trigger, MenuTrigger::Tile(id, _) if id == tile.id));
         let button = div()
             .id("tile-actions")
             .debug_selector(move || format!("actions-{}", tile.pane.key()))
-            .w(px(20.))
-            .h(px(18.))
-            .ml(px(2.))
+            .w(ui(20.))
+            .h(ui(18.))
+            .ml(ui(2.))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(2.))
-            .rounded(px(THEME.radius.control))
+            .gap(ui(2.))
+            .rounded(ui(THEME.radius.control))
             .when(open, |s| s.bg(rgb(THEME.colors.selected())))
             .children((0..3).map(|_| {
-                div().size(px(2.2)).rounded_full().bg(rgb(if open {
+                div().size(ui(2.2)).rounded_full().bg(rgb(if open {
                     THEME.colors.accent
                 } else {
                     THEME.colors.muted
@@ -56,9 +48,7 @@ pub(crate) trait TileMenu: Host {
             button,
             format!("{} tile actions", tile.pane.name()),
             open,
-            move |this, keyboard, window, cx| {
-                this.open_tile_menu(tile, anchor, keyboard, window, cx)
-            },
+            move |this, keyboard, window, cx| this.open_tile_menu(tile, None, keyboard, window, cx),
             cx,
         )
     }
@@ -66,7 +56,7 @@ pub(crate) trait TileMenu: Host {
     fn open_tile_menu(
         &mut self,
         tile: Tile<Self::Pane>,
-        position: Point<Pixels>,
+        position: Option<Point<Pixels>>,
         keyboard: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -94,13 +84,12 @@ pub(crate) trait TileMenu: Host {
         );
         let menu = MenuSpec {
             label: "Tile actions",
-            position,
             width: WIDTH,
             items,
             highlighted: keyboard.then_some(0),
         };
         self.show_menu(
-            MenuTrigger::Tile(tile.id),
+            MenuTrigger::Tile(tile.id, position),
             menu,
             move |this, action, _| {
                 let tiling = this.tiling_mut();
@@ -117,19 +106,8 @@ pub(crate) trait TileMenu: Host {
         );
     }
 
-    fn open_picker(
-        &mut self,
-        tile: Tile<Self::Pane>,
-        rect: Rect,
-        viewport: Viewport,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_picker(&mut self, tile: Tile<Self::Pane>, window: &mut Window, cx: &mut Context<Self>) {
         self.tiling_mut().focus(tile.id);
-        let anchor = point(
-            px(GUTTER + rect.x + 19.),
-            px(viewport.top + rect.y + TILE_HEADER_HEIGHT),
-        );
         let items = Self::Pane::ALL
             .iter()
             .copied()
@@ -137,7 +115,6 @@ pub(crate) trait TileMenu: Host {
         let selected = Self::Pane::ALL.iter().position(|pane| *pane == tile.pane);
         let menu = MenuSpec {
             label: "Tile type",
-            position: anchor,
             width: 150.,
             items: items.collect(),
             highlighted: selected,
@@ -164,17 +141,17 @@ pub(crate) trait TileMenu: Host {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(4.))
+            .gap(ui(4.))
             .child("Add a tile")
             .children(Self::Pane::ALL.iter().copied().map(|pane| {
                 div()
                     .id(pane.key())
                     .debug_selector(move || format!("add-{}", pane.key()))
-                    .w(px(130.))
-                    .py(px(4.))
+                    .w(ui(130.))
+                    .py(ui(4.))
                     .text_center()
                     .bg(rgb(THEME.colors.surface))
-                    .rounded(px(THEME.radius.control))
+                    .rounded(ui(THEME.radius.control))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(pane.name())
@@ -187,8 +164,36 @@ pub(crate) trait TileMenu: Host {
     }
 }
 
-#[derive(PartialEq, Eq, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub enum MenuTrigger {
-    Tile(TileId),
+    Tile(TileId, Option<Point<Pixels>>),
     Picker(TileId),
+    Context(Point<Pixels>),
+}
+
+impl MenuTrigger {
+    pub(crate) fn position<P: Pane>(
+        self,
+        panes: &[(Tile<P>, Rect)],
+        viewport: Viewport,
+        scale: f32,
+    ) -> Option<Point<Pixels>> {
+        // Right-click menus stay at the pointer. Header buttons follow their tile.
+        let id = match self {
+            Self::Tile(_, Some(position)) | Self::Context(position) => return Some(position),
+            Self::Tile(id, None) | Self::Picker(id) => id,
+        };
+        let (_, rect) = panes.iter().find(|(tile, _)| tile.id == id)?;
+        let offset = if matches!(self, Self::Picker(_)) {
+            19.
+        } else {
+            rect.w - WIDTH - 3.
+        };
+        Some(
+            point(
+                px(GUTTER + rect.x + offset),
+                px(viewport.top + rect.y + TILE_HEADER_HEIGHT),
+            ) * scale,
+        )
+    }
 }

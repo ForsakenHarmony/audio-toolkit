@@ -20,8 +20,9 @@ pub use menu::OpenMenu;
 pub use tile_menu::MenuTrigger;
 pub use tiling::Tiling;
 
+use audio_toolkit_theme::ui;
 use audio_toolkit_ui::MenuSpec;
-use gpui::{div, prelude::*, px, Context, Div, FocusHandle, Stateful, Window};
+use gpui::{div, prelude::*, Context, Div, FocusHandle, Stateful, Window};
 
 pub const GUTTER: f32 = 3.;
 pub const TILE_HEADER_HEIGHT: f32 = 22.;
@@ -49,7 +50,7 @@ pub trait Host: Sized + 'static {
     fn tiling(&self) -> &Tiling<Self::Pane>;
     fn tiling_mut(&mut self) -> &mut Tiling<Self::Pane>;
     fn focus_handle(&self) -> &FocusHandle;
-    fn menu_open(&self, trigger: MenuTrigger) -> bool;
+    fn menu(&self) -> Option<&OpenMenu>;
     fn dismiss_menu(&mut self);
     /// Run the chosen action and notify the host when the popup closes
     /// so the new selection and trigger state are painted together.
@@ -83,27 +84,47 @@ pub trait Host: Sized + 'static {
 /// column. The surface spans the window width starting at x = 0. The host can
 /// observe pane bounds by supplying a container with a prepaint callback.
 pub fn surface<H: Host>(
-    host: &H,
+    host: &mut H,
     viewport: Viewport,
-    container: impl FnOnce(&[(Tile<H::Pane>, Rect)]) -> Div,
+    container: impl FnOnce(&H, &[(Tile<H::Pane>, Rect)]) -> Div,
     window: &Window,
     cx: &mut Context<H>,
 ) -> Div {
     use divider::Dividers;
     use tile_menu::TileMenu;
-    let tiling = host.tiling();
+    let tiling = host.tiling_mut();
+    tiling.refresh_dock_targets(viewport);
     let geometry = tiling.layout.geometry(viewport);
-    let panes = container(&geometry.panes).absolute().inset_0().children(
-        geometry
-            .panes
-            .into_iter()
-            .map(|(tile, rect)| frame::frame(host, tile, rect, viewport, window, cx)),
-    );
+    let moving = tiling
+        .resize
+        .and_then(|drag| geometry.dividers.iter().find(|d| d.id == drag.id).copied());
+    // A compact layout can fold the pane and remove the dragged divider.
+    if tiling.resize.is_some() && moving.is_none() {
+        tiling.resize = None;
+    }
+    let tiling = host.tiling();
+    let menu = host.menu().and_then(|menu| {
+        let position = menu.trigger.position(
+            &geometry.panes,
+            viewport,
+            audio_toolkit_theme::interface_scale(window),
+        )?;
+        Some(audio_toolkit_ui::popup_at(position, menu.view.clone()))
+    });
+    let panes = container(host, &geometry.panes)
+        .absolute()
+        .inset_0()
+        .children(
+            geometry
+                .panes
+                .into_iter()
+                .map(|(tile, rect)| frame::frame(host, tile, rect, window, cx)),
+        );
     div()
         .relative()
         .flex_1()
         .min_h_0()
-        .mx(px(GUTTER))
+        .mx(ui(GUTTER))
         .child(panes)
         .when(tiling.layout.focused.is_none(), |s| {
             s.child(host.empty_layout(cx))
@@ -114,22 +135,23 @@ pub fn surface<H: Host>(
                 .into_iter()
                 .map(|divider| host.divider(divider, cx)),
         )
-        .when_some(tiling.resize, |s, resize| {
-            s.child(host.resize_layer(resize, viewport, cx))
+        .when_some(moving, |s, divider| {
+            s.child(host.resize_layer(divider, viewport, cx))
         })
         .when_some(tiling.docking.as_ref(), |s, drag| {
             s.child(drag.layer(viewport, cx))
         })
+        .children(menu)
 }
 
 impl Viewport {
     fn drag_layer(self) -> Div {
         div()
             .absolute()
-            .left(px(-GUTTER))
-            .right(px(-GUTTER))
-            .top(px(-self.top))
-            .bottom(px(-self.bottom))
+            .left(ui(-GUTTER))
+            .right(ui(-GUTTER))
+            .top(ui(-self.top))
+            .bottom(ui(-self.bottom))
             .occlude()
     }
 }

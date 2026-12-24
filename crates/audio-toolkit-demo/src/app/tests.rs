@@ -62,6 +62,9 @@ fn tree_and_stacked_plots_share_roles_and_cursor() {
     let eye = ui.debug_bounds("eye-0").unwrap().center();
     ui.simulate_click(eye, Modifiers::default());
     assert_eq!(pair(), (4, Some(3)));
+
+    ui.simulate_scale_factor_change(1.5);
+    cx.run_until_parked();
     let magnitude = ui.debug_bounds("pane-magnitude").unwrap();
     let phase = ui.debug_bounds("pane-phase").unwrap();
     let cursor = point(
@@ -130,7 +133,7 @@ fn picker_changes_one_view_and_actions_address_the_clicked_copy() {
         .geometry(viewport(1100., 700.))
         .panes
         .contains(&original)));
-    ui.dispatch_action(crate::chrome::UndoLayout);
+    ui.dispatch_action(crate::chrome::Undo);
     assert_eq!(count(), 3);
     ui.dispatch_action(crate::chrome::ResetLayout);
     assert_eq!(count(), 1);
@@ -263,19 +266,27 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
             ..Default::default()
         },
     );
+    let initial_size = size(px(1100.), px(702.));
+    cx.simulate_window_resize(window.into(), initial_size);
+    cx.run_until_parked();
     let pinned = state();
     let sidebar = ui.debug_bounds("divider-Sidebar").unwrap();
     assert_eq!(sidebar.size.width, px(7.));
     // Start on the extra hit area inside the Phase plot.
     let start = sidebar.center() + point(px(3.), px(0.));
     let end = start + point(px(100.), px(0.));
+
     ui.simulate_mouse_down(start, MouseButton::Left, Default::default());
+    let scale = 1.25;
+    ui.simulate_scale_factor_change(scale);
+    let rounded = initial_size.to_device_pixels(scale).to_pixels(scale);
+    cx.simulate_window_resize(window.into(), rounded);
+    cx.run_until_parked();
     ui.simulate_mouse_move(end, MouseButton::Left, Default::default());
     ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
-    assert_eq!(
-        ui.debug_bounds("divider-Sidebar").unwrap().left(),
-        sidebar.left() + px(100.)
-    );
+
+    let moved = ui.debug_bounds("divider-Sidebar").unwrap().left();
+    assert!((moved - sidebar.left() - px(100.)).abs() <= px(1. / scale));
     assert_eq!(state(), pinned);
 
     let center = ui.debug_bounds("pane-magnitude").unwrap().center();
@@ -309,6 +320,11 @@ fn drag_dividers_across_plots_and_reset_without_moving_the_cursor() {
         ui.debug_bounds("divider-Response").unwrap().center(),
         response
     );
+
+    ui.simulate_scale_factor_change(2.);
+    cx.simulate_window_resize(window.into(), initial_size);
+    cx.run_until_parked();
+
     assert_ne!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);
     ui.dispatch_action(crate::chrome::ResetLayout);
     assert_eq!(ui.debug_bounds("divider-Sidebar").unwrap(), sidebar);
@@ -432,7 +448,7 @@ fn plot_undo_skips_no_ops_and_is_scoped_to_the_active_layout() {
     click(&mut ui, "layout-0");
     ui.simulate_keystrokes("ctrl-z");
     assert!(can_undo());
-    ui.dispatch_action(crate::chrome::UndoLayout);
+    ui.dispatch_action(crate::chrome::Undo);
     assert!(!can_undo());
 }
 
@@ -490,4 +506,68 @@ fn dragging_history_stops_at_phase_minimum_and_keeps_response_fixed() {
     ui.simulate_keystrokes("ctrl-z");
     assert_eq!(ui.debug_bounds("divider-History").unwrap(), history);
     assert_eq!(ui.debug_bounds("divider-Response").unwrap(), response);
+}
+
+#[test]
+fn an_open_phase_menu_survives_a_move_to_a_compact_header() {
+    for choose in [false, true] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(1600.), px(900.)));
+        cx.run_until_parked();
+        for _ in 0..2 {
+            click(&mut ui, "actions-phase");
+            click(&mut ui, "Duplicate to right");
+        }
+        click(&mut ui, "wrap");
+
+        ui.simulate_scale_factor_change(1.25);
+        cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
+        cx.run_until_parked();
+
+        assert!(ui.debug_bounds("pane-phase").unwrap().size.width <= px(180.));
+        if choose {
+            click(&mut ui, "wrap-option-1");
+        } else {
+            ui.simulate_keystrokes("escape");
+        }
+        assert!(ui.debug_bounds("wrap-options").is_none());
+        let changed = cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .geometry(viewport(1100., 700.))
+                .panes
+                .iter()
+                .any(|(tile, _)| tile.pane == Pane::Phase && tile.settings.wrap == 360.)
+        });
+        assert_eq!(changed, choose);
+
+        ui.simulate_keystrokes("space");
+        assert!(cx.read(|cx| window.read(cx).unwrap().transport.paused));
+    }
+}
+
+#[test]
+fn docking_targets_follow_the_new_display_before_the_next_pointer_event() {
+    let (cx, window, mut ui) = setup();
+    let grip = ui.debug_bounds("grip-phase").unwrap().center();
+    ui.simulate_mouse_down(grip, MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(
+        grip + point(px(7.), px(0.)),
+        MouseButton::Left,
+        Default::default(),
+    );
+
+    ui.simulate_scale_factor_change(1.25);
+    let size = audio_toolkit_shell::default_window_size();
+    cx.simulate_window_resize(window.into(), size);
+    cx.run_until_parked();
+
+    let right = size.width - px(audio_toolkit_tiling::GUTTER);
+    let dest = ui.debug_bounds("dock-Outer(Right)").unwrap().center();
+    assert!((dest.x - (right - px(9.))).abs() <= px(1.), "{dest:?}");
+    ui.simulate_mouse_up(dest, MouseButton::Left, Default::default());
+    assert!((ui.debug_bounds("pane-phase").unwrap().right() - right).abs() <= px(1.));
 }

@@ -17,11 +17,7 @@ mod workspace;
 
 pub use app::AudioToolkitApp;
 pub fn open_main_window(cx: &mut gpui::App) {
-    audio_toolkit_shell::open_main_window(
-        cx,
-        audio_toolkit_shell::workspace_menus(),
-        AudioToolkitApp::new,
-    );
+    audio_toolkit_shell::open_workspace(cx, AudioToolkitApp::new);
 }
 
 #[cfg(all(test, debug_assertions))]

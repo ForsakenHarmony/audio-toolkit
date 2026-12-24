@@ -1,5 +1,5 @@
 use crate::{button, menu_surface, row};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{div, prelude::*, px, rgb, App, ElementId, Window};
 use gpui_base::{Button, Popover};
 
@@ -30,28 +30,28 @@ pub fn preview_popover(
             .opacity(THEME.opacity.disabled_button)
             .cursor_default()
             .flex_none()
-            .w(px(width))
-            .h(px(14.))
+            .w(ui(width))
+            .h(ui(14.))
             .into_any_element();
     }
     Popover::new(id)
         .flex_none()
-        .w(px(width))
-        .h(px(14.))
+        .w(ui(width))
+        .h(ui(14.))
         .trigger(trigger)
         .on_open_change(on_open_change)
         .offset(px(4.))
         .content(move |_, _, cx| {
             let close = button("close-preview", "×")
                 .accessibility_label("Close preview")
-                .w(px(18.))
+                .w(ui(18.))
                 .border_0()
                 .bg(rgb(THEME.colors.raised))
                 .on_click(cx.listener(|state, _, window, cx| state.dismiss(window, cx)));
             menu_surface()
-                .w(px(238.))
-                .p(px(8.))
-                .gap(px(5.))
+                .w(ui(238.))
+                .p(ui(8.))
+                .gap(ui(5.))
                 .child(
                     row()
                         .justify_between()

@@ -238,3 +238,165 @@ fn escape_restores_the_original_level_after_dragging_beyond_the_track() {
     ui.simulate_mouse_up(end, MouseButton::Left, Default::default());
     assert_eq!(level(), initial);
 }
+
+fn zoomed_setup() -> (
+    gpui::TestAppContext,
+    gpui::WindowHandle<crate::AudioToolkitApp>,
+    gpui::VisualTestContext,
+) {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), audio_toolkit_shell::minimum_window_size());
+    cx.run_until_parked();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    (cx, window, ui)
+}
+
+#[test]
+fn tab_reveals_transfer_controls_at_maximum_zoom() {
+    let (_cx, _, mut ui) = zoomed_setup();
+    click(&mut ui, "align");
+    let pane = ui.debug_bounds("pane-transfer").unwrap();
+    for (key, id) in [
+        ("tab", "avg"),
+        ("tab", "smooth"),
+        ("tab", "capture"),
+        ("shift-tab", "smooth"),
+        ("shift-tab", "avg"),
+        ("shift-tab", "align"),
+    ] {
+        ui.simulate_keystrokes(key);
+        let field = ui.debug_bounds(id).unwrap();
+        assert!(
+            field.top() >= pane.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT * 1.5)
+                && field.bottom() <= pane.bottom(),
+            "{id}: {field:?} {pane:?}"
+        );
+    }
+}
+
+fn dock_project_copy(ui: &mut gpui::VisualTestContext, target: &'static str) {
+    let copy = gpui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let start = ui.debug_bounds("grip-project").unwrap().center();
+    ui.simulate_mouse_down(start, MouseButton::Left, copy);
+    ui.simulate_mouse_move(start + point(px(12.), px(0.)), MouseButton::Left, copy);
+    let end = ui.debug_bounds(target).unwrap().center();
+    ui.simulate_mouse_move(end, MouseButton::Left, copy);
+    ui.simulate_mouse_up(end, MouseButton::Left, copy);
+}
+
+#[test]
+fn narrow_live_and_transfer_controls_fit_after_copying_project() {
+    let (cx, window, mut ui) = zoomed_setup();
+    for _ in 0..2 {
+        dock_project_copy(&mut ui, "dock-Outer(Left)");
+    }
+
+    for (pane, id) in [
+        ("pane-transport", "pause"),
+        ("pane-transport", "noise"),
+        ("pane-transfer", "mic-clip"),
+        ("pane-transfer", "ref-clip"),
+        ("pane-transfer", "align"),
+    ] {
+        let bounds = ui.debug_bounds(pane).unwrap();
+        let control = ui.debug_bounds(id).unwrap();
+        assert!(
+            control.left() >= bounds.left() && control.right() <= bounds.right(),
+            "{id}: {control:?} {bounds:?}"
+        );
+    }
+
+    click(&mut ui, "noise");
+    assert!(!cx.read(|cx| window.read(cx).unwrap().transport.generated));
+    click(&mut ui, "noise");
+    let track = ui.debug_bounds("output").unwrap();
+    assert!(track.size.width > track.size.height * 1.5, "{track:?}");
+    assert!(track.bottom() <= ui.debug_bounds("pane-transport").unwrap().bottom() + px(1.));
+    click(&mut ui, "output");
+    assert_eq!(cx.read(|cx| window.read(cx).unwrap().transport.level), -27);
+    click(&mut ui, "align");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().comparison.trace(0).delay),
+        2.94
+    );
+}
+
+#[test]
+fn tab_reveals_level_in_a_short_live_tile() {
+    let (_cx, _, mut ui) = zoomed_setup();
+    dock_project_copy(&mut ui, "dock-Outer(Top)");
+    click(&mut ui, "pause");
+    ui.simulate_keystrokes("tab tab");
+    let pane = ui.debug_bounds("pane-transport").unwrap();
+    let level = ui.debug_bounds("output").unwrap();
+    assert!(
+        level.bottom() <= pane.bottom() + px(1.),
+        "{pane:?} {level:?}"
+    );
+    ui.simulate_keystrokes("shift-tab shift-tab");
+    assert!(
+        ui.debug_bounds("pause").unwrap().top()
+            >= pane.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT * 1.5) - px(1.)
+    );
+}
+
+#[test]
+fn clicking_a_form_caption_keeps_the_space_shortcut() {
+    let (cx, window, mut ui) = setup();
+    let level = ui.debug_bounds("output").unwrap();
+    ui.simulate_click(level.center() + point(px(0.), px(19.)), Default::default());
+    ui.simulate_keystrokes("space");
+
+    assert!(cx.read(|cx| window.read(cx).unwrap().transport.paused));
+}
+
+#[test]
+fn tab_from_a_partly_scrolled_section_reveals_the_next_field() {
+    let (cx, _, mut ui) = zoomed_setup();
+    let pane = ui.debug_bounds("pane-transfer").unwrap();
+    let avg = ui.debug_bounds("avg").unwrap();
+    ui.simulate_event(gpui::ScrollEvent {
+        position: pane.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), pane.bottom() - avg.bottom() - px(2.))),
+        modifiers: Default::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("smooth").unwrap().bottom() > pane.bottom());
+    click(&mut ui, "avg");
+    assert!(ui.debug_bounds("avg-option-0").is_some());
+    ui.simulate_keystrokes("escape tab");
+
+    assert!(ui.debug_bounds("smooth").unwrap().bottom() <= pane.bottom() + px(1.));
+    ui.simulate_keystrokes("down");
+    assert!(ui.debug_bounds("smooth-option-0").is_some());
+}
+
+#[test]
+fn settings_shortcut_cancels_pending_delay_edit_and_keeps_keyboard_focus() {
+    let (_cx, _window, mut ui) = setup();
+    let delay = ui.debug_bounds("delay").unwrap().center();
+    ui.simulate_mouse_down(delay, MouseButton::Left, Default::default());
+    ui.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    });
+    ui.simulate_mouse_up(delay, MouseButton::Left, Default::default());
+
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    assert!(ui.debug_bounds("delay-editor").is_none());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+}

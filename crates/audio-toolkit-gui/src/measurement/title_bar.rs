@@ -1,11 +1,6 @@
 use super::{MeasurementWorkspace, View};
-use audio_toolkit_shell::{
-    title_menu::{action, device_command, divider, Menus},
-    TitleBar, Workspace, WorkspaceHost,
-};
-use gpui::{div, prelude::*, Context, Entity, SharedString};
-
-gpui::actions!(measurement, [ToggleShortcuts]);
+use audio_toolkit_shell::{title_menu::AudioSetup, TitleBar, Workspace, WorkspaceHost};
+use gpui::{Context, SharedString};
 
 impl WorkspaceHost for MeasurementWorkspace {
     fn workspace(&self) -> &Workspace<View> {
@@ -32,22 +27,7 @@ impl WorkspaceHost for MeasurementWorkspace {
         self.ensure_discovered(cx);
     }
 
-    fn device_menu(&self, window: &gpui::Window, cx: &Context<Self>) -> impl IntoElement {
-        self.audio_setup(window, cx)
-    }
-
-    fn settings_menu(&self, menus: &Entity<Menus>, _: &Context<Self>) -> impl IntoElement {
-        let label = if self.show_shortcuts {
-            "Hide status bar shortcuts"
-        } else {
-            "Show status bar shortcuts"
-        };
-        let shortcuts = action(menus, label, ToggleShortcuts);
-        div()
-            .flex()
-            .flex_col()
-            .child(shortcuts)
-            .child(divider())
-            .child(device_command(menus))
+    fn audio_setup(&self, form: &audio_toolkit_ui::Form, cx: &Context<Self>) -> AudioSetup {
+        self.audio_fields(form, cx)
     }
 }

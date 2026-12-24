@@ -1,6 +1,6 @@
 use super::{frequency_at, frequency_x, Plot, Series};
 use audio_toolkit_theme::THEME;
-use gpui::{point, px, rgb, PathBuilder, Window};
+use gpui::{px, rgb, PathBuilder, Window};
 
 #[derive(Clone, Copy)]
 pub enum ResponseAxis {
@@ -98,10 +98,10 @@ impl Plot {
         phase: bool,
         project: impl Fn(Sample) -> Option<(f32, bool)>,
     ) {
-        let mut path = PathBuilder::stroke(px(weight));
-        let mut continuation = PathBuilder::stroke(px(weight));
+        let mut path = PathBuilder::stroke(px(weight) * self.zoom);
+        let mut continuation = PathBuilder::stroke(px(weight) * self.zoom);
         let mut wrapped = false;
-        let at = |x, y| self.bounds.origin + point(px(x), px(y));
+        let at = |x, y| self.at(x, y);
         let period = self.bottom - self.top;
         let mut previous: Option<f32> = None;
         let steps = (self.width * frequency_x(self.scale.nyquist_hz).min(1.) * 2.) as usize;
@@ -152,7 +152,7 @@ impl Plot {
 mod tests {
     use super::*;
     use crate::FrequencyPlot;
-    use gpui::{size, Bounds};
+    use gpui::{point, size, Bounds};
 
     #[test]
     fn cursor_dots_follow_the_html_reference_geometry() {
@@ -178,7 +178,7 @@ mod tests {
                 nyquist_hz: 24_000.,
                 minor_grid: true,
             };
-            let plot = Plot::new(scale, Series::Response(axis, vec![]), bounds);
+            let plot = Plot::new(scale, Series::Response(axis, vec![]), bounds, 1.);
             assert!((plot.cursor - 551.275).abs() < 0.01);
             for (value, y) in samples {
                 assert!((plot.response_y(axis, value) - y).abs() < 0.01);

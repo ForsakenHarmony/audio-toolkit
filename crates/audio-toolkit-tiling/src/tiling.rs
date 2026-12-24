@@ -5,6 +5,7 @@ pub struct Tiling<P: Pane> {
     pub(crate) layout: Layout<P>,
     initial: Layout<P>,
     undo: Vec<UndoStep<P>>,
+    redo: Vec<UndoStep<P>>,
     pub(crate) docking: Option<DockDrag<P>>,
     pub(crate) resize: Option<Resize>,
 }
@@ -20,6 +21,7 @@ impl<P: Pane> Tiling<P> {
             initial: layout.clone(),
             layout,
             undo: Vec::new(),
+            redo: Vec::new(),
             docking: None,
             resize: None,
         }
@@ -61,6 +63,7 @@ impl<P: Pane> Tiling<P> {
     }
 
     fn record(&mut self, step: UndoStep<P>) {
+        self.redo.clear();
         if self.undo.len() == 40 {
             self.undo.remove(0);
         }
@@ -112,18 +115,41 @@ impl<P: Pane> Tiling<P> {
         !self.undo.is_empty()
     }
 
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     pub fn undo(&mut self) {
         self.cancel_drag();
-        match self.undo.pop() {
-            Some(UndoStep::Layout(layout)) => self.layout = layout,
-            Some(UndoStep::Settings(id, settings)) => {
-                self.layout.edit_tile(id, |tile| tile.settings = settings);
-            }
-            None => {}
+        if let Some(mut step) = self.undo.pop() {
+            step.swap(&mut self.layout);
+            self.redo.push(step);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        self.cancel_drag();
+        if let Some(mut step) = self.redo.pop() {
+            step.swap(&mut self.layout);
+            self.undo.push(step);
         }
     }
 
     pub fn reset(&mut self) {
         self.replace_layout(self.initial.clone());
+    }
+}
+
+impl<P: Pane> UndoStep<P> {
+    fn swap(&mut self, current: &mut Layout<P>) {
+        match self {
+            Self::Layout(layout) => {
+                current.maximized = None;
+                std::mem::swap(current, layout);
+            }
+            Self::Settings(id, settings) => {
+                current.edit_tile(*id, |tile| std::mem::swap(&mut tile.settings, settings));
+            }
+        }
     }
 }

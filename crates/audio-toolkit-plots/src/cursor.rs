@@ -4,16 +4,23 @@ use gpui::{div, prelude::*, Context, Div, MouseButton, MouseDownEvent, MouseMove
 /// pinned position across multiple views of a measurement.
 pub fn cursor_surface<T: 'static>(
     pinned: bool,
-    fraction: impl Fn(Pixels) -> f32 + Copy + 'static,
     cx: &mut Context<T>,
     update: impl Fn(&mut T, f32, bool, &mut Context<T>) + Copy + 'static,
 ) -> Div {
-    let at = move |x| super::frequency_at(fraction(x));
+    // Use the laid-out plot edges, which GPUI snaps to the display's pixel grid.
+    let (bounds, probe) = audio_toolkit_ui::control_bounds();
+    let at = move |x: Pixels| {
+        let plot = bounds.get();
+        super::frequency_at(((x - plot.left()) / plot.size.width).clamp(0., 1.))
+    };
+    let hover = at.clone();
     div()
+        .relative()
+        .child(probe)
         .cursor(gpui::CursorStyle::Crosshair)
         .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
             if !pinned && !event.dragging() {
-                update(this, at(event.position.x), false, cx);
+                update(this, hover(event.position.x), false, cx);
             }
         }))
         .on_mouse_down(

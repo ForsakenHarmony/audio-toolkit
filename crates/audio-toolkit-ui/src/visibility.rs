@@ -1,5 +1,5 @@
-use audio_toolkit_theme::THEME;
-use gpui::{canvas, prelude::*, px, rgb, svg, App, ClickEvent, ScrollHandle, Window};
+use audio_toolkit_theme::{ui, THEME};
+use gpui::{canvas, prelude::*, rgb, svg, App, ClickEvent, ScrollHandle, Window};
 use gpui_base::Toggle;
 use std::cell::Cell;
 
@@ -20,17 +20,17 @@ pub fn visibility_toggle(
         .pressed(visible)
         .debug_selector(move || format!("eye-{id}"))
         .flex_none()
-        .w(px(VISIBILITY_WIDTH))
-        .h(px(18.))
+        .w(ui(VISIBILITY_WIDTH))
+        .h(ui(18.))
         .cursor_pointer()
-        .rounded(px(THEME.radius.small))
+        .rounded(ui(THEME.radius.small))
         .hover(|s| s.bg(rgb(THEME.colors.hover)))
         .focus_visible(|s| s.bg(rgb(THEME.colors.focus())))
         .on_change(move |_, event, window, cx| toggle(event, window, cx))
         .child(
             svg()
                 .data(if visible { EYE } else { HIDDEN })
-                .size(px(12.))
+                .size(ui(12.))
                 .text_color(rgb(if visible {
                     THEME.colors.text
                 } else {
@@ -78,15 +78,7 @@ impl RenderOnce for VisibilityToggle {
         button.child(
             canvas(
                 move |bounds, window, cx| {
-                    let viewport = scroll.bounds();
-                    let delta = (viewport.top() - bounds.top()).max(px(0.))
-                        + (viewport.bottom() - bounds.bottom()).min(px(0.));
-                    if delta != px(0.) {
-                        let mut offset = scroll.offset();
-                        offset.y += delta;
-                        scroll.set_offset(offset);
-                        window.defer(cx, |window, _| window.refresh());
-                    }
+                    crate::scroll::reveal(&scroll, bounds, window, cx);
                 },
                 |_, _, _, _| {},
             )

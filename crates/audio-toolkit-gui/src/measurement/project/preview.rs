@@ -1,8 +1,8 @@
 use super::{sweep_name, waveform::Waveform};
 use audio_toolkit_measurement::SweepRecording;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{preview_popover, row};
-use gpui::{div, prelude::*, px, rgb, App, Window};
+use gpui::{div, prelude::*, rgb, App, Window};
 use std::sync::Arc;
 
 #[derive(IntoElement)]
@@ -32,12 +32,12 @@ impl<F: Fn(&bool, &mut Window, &mut App) + 'static> RenderOnce for RecordingPrev
             .debug_selector(|| "recording-preview".into())
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .text_size(px(THEME.font.compact))
+            .gap(ui(4.))
+            .text_size(ui(THEME.font.compact))
             .text_color(rgb(THEME.colors.label))
             .child(
                 div()
-                    .h(px(51.))
+                    .h(ui(51.))
                     .bg(rgb(THEME.colors.base))
                     .child(waveform.clone().plot()),
             )

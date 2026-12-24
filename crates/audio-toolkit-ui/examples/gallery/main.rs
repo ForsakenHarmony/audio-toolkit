@@ -19,7 +19,7 @@ use gpui::{div, prelude::*, px, rgb, Context, Div, Entity, FocusHandle, KeyDownE
 fn main() {
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
-        .run(|cx| shell::open_main_window(cx, vec![], Gallery::new));
+        .run(|cx| shell::open_main_window(cx, Gallery::new));
 }
 
 struct Gallery {
@@ -43,14 +43,6 @@ impl Gallery {
         window.set_window_title("Component gallery · Audio Toolkit");
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        cx.observe_window_bounds(window, |this, window, cx| {
-            if this.menu.take().is_some() {
-                window.focus(&this.menu_focus, cx);
-            }
-            this.dropdown = None;
-            cx.notify();
-        })
-        .detach();
         Self {
             focus,
             count: 0,
@@ -160,8 +152,7 @@ impl Render for Gallery {
                     .justify_center()
                     .items_center()
                     .child(content),
-            )
-            .children(self.menu.clone());
+            );
         self.sliders.track(root, cx)
     }
 }

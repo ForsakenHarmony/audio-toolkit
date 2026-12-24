@@ -1,5 +1,6 @@
 //! Workspace bindings are inactive while a menu, editor or drag owns the keyboard.
 use crate::{chrome, AudioToolkitApp};
+use audio_toolkit_shell::WorkspaceHost;
 use gpui::{prelude::*, Action, App, Context, Div, Global, KeyBinding};
 use std::{cell::Cell, rc::Rc};
 
@@ -25,8 +26,6 @@ pub(crate) fn install(cx: &mut App) {
     cx.set_global(Installed);
     let workspace = Some("Workspace && !TitleMenu");
     cx.bind_keys([
-        KeyBinding::new("cmd-z", chrome::UndoLayout, workspace),
-        KeyBinding::new("ctrl-z", chrome::UndoLayout, workspace),
         KeyBinding::new("c", CaptureKey, workspace),
         KeyBinding::new("space", PauseKey, workspace),
         KeyBinding::new("tab", FocusNext, workspace),
@@ -87,10 +86,13 @@ impl AudioToolkitApp {
         if self.workspace.tiling().dragging() || self.drag.is_some() {
             return root.key_context("WorkspaceDrag");
         }
-        let root = root
+        let root = self
+            .bind_layout_actions(root, cx)
             .key_context("Workspace")
-            .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
-            .on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx));
+            .on_action(|_: &FocusNext, window, cx| audio_toolkit_ui::tab_focus(false, window, cx))
+            .on_action(|_: &FocusPrevious, window, cx| {
+                audio_toolkit_ui::tab_focus(true, window, cx)
+            });
         let root = on_press::<CaptureKey>(root, chrome::CaptureLive);
         // Space activates the focused control when focus leaves the workspace or tabs.
         if self.focus_handle.is_focused(window) || self.title.tabs_focus.is_focused(window) {

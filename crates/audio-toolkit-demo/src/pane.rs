@@ -5,18 +5,13 @@ use crate::{
 use gpui::{prelude::*, Context, Div, Window};
 
 impl AudioToolkitApp {
-    pub(crate) fn cursor_surface(&self, rect: Rect, cx: &mut Context<Self>) -> Div {
-        audio_toolkit_plots::cursor_surface(
-            self.comparison.pinned,
-            move |x| rect.x_fraction(x.into()),
-            cx,
-            |this, hz, pinned, cx| {
-                this.edit(cx, |c| {
-                    c.cursor_hz = hz;
-                    c.pinned = pinned;
-                });
-            },
-        )
+    pub(crate) fn cursor_surface(&self, cx: &mut Context<Self>) -> Div {
+        audio_toolkit_plots::cursor_surface(self.comparison.pinned, cx, |this, hz, pinned, cx| {
+            this.edit(cx, |c| {
+                c.cursor_hz = hz;
+                c.pinned = pinned;
+            });
+        })
     }
 
     pub(crate) fn pane(
@@ -28,6 +23,7 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         let pane = tile.pane;
+        let narrow = rect.w < 196.;
         match pane {
             Pane::Magnitude | Pane::Phase | Pane::Rta => {
                 let graph = match pane {
@@ -43,15 +39,15 @@ impl AudioToolkitApp {
                     )
                     .into_any_element(),
                 };
-                frame.child(self.cursor_surface(rect, cx).size_full().child(graph))
+                frame.child(self.cursor_surface(cx).size_full().child(graph))
             }
             Pane::Impulse => frame.child(plots::impulse_plot(
                 &self.comparison,
                 rect.w,
                 tile.settings.impulse_duration,
             )),
-            Pane::Transfer => frame.child(self.transfer(tile.id, window, cx)),
-            Pane::Live => frame.child(self.live(window, cx)),
+            Pane::Transfer => frame.child(self.transfer(tile.id, narrow, window, cx)),
+            Pane::Live => frame.child(self.live(narrow, window, cx)),
             Pane::Project => frame.child(self.project(tile.id, rect.w <= 224., cx)),
             Pane::Inspector => frame.child(self.inspector(rect.w, rect.h, cx)),
             Pane::History => frame.child(self.history_view(tile.id, rect, cx)),

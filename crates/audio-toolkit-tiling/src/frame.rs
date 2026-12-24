@@ -1,12 +1,11 @@
-use crate::{header::Header, Host, Pane, Rect, Tile, Viewport};
-use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, Context, IntoElement, MouseButton, Window};
+use crate::{header::Header, Host, Pane, Rect, Tile};
+use audio_toolkit_theme::{ui, THEME};
+use gpui::{div, prelude::*, rgb, Context, IntoElement, MouseButton, Window};
 
 pub(crate) fn frame<H: Host>(
     host: &H,
     tile: Tile<H::Pane>,
     rect: Rect,
-    viewport: Viewport,
     window: &Window,
     cx: &mut Context<H>,
 ) -> impl IntoElement {
@@ -23,17 +22,17 @@ pub(crate) fn frame<H: Host>(
         )
         .debug_selector(move || format!("pane-{}", pane.key()))
         .absolute()
-        .left(px(rect.x))
-        .top(px(rect.y))
-        .w(px(rect.w))
-        .h(px(rect.h))
-        .rounded(px(THEME.radius.panel))
+        .left(ui(rect.x))
+        .top(ui(rect.y))
+        .w(ui(rect.w))
+        .h(ui(rect.h))
+        .rounded(ui(THEME.radius.panel))
         .bg(rgb(THEME.colors.panel))
         .overflow_hidden()
         .flex()
         .flex_col()
         .when(!pane.extend_under_header(), |s| {
-            s.pt(px(crate::TILE_HEADER_HEIGHT))
+            s.pt(ui(crate::TILE_HEADER_HEIGHT))
         })
         .on_mouse_down(
             MouseButton::Left,
@@ -46,11 +45,11 @@ pub(crate) fn frame<H: Host>(
             }),
         );
     let frame = host.body(frame, tile, rect, window, cx);
-    frame.child(host.header(tile, rect, viewport, cx)).child(
+    frame.child(host.header(tile, rect, cx)).child(
         div()
             .absolute()
             .inset_0()
-            .rounded(px(THEME.radius.panel))
+            .rounded(ui(THEME.radius.panel))
             .border_1()
             .border_color(rgb(if active {
                 THEME.colors.focus()

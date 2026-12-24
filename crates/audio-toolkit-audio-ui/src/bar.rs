@@ -1,13 +1,13 @@
 use crate::scale::position;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{canvas, div, fill, point, prelude::*, px, rgb, size, Bounds, Div};
 
 /// A sample peak in dBFS and an optional peak-hold marker on the same scale.
 pub fn level_bar(db: f32, hold: Option<f32>) -> Div {
     div()
-        .h(px(10.))
-        .p(px(2.))
-        .rounded(px(THEME.radius.control))
+        .h(ui(10.))
+        .p(ui(2.))
+        .rounded(ui(THEME.radius.control))
         .bg(rgb(THEME.colors.base))
         .child(
             canvas(

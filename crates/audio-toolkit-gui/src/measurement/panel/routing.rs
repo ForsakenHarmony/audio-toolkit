@@ -1,18 +1,25 @@
 use super::{Devices, MeasurementWorkspace, Setup};
 use audio_toolkit_cpal::devices::channel_count;
 use audio_toolkit_shell::title_menu::{Menu, Menus};
+use audio_toolkit_theme::ui;
 use audio_toolkit_tiling::TileId;
 use audio_toolkit_ui::{button, field, Dropdown, Form};
-use gpui::{div, prelude::*, px, relative, Context, Div};
+use gpui::{div, prelude::*, relative, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn capture_routing(&self, tile: TileId, form: &Form, cx: &mut Context<Self>) -> Div {
+    pub(super) fn capture_routing(
+        &self,
+        tile: TileId,
+        form: &Form,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let setup = self.project.setup();
         let menus = self.title.menus.clone();
         let shortcut = button("capture-audio-setup", "")
             .accessibility_label("Audio setup")
-            .w(relative(0.66))
-            .px(px(6.))
+            .w(relative(if narrow { 0.5 } else { 0.66 }))
+            .px(ui(6.))
             .disabled(self.project.busy())
             .child(
                 div()
@@ -20,12 +27,12 @@ impl MeasurementWorkspace {
                     .truncate()
                     .child(self.device_name().to_owned()),
             )
-            .child(div().ml(px(4.)).child("…"))
+            .child(div().ml(ui(4.)).child("…"))
             .on_click(move |_, window, cx| Menus::set(&menus, Some(Menu::Device), window, cx));
         let group = form
             .group()
             .debug_selector(|| "capture-routing".into())
-            .gap(px(form.gap))
+            .gap(ui(form.gap))
             .child(field("Device", shortcut));
         let (inputs, outputs, status) = match setup.devices {
             Devices::Fake(_) => (
@@ -57,7 +64,7 @@ impl MeasurementWorkspace {
         let group = group
             .child(self.channel_field(
                 tile,
-                ("input", "Input channel"),
+                ("input", if narrow { "Input" } else { "Input channel" }),
                 inputs,
                 setup.input,
                 |s, i| s.input = i,
@@ -65,14 +72,14 @@ impl MeasurementWorkspace {
             ))
             .child(self.channel_field(
                 tile,
-                ("output", "Output channel"),
+                ("output", if narrow { "Output" } else { "Output channel" }),
                 outputs,
                 setup.output,
                 |s, i| s.output = i,
                 cx,
             ));
         group.when_some(status, |g, status| {
-            g.child(status.whitespace_normal().mt(px(form.gap)))
+            g.child(status.whitespace_normal().mt(ui(form.gap)))
         })
     }
 
@@ -97,6 +104,7 @@ impl MeasurementWorkspace {
             tile,
             label,
             Dropdown::new(id, label, &names, selected.min(count).into()),
+            0.,
             move |setup, index| {
                 if index < usize::from(count) {
                     choose(setup, index as u16);

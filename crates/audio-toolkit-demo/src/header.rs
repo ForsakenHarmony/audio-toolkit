@@ -4,14 +4,14 @@ use crate::{
     layout::{Pane, Rect, Tile},
     AudioToolkitApp,
 };
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::header::{badge, compact_setting, row, setting, COMPACT_WIDTH};
 use audio_toolkit_ui::{swatch, Dropdown};
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use gpui::{div, prelude::*, rgb, Context, Div};
 
 impl AudioToolkitApp {
     pub(crate) fn header(&self, head: Div, tile: Tile, rect: Rect, cx: &mut Context<Self>) -> Div {
-        if rect.w <= COMPACT_WIDTH {
+        if rect.w <= COMPACT_WIDTH && !self.has_open_dropdown(tile.id) {
             return head.child(div().flex_1());
         }
         let pane = tile.pane;
@@ -40,7 +40,7 @@ impl AudioToolkitApp {
                     .child(self.dropdown(
                         id,
                         Dropdown::new("banding", "Spectrum banding", LABELS, selected),
-                        setting(LABELS[selected]).ml(px(7.)),
+                        setting(LABELS[selected]).ml(ui(7.)),
                         cx,
                         move |this, index, _| {
                             this.workspace
@@ -69,7 +69,7 @@ impl AudioToolkitApp {
                 head.child(div().flex_1())
                     .when(rect.w > 350., |s| {
                         s.child(
-                            row().gap(px(7.)).child(time).child(
+                            row().gap(ui(7.)).child(time).child(
                                 div()
                                     .text_color(rgb(THEME.colors.muted))
                                     .child(h.level(c.cursor_hz)),
@@ -79,13 +79,13 @@ impl AudioToolkitApp {
                     .when(wide, |s| {
                         s.child(
                             row()
-                                .ml(px(6.))
-                                .pl(px(9.))
-                                .h(px(12.))
+                                .ml(ui(6.))
+                                .pl(ui(9.))
+                                .h(ui(12.))
                                 .border_l_1()
                                 .border_color(rgb(THEME.colors.hover))
                                 .text_color(rgb(THEME.colors.muted))
-                                .gap(px(5.))
+                                .gap(ui(5.))
                                 .child("−85")
                                 .child(crate::history::ramp())
                                 .child("−25 dBFS"),
@@ -99,7 +99,7 @@ impl AudioToolkitApp {
                             LABELS,
                             selected,
                         ),
-                        compact_setting(LABELS[selected]).ml(px(10.)),
+                        compact_setting(LABELS[selected]).ml(ui(10.)),
                         cx,
                         |this, index, _| this.history.zoom([5., 10., 20.][index]),
                     ))
@@ -114,11 +114,11 @@ impl AudioToolkitApp {
                     })
                     .unwrap_or(0);
                 head.when(rect.w > 260., |h| {
-                    h.child(row().gap(px(7.)).ml(px(5.)).children(
+                    h.child(row().gap(ui(7.)).ml(ui(5.)).children(
                         c.visible().take(2).enumerate().map(|(i, id)| {
                             let color = c.trace_color(id);
                             row()
-                                .gap(px(3.))
+                                .gap(ui(3.))
                                 .text_color(rgb(color))
                                 .child(swatch(color, false))
                                 .child(if i == 0 { "A" } else { "B" })
@@ -126,7 +126,7 @@ impl AudioToolkitApp {
                     ))
                 })
                 .child(div().flex_1())
-                .when(rect.w > 218., |s| {
+                .when(rect.w > 218. || self.has_open_dropdown(id), |s| {
                     s.child(self.dropdown(
                         id,
                         Dropdown::new("duration", "Impulse time range", LABELS, selected),

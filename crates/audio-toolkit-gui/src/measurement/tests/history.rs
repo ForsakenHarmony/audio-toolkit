@@ -263,7 +263,7 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
 
 #[test]
 fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
     ui.simulate_accessibility_activation();
     click(&mut ui, "actions-inspector");
     click(&mut ui, "Close tile");
@@ -291,6 +291,27 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     assert!(guidance.right() < ui.debug_bounds("calibration").unwrap().left());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("sweep-2").is_none());
+
+    for control in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, control);
+    }
+
+    let enlarged = ui.debug_bounds("capture-error").unwrap();
+    let calibration = ui.debug_bounds("calibration").unwrap();
+    let stopped = ui.debug_bounds("Sweep cancelled").unwrap();
+    assert!(stopped.right() < enlarged.left());
+    assert!(enlarged.right() < calibration.left());
+    assert!(enlarged.size.width > guidance.size.width);
+
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    let wide = ui.debug_bounds("capture-error").unwrap();
+    assert_eq!(enlarged.size.width, wide.size.width);
 }
 
 #[test]

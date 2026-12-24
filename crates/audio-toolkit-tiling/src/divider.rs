@@ -1,5 +1,5 @@
 use crate::{Axis, Divider, Host, SplitId, Viewport};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     div, prelude::*, px, rgb, Context, CursorStyle, Div, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
@@ -7,8 +7,8 @@ use gpui::{
 
 #[derive(Clone, Copy)]
 pub(crate) struct Resize {
-    divider: Divider,
-    start: Point<Pixels>,
+    pub(crate) id: SplitId,
+    offset: Point<Pixels>,
     moved: bool,
 }
 
@@ -22,10 +22,7 @@ fn cursor(axis: Axis) -> CursorStyle {
 impl<H: Host> Dividers for H {}
 pub(crate) trait Dividers: Host {
     fn divider(&self, divider: Divider, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let moving = self
-            .tiling()
-            .resize
-            .is_some_and(|r| r.divider.id == divider.id);
+        let moving = self.tiling().resize.is_some_and(|r| r.id == divider.id);
         // Extend the hit target two pixels into each neighbor, leaving the painted gutter unchanged.
         let (dx, dy) = match divider.axis {
             Axis::X => (2., 0.),
@@ -36,32 +33,33 @@ pub(crate) trait Dividers: Host {
             .id(divider.id.selector())
             .debug_selector(move || divider.id.selector())
             .absolute()
-            .left(px(rect.x - dx))
-            .top(px(rect.y - dy))
-            .w(px(rect.w + 2. * dx))
-            .h(px(rect.h + 2. * dy))
-            .px(px(dx))
-            .py(px(dy))
+            .left(ui(rect.x - dx))
+            .top(ui(rect.y - dy))
+            .w(ui(rect.w + 2. * dx))
+            .h(ui(rect.h + 2. * dy))
+            .px(ui(dx))
+            .py(ui(dy))
             .occlude()
             .cursor(cursor(divider.axis))
             .group("divider")
             .child(
                 div()
                     .size_full()
-                    .rounded(px(THEME.radius.small))
+                    .rounded(ui(THEME.radius.small))
                     .when(moving, |s| s.bg(rgb(THEME.colors.accent)))
                     .group_hover("divider", |s| s.bg(rgb(THEME.colors.accent))),
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     if event.click_count == 2 {
                         this.tiling_mut()
                             .edit_layout(|layout| layout.reset_divider(divider));
                     } else {
                         this.tiling_mut().resize = Some(Resize {
-                            divider,
-                            start: event.position,
+                            id: divider.id,
+                            offset: event.position / audio_toolkit_theme::interface_scale(window)
+                                - gpui::point(px(rect.x), px(rect.y)),
                             moved: false,
                         });
                     }
@@ -71,35 +69,39 @@ pub(crate) trait Dividers: Host {
     }
 
     /// Keep the drag active without sending pointer events to neighboring panes.
-    fn resize_layer(&self, resize: Resize, viewport: Viewport, cx: &mut Context<Self>) -> Div {
+    fn resize_layer(&self, divider: Divider, viewport: Viewport, cx: &mut Context<Self>) -> Div {
         viewport
             .drag_layer()
-            .cursor(cursor(resize.divider.axis))
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                if event.dragging() {
-                    let tiling = this.tiling_mut();
-                    let Some(active) = &mut tiling.resize else {
-                        return;
-                    };
-                    let delta = event.position - active.start;
-                    let divider = active.divider;
-                    let previous = (!active.moved).then(|| tiling.layout.clone());
-                    let changed = tiling.layout.resize(
-                        divider,
-                        match divider.axis {
-                            Axis::X => delta.x.into(),
-                            Axis::Y => delta.y.into(),
-                        },
-                    );
-                    if let Some(previous) = previous.filter(|_| changed) {
-                        active.moved = true;
-                        tiling.remember(previous);
+            .cursor(cursor(divider.axis))
+            .on_mouse_move(
+                cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    if event.dragging() {
+                        let tiling = this.tiling_mut();
+                        let Some(active) = &mut tiling.resize else {
+                            return;
+                        };
+                        let origin = gpui::point(px(divider.rect.x), px(divider.rect.y));
+                        let delta = event.position / audio_toolkit_theme::interface_scale(window)
+                            - active.offset
+                            - origin;
+                        let previous = (!active.moved).then(|| tiling.layout.clone());
+                        let changed = tiling.layout.resize(
+                            divider,
+                            match divider.axis {
+                                Axis::X => delta.x.into(),
+                                Axis::Y => delta.y.into(),
+                            },
+                        );
+                        if let Some(previous) = previous.filter(|_| changed) {
+                            active.moved = true;
+                            tiling.remember(previous);
+                        }
+                    } else {
+                        this.tiling_mut().resize = None;
                     }
-                } else {
-                    this.tiling_mut().resize = None;
-                }
-                cx.notify();
-            }))
+                    cx.notify();
+                }),
+            )
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_resize))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_resize))
     }

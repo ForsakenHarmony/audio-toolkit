@@ -28,9 +28,10 @@ pub(super) fn layout() -> Layout<View> {
         "Controls",
         Axis::X,
         [350., 204.],
-        |viewport, bounds| bounds.w - (viewport.width * 0.2).clamp(249., 310.),
+        audio_toolkit_shell::controls_divider,
         [response, leaf(Capture)],
-    );
+    )
+    .compact_minimum(audio_toolkit_shell::COMPACT_CONTROLS);
     let history = Preset::split(
         "History",
         Axis::Y,
@@ -123,10 +124,8 @@ impl Host for MeasurementWorkspace {
         &self.focus
     }
 
-    fn menu_open(&self, trigger: MenuTrigger) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.trigger == Some(trigger))
+    fn menu(&self) -> Option<&OpenMenu> {
+        self.menu.as_ref()
     }
 
     fn dismiss_menu(&mut self) {
@@ -145,7 +144,7 @@ impl Host for MeasurementWorkspace {
     ) {
         self.tiling_mut().cancel_drag();
         self.dismiss_menu();
-        self.menu = Some(OpenMenu::new(Some(trigger), spec, run, window, cx));
+        self.menu = Some(OpenMenu::new(trigger, spec, run, window, cx));
     }
 
     fn body(
@@ -159,8 +158,8 @@ impl Host for MeasurementWorkspace {
         match tile.pane {
             View::Project => frame.child(self.project_tree(tile.id, rect, cx)),
             View::Inspector => frame.child(self.inspector(rect.w)),
-            View::Capture => frame.child(self.panel(tile.id, window, cx)),
-            View::Magnitude => frame.child(self.magnitude(tile, rect, cx)),
+            View::Capture => frame.child(self.panel(tile.id, rect.w, window, cx)),
+            View::Magnitude => frame.child(self.magnitude(tile, cx)),
             View::Impulse => frame.child(self.impulse(tile)),
         }
     }

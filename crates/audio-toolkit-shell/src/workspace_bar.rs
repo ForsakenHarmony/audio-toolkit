@@ -1,7 +1,7 @@
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 
 use gpui::{
-    div, prelude::*, px, rgb, svg, Context, Div, Entity, Focusable, IntoElement, KeyDownEvent,
+    div, prelude::*, rgb, svg, Context, Div, Entity, Focusable, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, Subscription, Window,
 };
 
@@ -19,12 +19,18 @@ pub struct TitleBar {
     pub tabs_focus: gpui::FocusHandle,
     tabs_scroll: gpui::ScrollHandle,
     editing: Option<Editing>,
+    pub(crate) scale_menu: Option<audio_toolkit_ui::OpenDropdown>,
+    pub show_shortcuts: bool,
 }
 
 impl TitleBar {
-    pub fn new<H: WorkspaceHost>(window: &mut Window, cx: &mut Context<H>) -> Self {
-        let menus = cx.new(|cx| Menus::new(window, cx));
-        cx.observe(&menus, |_, _, cx| cx.notify()).detach();
+    pub fn new<H: WorkspaceHost>(cx: &mut Context<H>) -> Self {
+        let menus = cx.new(Menus::new);
+        cx.observe(&menus, |host, _, cx| {
+            host.title_mut().scale_menu = None;
+            cx.notify()
+        })
+        .detach();
         cx.subscribe(
             &menus,
             |host, _, _: &crate::title_menu::DeviceMenuOpened, cx| {
@@ -37,6 +43,8 @@ impl TitleBar {
             tabs_focus: cx.focus_handle().tab_stop(true),
             tabs_scroll: gpui::ScrollHandle::new(),
             editing: None,
+            scale_menu: None,
+            show_shortcuts: true,
         }
     }
 
@@ -53,7 +61,7 @@ struct Editing {
 
 gpui::actions!(
     chrome,
-    [RenameProject, RemoveLayout, UndoLayout, ResetLayout]
+    [RenameProject, RemoveLayout, OpenSettings, ResetLayout]
 );
 
 /// Applications provide the layouts and commands for their title bar.
@@ -76,16 +84,43 @@ pub trait WorkspaceHost: Host {
         list
     }
 
-    fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement;
+    fn plot_settings(&self, _form: &audio_toolkit_ui::Form, _cx: &Context<Self>) -> Option<Div> {
+        None
+    }
 
     fn device_menu_opened(&mut self, _cx: &mut Context<Self>) {}
 
-    fn device_menu(&self, _window: &Window, _cx: &Context<Self>) -> impl IntoElement {
+    fn audio_setup(
+        &self,
+        form: &audio_toolkit_ui::Form,
+        cx: &Context<Self>,
+    ) -> crate::title_menu::AudioSetup;
+
+    /// Finish an inline edit before Settings saves the focus target for dismissal.
+    fn editor_container(
+        cx: &mut Context<Self>,
+        commit: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> Div {
+        let finish = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            commit(this, window, cx);
+            window.focus(this.focus_handle(), cx);
+        };
         div()
+            .on_mouse_down_out(cx.listener(move |this, _, window, cx| finish(this, window, cx)))
+            .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
+                finish(this, window, cx);
+                cx.propagate();
+            }))
     }
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &RenameProject, window, cx| {
+        root.on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+            if !this.title().menus.read(cx).settings_open() {
+                this.clear_tile_interactions();
+                Menus::set(&this.title().menus, Some(Menu::Settings), window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &RenameProject, window, cx| {
             this.begin_rename(Rename::Project, window, cx);
         }))
         .on_action(cx.listener(|this, _: &RemoveLayout, window, cx| {
@@ -102,8 +137,22 @@ pub trait WorkspaceHost: Host {
             this.workspace_mut().remove();
             this.layout_changed(window, cx);
         }))
+    }
+
+    /// Install layout commands only when the workspace owns the keyboard.
+    fn bind_layout_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        if self.title().menus.read(cx).settings_open() {
+            return root;
+        }
+        root.when(self.tiling().can_redo(), |root| {
+            root.on_action(cx.listener(|this, _: &crate::Redo, _, cx| {
+                this.clear_tile_interactions();
+                this.tiling_mut().redo();
+                cx.notify();
+            }))
+        })
         .when(self.tiling().can_undo(), |root| {
-            root.on_action(cx.listener(|this, _: &UndoLayout, _, cx| {
+            root.on_action(cx.listener(|this, _: &crate::Undo, _, cx| {
                 this.clear_tile_interactions();
                 this.tiling_mut().undo();
                 cx.notify();
@@ -126,10 +175,10 @@ pub trait WorkspaceHost: Host {
                 .trigger(&menus, cx)
                 .flex_none()
                 .max_w(window.viewport_size().width * 0.32)
-                .gap(px(4.))
-                .pl(px(7.))
-                .pr(px(4.))
-                .pt(px(1.5))
+                .gap(ui(4.))
+                .pl(ui(7.))
+                .pr(ui(4.))
+                .pt(ui(1.5))
                 .child(
                     div().min_w_0().truncate().child(
                         self.workspace()
@@ -151,7 +200,7 @@ pub trait WorkspaceHost: Host {
                     let device = match self.device_label() {
                         Some(label) => Menu::Device
                             .trigger(&menus, cx)
-                            .gap(px(4.))
+                            .gap(ui(4.))
                             .child(div().min_w_0().truncate().child(label))
                             .child(
                                 div()
@@ -163,14 +212,14 @@ pub trait WorkspaceHost: Host {
                             .id("audio-device-status")
                             .flex()
                             .items_center()
-                            .rounded(px(THEME.radius.control))
+                            .rounded(ui(THEME.radius.control))
                             .child("No audio device"),
                     };
                     device
-                        .h(px(19.))
-                        .px(px(7.))
-                        .pt(px(1.5))
-                        .text_size(px(THEME.font.compact))
+                        .h(ui(19.))
+                        .px(ui(7.))
+                        .pt(ui(1.5))
+                        .text_size(ui(THEME.font.compact))
                         .text_color(rgb(THEME.colors.text))
                         .bg(rgb(THEME.colors.raised))
                         .flex_none()
@@ -179,24 +228,28 @@ pub trait WorkspaceHost: Host {
                 .child(
                     Menu::Settings
                         .trigger(&menus, cx)
-                        .w(px(23.))
+                        .w(ui(23.))
                         .child(crate::title_bar::settings_icon()),
                 );
-            menus
-                .read(cx)
-                .attach(
-                    row,
-                    left,
-                    window.viewport_size().height,
-                    &menus,
-                    |menu| match menu {
-                        Menu::Project => {
-                            crate::title_menu::project(self, &menus).into_any_element()
-                        }
-                        Menu::Settings => self.settings_menu(&menus, cx).into_any_element(),
-                        Menu::Device => self.device_menu(window, cx).into_any_element(),
-                    },
-                )
+            menus.read(cx).attach(
+                row,
+                left,
+                f32::from(window.viewport_size().height)
+                    / audio_toolkit_theme::interface_scale(window),
+                &menus,
+                |menu| match menu {
+                    Menu::Project => crate::title_menu::project(self, &menus).into_any_element(),
+                    Menu::Settings | Menu::AudioSettings => {
+                        crate::title_menu::dialog(self, menu, window, cx).into_any_element()
+                    }
+                    Menu::Device => {
+                        let form = audio_toolkit_ui::Form::for_window(window);
+                        self.audio_setup(&form, cx)
+                            .dropdown(&form, window)
+                            .into_any_element()
+                    }
+                },
+            )
         })
     }
 }
@@ -226,7 +279,7 @@ trait BarInteractions: WorkspaceHost {
                 EditorStyle::Text {
                     left: 11.,
                     right: 11.,
-                    max_width: px(155.).into(),
+                    max_width: ui(155.).into(),
                 },
             )
         };
@@ -246,12 +299,8 @@ trait BarInteractions: WorkspaceHost {
 
     fn name_field(&self, edit: &Editing, cx: &mut Context<Self>) -> impl IntoElement {
         let project = edit.target == Rename::Project;
-        div()
+        Self::editor_container(cx, |this, window, cx| this.finish_rename(false, window, cx))
             .flex_none()
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                this.finish_rename(false, window, cx);
-                window.focus(this.focus_handle(), cx);
-            }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if matches!(key, "enter" | "escape" | "tab")
@@ -313,7 +362,7 @@ trait BarInteractions: WorkspaceHost {
             .min_w_0()
             .overflow_x_scroll()
             .track_scroll(&self.title().tabs_scroll)
-            .gap(px(2.))
+            .gap(ui(2.))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.title().editing.is_some() {
                     return;
@@ -370,8 +419,8 @@ trait BarInteractions: WorkspaceHost {
             .flex()
             .min_w_0()
             .items_center()
-            .gap(px(2.))
-            .rounded(px(THEME.radius.control))
+            .gap(ui(2.))
+            .rounded(ui(THEME.radius.control))
             .bg(rgb(THEME.colors.subtle))
             .text_color(rgb(THEME.colors.caption))
             .child(tabs)
@@ -388,26 +437,28 @@ trait BarInteractions: WorkspaceHost {
                     .flex_none()
                     .justify_center()
                     .items_center()
-                    .w(px(23.))
-                    .h(px(21.))
-                    .rounded(px(THEME.radius.control))
+                    .w(ui(23.))
+                    .h(ui(21.))
+                    .rounded(ui(THEME.radius.control))
                     .cursor_pointer()
                     .hover(|s| {
                         s.bg(rgb(THEME.colors.raised))
                             .text_color(rgb(THEME.colors.emphasis))
                     })
-                    .pt(px(1.))
+                    .pt(ui(1.))
                     .child(
                         svg()
                             .data(PLUS)
-                            .size(px(14.))
+                            .size(ui(14.))
                             .text_color(rgb(THEME.colors.caption)),
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.finish_rename(false, window, cx);
-                        let target = this
-                            .workspace_mut()
-                            .duplicate(window.viewport_size().height.into());
+                        let target = this.workspace_mut().duplicate(
+                            (window.viewport_size().height
+                                / audio_toolkit_theme::interface_scale(window))
+                            .into(),
+                        );
                         this.layout_changed(window, cx);
                         this.begin_rename(target, window, cx);
                     })),

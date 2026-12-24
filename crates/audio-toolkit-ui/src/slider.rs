@@ -1,10 +1,11 @@
-use crate::{control_bounds, Scale};
-use audio_toolkit_theme::THEME;
+use crate::{field::bounds_probe, Scale};
+use audio_toolkit_theme::{ui, THEME};
 use gpui::accesskit::ActionData;
 use gpui::{
     div, prelude::*, px, relative, rgb, AccessibleAction, Bounds, Context, Div, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
 };
+use std::{cell::Cell, rc::Rc};
 
 const THUMB: f32 = 9.;
 
@@ -19,10 +20,38 @@ pub struct Slider<S> {
 }
 
 /// Keep this on the owning view to track the pointer beyond the control's bounds.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct SliderDrag<S> {
     slider: Slider<S>,
-    bounds: Bounds<Pixels>,
+    bounds: TrackBounds,
+}
+
+type TrackBounds = Rc<Cell<Bounds<Pixels>>>;
+
+type Press = Box<dyn Fn(&(TrackBounds, Pixels), &mut gpui::Window, &mut gpui::App)>;
+
+#[derive(IntoElement)]
+struct SliderTrack {
+    id: &'static str,
+    control: gpui::Stateful<Div>,
+    press: Press,
+}
+
+impl RenderOnce for SliderTrack {
+    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        // Keep the dragged track's bounds current across layout changes. GPUI
+        // scopes the key to its parent, including separate copies of a tile.
+        let state = window.use_keyed_state(self.id, cx, |_, _| TrackBounds::default());
+        let bounds = state.read(cx).clone();
+        self.control
+            .child(bounds_probe(bounds.clone()))
+            .on_mouse_down(
+                MouseButton::Left,
+                move |event: &MouseDownEvent, window, cx| {
+                    (self.press)(&(bounds.clone(), event.position.x), window, cx);
+                },
+            )
+    }
 }
 
 impl<S: Scale> SliderDrag<S> {
@@ -39,25 +68,34 @@ impl<S: Scale> SliderDrag<S> {
                 finish(this);
                 cx.notify();
             };
-        root.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-            if event.dragging() {
-                change(this, self.value_at(event.position.x));
-            } else {
-                finish(this);
-            }
-            cx.notify();
-        }))
+        root.on_mouse_move(
+            cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                if event.dragging() {
+                    change(
+                        this,
+                        self.value_at(
+                            event.position.x,
+                            audio_toolkit_theme::interface_scale(window),
+                        ),
+                    );
+                } else {
+                    finish(this);
+                }
+                cx.notify();
+            }),
+        )
         .on_mouse_up(MouseButton::Left, cx.listener(release))
         .on_mouse_up_out(MouseButton::Left, cx.listener(release))
     }
 
-    pub fn original(self) -> f32 {
+    pub fn original(&self) -> f32 {
         self.slider.value
     }
 
-    pub fn value_at(self, x: Pixels) -> f32 {
-        let travel = (self.bounds.size.width - px(THUMB)).max(px(1.));
-        let position = (x - self.bounds.left() - px(THUMB / 2.)) / travel;
+    fn value_at(&self, x: Pixels, zoom: f32) -> f32 {
+        let bounds = self.bounds.get();
+        let travel = (bounds.size.width - px(THUMB) * zoom).max(px(1.));
+        let position = (x - bounds.left() - px(THUMB / 2.) * zoom) / travel;
         self.slider.at(position)
     }
 }
@@ -135,7 +173,6 @@ impl<S: Scale> Slider<S> {
         let id = self.id;
         let (min, max) = (self.scale.value(0.), self.scale.value(1.));
         let fraction = self.scale.position(self.value).clamp(0., 1.);
-        let (bounds, probe) = control_bounds();
         let listener = || {
             cx.listener(move |this, value: &f32, _, cx| {
                 change(this, *value);
@@ -145,7 +182,7 @@ impl<S: Scale> Slider<S> {
         let increment = listener();
         let decrement = listener();
         let set_value = listener();
-        div()
+        let control = div()
             .id(id)
             .debug_selector(move || id.into())
             .role(Role::Slider)
@@ -175,36 +212,23 @@ impl<S: Scale> Slider<S> {
             .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
             .cursor_pointer()
             .group(id)
-            .child(probe)
             .child(
                 div()
                     .flex_1()
-                    .h(px(4.))
-                    .pr(px(THUMB))
+                    .h(ui(4.))
+                    .pr(ui(THUMB))
                     .bg(rgb(THEME.colors.pressed))
                     .child(
                         div()
                             .relative()
                             .left(relative(fraction))
-                            .top(px(-4.))
-                            .w(px(THUMB))
-                            .h(px(12.))
-                            .rounded(px(THEME.radius.small))
+                            .top(ui(-4.))
+                            .w(ui(THUMB))
+                            .h(ui(12.))
+                            .rounded(ui(THEME.radius.small))
                             .bg(rgb(THEME.colors.label))
                             .group_hover(id, |s| s.bg(rgb(THEME.colors.accent))),
                     ),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    let drag = SliderDrag {
-                        slider: self,
-                        bounds: bounds.get(),
-                    };
-                    begin(this, drag);
-                    change(this, drag.value_at(event.position.x));
-                    cx.notify();
-                }),
             )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let value = match event.keystroke.key.as_str() {
@@ -218,7 +242,24 @@ impl<S: Scale> Slider<S> {
                 window.prevent_default();
                 cx.stop_propagation();
                 cx.notify();
-            }))
+            }));
+        let press = cx.listener(
+            move |this, (bounds, x): &(TrackBounds, Pixels), window, cx| {
+                let drag = SliderDrag {
+                    slider: self,
+                    bounds: bounds.clone(),
+                };
+                let value = drag.value_at(*x, audio_toolkit_theme::interface_scale(window));
+                begin(this, drag);
+                change(this, value);
+                cx.notify();
+            },
+        );
+        SliderTrack {
+            id,
+            control,
+            press: Box::new(press),
+        }
     }
 }
 
@@ -232,12 +273,15 @@ mod tests {
     fn dragging_uses_thumb_center_and_clamps_to_both_ends() {
         let drag = SliderDrag {
             slider: Slider::new("test", "Value", 5., Logarithmic::new(1., 100.), 1.),
-            bounds: Bounds::new(point(px(10.), px(0.)), size(px(109.), px(18.))),
+            bounds: Rc::new(Cell::new(Bounds::new(
+                point(px(10.), px(0.)),
+                size(px(109.), px(18.)),
+            ))),
         };
         assert_eq!(drag.original(), 5.);
-        assert_eq!(drag.value_at(px(10.)), 1.);
-        assert_eq!(drag.value_at(px(64.5)), 10.);
-        assert_eq!(drag.value_at(px(120.)), 100.);
+        assert_eq!(drag.value_at(px(10.), 1.), 1.);
+        assert_eq!(drag.value_at(px(64.5), 1.), 10.);
+        assert_eq!(drag.value_at(px(120.), 1.), 100.);
     }
 
     #[test]

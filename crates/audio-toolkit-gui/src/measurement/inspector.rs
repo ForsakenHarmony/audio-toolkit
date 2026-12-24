@@ -2,16 +2,16 @@ use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::{AnalysisError, ChannelRole};
 use audio_toolkit_measurement::{Channel, StreamInfo, Sweep};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{details_header, details_row, details_table, form_body, tooltip_label};
-use gpui::{div, prelude::*, px, rgb, Div};
+use gpui::{div, prelude::*, rgb, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn inspector(&self, width: f32) -> impl IntoElement {
         let fields = InspectorFields {
             stacked: width < 190.,
         };
-        let body = form_body().text_size(px(THEME.font.compact));
+        let body = form_body().text_size(ui(THEME.font.compact));
         let Some(index) = self.project.selection() else {
             return body
                 .text_color(rgb(THEME.colors.muted))
@@ -53,8 +53,8 @@ impl MeasurementWorkspace {
                 table.child(
                     div()
                         .debug_selector(|| "pipewire-warning".into())
-                        .px(px(6.))
-                        .py(px(2.))
+                        .px(ui(6.))
+                        .py(ui(2.))
                         .whitespace_normal()
                         .text_color(rgb(THEME.plot.reference))
                         .child("Unverified PipeWire route"),
@@ -64,8 +64,8 @@ impl MeasurementWorkspace {
                 table.child(tooltip_label(
                     "clipping-warning",
                     div()
-                        .px(px(6.))
-                        .py(px(2.))
+                        .px(ui(6.))
+                        .py(ui(2.))
                         .text_right()
                         .whitespace_normal()
                         .text_color(rgb(THEME.plot.reference))
@@ -84,7 +84,7 @@ impl MeasurementWorkspace {
                 channel_label("Output", &playback.output),
             ));
         body.id((scroll_id, index))
-            .pb(px(19.))
+            .pb(ui(19.))
             .child(recording_fields)
             .child(fields.analysis(item))
             .child(fields.table(
@@ -173,8 +173,8 @@ impl InspectorFields {
                         .role(gpui::Role::Alert)
                         .debug_selector(|| "analysis-error".into())
                         .whitespace_normal()
-                        .px(px(6.))
-                        .py(px(4.))
+                        .px(ui(6.))
+                        .py(ui(4.))
                         .text_color(rgb(THEME.colors.label))
                         .child(item.failure_message(error)),
                 )
@@ -233,9 +233,9 @@ impl InspectorFields {
 
     fn header(&self, title: &'static str) -> Div {
         details_header()
-            .px(px(6.))
+            .px(ui(6.))
             .when(self.stacked, |s| {
-                s.h_auto().min_h(px(21.)).whitespace_normal()
+                s.h_auto().min_h(ui(21.)).whitespace_normal()
             })
             .child(title)
     }
@@ -251,14 +251,14 @@ impl InspectorFields {
 
     fn field(&self, i: usize, label: &'static str, value: String) -> Div {
         details_row(i)
-            .px(px(6.))
+            .px(ui(6.))
             .when_else(
                 self.stacked,
-                |s| s.flex_col().items_start().py(px(3.)).whitespace_normal(),
-                |s| s.gap(px(5.)),
+                |s| s.flex_col().items_start().py(ui(3.)).whitespace_normal(),
+                |s| s.gap(ui(5.)),
             )
             .h_auto()
-            .min_h(px(19.))
+            .min_h(ui(19.))
             .child(
                 div()
                     .flex_none()

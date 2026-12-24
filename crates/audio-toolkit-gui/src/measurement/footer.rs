@@ -1,9 +1,10 @@
 use super::{MeasurementWorkspace, View};
 use crate::capture::Devices;
 use audio_toolkit_shell as shell;
+use audio_toolkit_theme::ui;
 use audio_toolkit_tiling::Pane;
 use audio_toolkit_ui::tooltip_label;
-use gpui::{div, prelude::*, px, Context, Div};
+use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
     pub(super) fn footer(
@@ -33,7 +34,8 @@ impl MeasurementWorkspace {
                 })
         });
         let show_status = activity.is_some() || cancelled || error.is_some();
-        let center = shell::footer_center()
+        let center = shell::footer_group()
+            .min_w_0()
             .when_some(activity, |row, label| {
                 row.child(shell::footer_status("capture-activity", label))
             })
@@ -59,11 +61,12 @@ impl MeasurementWorkspace {
 
         // Keep Stop in place when closing a tile changes the active pane's name.
         let label = div()
-            .when(self.project.can_stop(), |label| label.min_w(px(76.)))
+            .when(self.project.can_stop(), |label| label.min_w(ui(76.)))
             .child(active.map_or("No tiles", Pane::name));
-        shell::footer(label)
+        let left = shell::footer_group()
+            .child(shell::footer_label(label))
             .when(
-                self.show_shortcuts && active.is_some() && !show_status,
+                self.title.show_shortcuts && active.is_some() && !show_status,
                 |row| {
                     row.when(layout.maximized().is_some(), |row| {
                         row.child(shell::shortcut("Esc", "Restore tile"))
@@ -92,8 +95,9 @@ impl MeasurementWorkspace {
                     shell::shortcut_action("stop", "Escape", "Stop sweep")
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx))),
                 )
-            })
-            .child(div().flex_1())
+            });
+        let right = shell::footer_group()
+            .justify_end()
             .when(!self.project.sweeps().is_empty(), |row| {
                 row.child(tooltip_label(
                     "calibration",
@@ -101,7 +105,12 @@ impl MeasurementWorkspace {
                     "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
                 ))
             })
-            .child(if fake { "Fake audio" } else { "Hardware" })
+            .child(if fake { "Fake audio" } else { "Hardware" });
+
+        // Equal side columns center the result until the controls need more room.
+        shell::footer()
+            .child(left.flex_1())
             .when(show_status, |row| row.child(center))
+            .child(right.flex_1())
     }
 }

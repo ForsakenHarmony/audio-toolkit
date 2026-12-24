@@ -85,6 +85,7 @@ impl<P: Pane> Layout<P> {
         node.children[1] = branch(id, edge.axis, ratio, [Node::Leaf(tile), b]);
         let min = minimum(edge.axis);
         node.minimum = [min, 2. * min + GUTTER];
+        node.compact_minimum = None;
         node.size = SplitSize::Ratio(first / edge.span.max(1.));
         node.initial_size = node.size;
     }
@@ -107,7 +108,7 @@ fn branch<P: Pane>(id: SplitId, axis: Axis, fraction: f32, children: [Node<P>; 2
         size: SplitSize::Ratio(fraction),
         initial_size: SplitSize::Ratio(0.5),
         fold: None,
-        allow_small_default: false,
+        compact_minimum: None,
         default_size: match axis {
             Axis::X => |_, bounds| bounds.w / 2.,
             Axis::Y => |_, bounds| bounds.h / 2.,
@@ -160,7 +161,7 @@ pub struct Target<P: Pane> {
 }
 
 pub struct Targets<P: Pane> {
-    viewport: Viewport,
+    pub(crate) viewport: Viewport,
     original: Geometry<P>,
     base: Layout<P>,
     moving: Tile<P>,

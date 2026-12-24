@@ -1,5 +1,5 @@
 use crate::window_controls;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{div, prelude::*, px, rgb, svg, Div, Window, WindowControlArea};
 pub const TITLE_BAR_HEIGHT: f32 = 32.;
 
@@ -10,7 +10,7 @@ pub fn title_bar(
     content: impl FnOnce(Div, f32) -> Div,
 ) -> Div {
     let left = if cfg!(target_os = "macos") && reserve_controls && !window.is_fullscreen() {
-        78.
+        78. / audio_toolkit_theme::interface_scale(window)
     } else {
         8.
     };
@@ -20,19 +20,19 @@ pub fn title_bar(
         .items_center()
         .flex_none()
         .w_full()
-        .h(px(TITLE_BAR_HEIGHT))
-        .pl(px(left))
-        .pr(px(5.))
-        .gap(px(4.))
-        .text_size(px(THEME.font.title))
-        .line_height(px(THEME.font.title_line))
+        .h(ui(TITLE_BAR_HEIGHT))
+        .pl(ui(left))
+        .pr(ui(5.))
+        .gap(ui(4.))
+        .text_size(ui(THEME.font.title))
+        .line_height(ui(THEME.font.title_line))
         .text_color(rgb(THEME.colors.text))
         .whitespace_nowrap()
         .bg(rgb(THEME.colors.base));
     content(row, left).when(reserve_controls && cfg!(target_os = "windows"), |row| {
-        row.child(window_controls::WindowsWindowControls::new(px(
-            TITLE_BAR_HEIGHT,
-        )))
+        row.child(window_controls::WindowsWindowControls::new(
+            px(TITLE_BAR_HEIGHT) * audio_toolkit_theme::interface_scale(window),
+        ))
     })
 }
 
@@ -46,10 +46,10 @@ pub fn drag_space() -> Div {
 
 pub(super) fn title_divider() -> Div {
     div()
-        .w(px(1.))
-        .h(px(16.))
-        .ml(px(3.))
-        .mr(px(6.))
+        .w(ui(1.))
+        .h(ui(16.))
+        .ml(ui(3.))
+        .mr(ui(6.))
         .bg(rgb(THEME.colors.border))
 }
 
@@ -58,13 +58,13 @@ pub(super) fn layout_label(name: &str, active: bool) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(21.))
-        .max_w(px(155.))
+        .h(ui(21.))
+        .max_w(ui(155.))
         // GPUI rounds each tab's text width up before adding padding.
-        .pl(px(10.75))
-        .pr(px(11.))
-        .pt(px(1.))
-        .rounded(px(THEME.radius.control))
+        .pl(ui(10.75))
+        .pr(ui(11.))
+        .pt(ui(1.))
+        .rounded(ui(THEME.radius.control))
         .when(active, |tab| {
             tab.bg(rgb(THEME.colors.selected()))
                 .text_color(rgb(THEME.colors.selected_text()))
@@ -75,6 +75,6 @@ pub(super) fn layout_label(name: &str, active: bool) -> Div {
 pub(super) fn settings_icon() -> impl IntoElement {
     svg()
         .data(include_bytes!("../assets/settings.svg"))
-        .size(px(15.))
+        .size(ui(15.))
         .text_color(rgb(THEME.colors.value))
 }

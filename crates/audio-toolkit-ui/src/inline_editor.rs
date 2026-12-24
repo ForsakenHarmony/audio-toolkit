@@ -1,5 +1,5 @@
 //! Shared single-line editor with native text input, selection and clipboard support.
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
     DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,
@@ -32,7 +32,54 @@ pub enum EditorStyle {
     Number,
 }
 
+/// Shared commands for the native Edit menu and keyboard.
+pub mod edit {
+    pub use gpui_base::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+    gpui::actions!(edit, [DeleteSelection]);
+
+    struct Installed;
+    impl gpui::Global for Installed {}
+
+    pub fn init(cx: &mut gpui::App) {
+        use gpui::KeyBinding;
+        if cx.has_global::<Installed>() {
+            return;
+        }
+        cx.set_global(Installed);
+        let input = Some("InlineEditor");
+        cx.bind_keys([
+            KeyBinding::new("cmd-a", SelectAll, input),
+            KeyBinding::new("cmd-c", Copy, input),
+            KeyBinding::new("cmd-x", Cut, input),
+            KeyBinding::new("cmd-v", Paste, input),
+            KeyBinding::new("cmd-z", Undo, input),
+            KeyBinding::new("cmd-shift-z", Redo, input),
+            KeyBinding::new("ctrl-a", SelectAll, input),
+            KeyBinding::new("ctrl-c", Copy, input),
+            KeyBinding::new("ctrl-x", Cut, input),
+            KeyBinding::new("ctrl-v", Paste, input),
+            KeyBinding::new("ctrl-z", Undo, input),
+            KeyBinding::new("ctrl-y", Redo, input),
+            KeyBinding::new("ctrl-shift-z", Redo, input),
+        ]);
+    }
+}
+
+#[derive(Default)]
+struct History {
+    pending: Option<Snapshot>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+}
+
+struct Snapshot {
+    text: String,
+    anchor: usize,
+    caret: usize,
+}
+
 pub struct InlineEditor {
+    history: History,
     id: &'static str,
     label: &'static str,
     max_utf16: usize,
@@ -61,10 +108,12 @@ impl InlineEditor {
         text: &str,
         style: EditorStyle,
         max_utf16: usize,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Self {
+        edit::init(cx);
         let text = utf16_prefix(text, max_utf16);
         Self {
+            history: History::default(),
             id,
             label,
             max_utf16,
@@ -117,23 +166,6 @@ impl InlineEditor {
         let command = modifiers.platform || modifiers.control;
         let selection = self.selection();
         match key {
-            "a" if command => {
-                self.anchor = 0;
-                self.select(self.text.len(), true, window, cx);
-            }
-            "c" | "x" if command => {
-                if !selection.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.text[selection].into()));
-                    if key == "x" {
-                        self.replace_text_in_range(None, "", window, cx);
-                    }
-                }
-            }
-            "v" if command => {
-                if let Some(item) = cx.read_from_clipboard() {
-                    self.paste(item, window, cx);
-                }
-            }
             "left" | "right" | "home" | "end" | "backspace" | "delete" => {
                 let left = matches!(key, "left" | "home" | "backspace");
                 let delete = matches!(key, "backspace" | "delete");
@@ -162,10 +194,10 @@ impl InlineEditor {
                             .map_or(0, str::len)
                 };
                 if delete {
-                    if selection.is_empty() {
-                        self.anchor = next;
-                    }
-                    self.replace_text_in_range(None, "", window, cx);
+                    let range = selection
+                        .is_empty()
+                        .then(|| self.to_utf16(next.min(self.caret)..next.max(self.caret)));
+                    self.replace_text_in_range(range, "", window, cx);
                 } else {
                     self.select(next, modifiers.shift, window, cx);
                 }
@@ -174,6 +206,42 @@ impl InlineEditor {
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            text: self.text.clone(),
+            anchor: self.anchor,
+            caret: self.caret,
+        }
+    }
+
+    fn restore(&mut self, snapshot: Snapshot, window: &Window, cx: &mut Context<Self>) {
+        self.text = snapshot.text;
+        self.anchor = snapshot.anchor;
+        self.caret = snapshot.caret;
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+
+    fn undo(&mut self, _: &edit::Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(previous) = self.history.undo.pop() {
+            self.history.redo.push(self.snapshot());
+            self.restore(previous, window, cx);
+        }
+    }
+
+    fn redo(&mut self, _: &edit::Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(next) = self.history.redo.pop() {
+            self.history.undo.push(self.snapshot());
+            self.restore(next, window, cx);
+        }
+    }
+
+    fn copy_selection(&self, cx: &mut App) {
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            self.text[self.selection()].into(),
+        ));
     }
 
     fn to_bytes(&self, range: Range<usize>) -> Range<usize> {
@@ -186,6 +254,10 @@ impl InlineEditor {
     }
 
     fn replace(&mut self, range: Option<Range<usize>>, text: &str) -> Range<usize> {
+        // The first marked text can equal the selection before the IME converts it.
+        if self.history.pending.is_none() {
+            self.history.pending = Some(self.snapshot());
+        }
         let range = range
             .map(|r| self.to_bytes(r))
             .or(self.marked.take())
@@ -199,6 +271,20 @@ impl InlineEditor {
         self.caret = start + inserted.len();
         self.anchor = self.caret;
         start..self.caret
+    }
+
+    fn finish_edit(&mut self) {
+        self.marked = None;
+        let Some(previous) = self.history.pending.take() else {
+            return;
+        };
+        if previous.text != self.text {
+            if self.history.undo.len() == 100 {
+                self.history.undo.remove(0);
+            }
+            self.history.undo.push(previous);
+            self.history.redo.clear();
+        }
     }
 }
 
@@ -232,7 +318,7 @@ impl EntityInputHandler for InlineEditor {
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.marked = None;
+        self.finish_edit();
         cx.notify();
     }
 
@@ -244,6 +330,7 @@ impl EntityInputHandler for InlineEditor {
         cx: &mut Context<Self>,
     ) {
         self.replace(range, text);
+        self.finish_edit();
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -262,7 +349,11 @@ impl EntityInputHandler for InlineEditor {
             self.anchor = inserted.start + utf16_prefix(marked, selection.start).len();
             self.caret = inserted.start + utf16_prefix(marked, selection.end).len();
         }
-        self.marked = (!inserted.is_empty()).then_some(inserted);
+        if inserted.is_empty() {
+            self.finish_edit();
+        } else {
+            self.marked = Some(inserted);
+        }
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -295,11 +386,12 @@ impl EntityInputHandler for InlineEditor {
 
 impl Render for InlineEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let zoom = audio_toolkit_theme::interface_scale(window);
         let mut run = window.text_style().to_run(self.text.len());
         run.color = rgb(THEME.colors.emphasis).into();
         let line = window.text_system().shape_line(
             self.text.clone().into(),
-            px(THEME.font.title),
+            px(THEME.font.title) * zoom,
             &[run],
             None,
         );
@@ -320,21 +412,57 @@ impl Render for InlineEditor {
             } => {
                 let max =
                     max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
-                let width = (line.width + px(left + right)).max(px(60.)).min(max);
+                let width = (line.width + px(left + right) * zoom)
+                    .max(px(60.) * zoom)
+                    .min(max);
                 editor
                     .role(gpui::Role::TextInput)
                     .flex_none()
                     .w(width)
-                    .pl(px(left - 1.))
-                    .pr(px(right - 1.))
-                    .h(px(21.))
-                    .rounded(px(THEME.radius.control))
+                    .pl(ui(left - 1.))
+                    .pr(ui(right - 1.))
+                    .h(ui(21.))
+                    .rounded(ui(THEME.radius.control))
                     .bg(rgb(THEME.colors.raised))
                     .border_1()
                     .border_color(rgb(THEME.colors.accent))
             }
         };
         editor
+            .key_context("InlineEditor")
+            .when(!self.composing(), |editor| {
+                editor
+                    .when(!self.history.undo.is_empty(), |editor| {
+                        editor.on_action(cx.listener(Self::undo))
+                    })
+                    .when(!self.history.redo.is_empty(), |editor| {
+                        editor.on_action(cx.listener(Self::redo))
+                    })
+                    .on_action(cx.listener(|this, _: &edit::SelectAll, window, cx| {
+                        this.anchor = 0;
+                        this.select(this.text.len(), true, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &edit::Paste, window, cx| {
+                        if let Some(item) = cx.read_from_clipboard() {
+                            this.paste(item, window, cx);
+                        }
+                    }))
+                    .when(!self.selection().is_empty(), |editor| {
+                        editor
+                            .on_action(
+                                cx.listener(|this, _: &edit::Copy, _, cx| this.copy_selection(cx)),
+                            )
+                            .on_action(cx.listener(|this, _: &edit::Cut, window, cx| {
+                                this.copy_selection(cx);
+                                this.replace_text_in_range(None, "", window, cx);
+                            }))
+                            .on_action(cx.listener(
+                                |this, _: &edit::DeleteSelection, window, cx| {
+                                    this.replace_text_in_range(None, "", window, cx);
+                                },
+                            ))
+                    })
+            })
             .cursor_text()
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(
@@ -381,12 +509,16 @@ impl InlineEditor {
                     } else {
                         px(0.)
                     };
-                let y = bounds.top() + px(2.);
+                let zoom = audio_toolkit_theme::interface_scale(window);
+                let y = bounds.top() + px(2.) * zoom;
                 origin.set(point(x, y));
                 let rect = |range: Range<usize>, top, bottom| {
                     let start = x + line.x_for_index(range.start);
                     let end = (x + line.x_for_index(range.end)).max(start + px(1.));
-                    Bounds::from_corners(point(start, y + px(top)), point(end, y + px(bottom)))
+                    Bounds::from_corners(
+                        point(start, y + px(top) * zoom),
+                        point(end, y + px(bottom) * zoom),
+                    )
                 };
                 let color = if selection.is_empty() {
                     THEME.colors.emphasis
@@ -402,7 +534,7 @@ impl InlineEditor {
                 }
                 let _ = line.paint(
                     point(x, y),
-                    px(THEME.font.title_line),
+                    px(THEME.font.title_line) * zoom,
                     TextAlign::Left,
                     None,
                     window,
@@ -425,5 +557,29 @@ mod tests {
         assert_eq!(utf16_prefix(text, 2), "A");
         assert_eq!(utf16_prefix(text, 3), "A𝄞");
         assert_eq!(utf16_prefix(text, 5), text);
+    }
+
+    #[test]
+    fn ime_conversion_is_one_edit_even_if_the_first_mark_matches_the_selection() {
+        let mut cx = gpui::TestAppContext::single();
+        let editor = cx.add_window(|_, cx| {
+            InlineEditor::new("editor", "Name", "かな", EditorStyle::Number, 40, cx)
+        });
+        editor
+            .update(&mut cx, |editor, window, cx| {
+                editor.replace_and_mark_text_in_range(None, "かな", None, window, cx);
+                editor.replace_and_mark_text_in_range(None, "仮名", None, window, cx);
+                editor.unmark_text(window, cx);
+
+                editor.undo(&edit::Undo, window, cx);
+                assert_eq!(editor.text(), "かな");
+                assert_eq!(editor.selection(), 0.."かな".len());
+
+                editor.replace_and_mark_text_in_range(None, "仮名", None, window, cx);
+                editor.replace_text_in_range(None, "かな", window, cx);
+                editor.redo(&edit::Redo, window, cx);
+                assert_eq!(editor.text(), "仮名");
+            })
+            .unwrap();
     }
 }

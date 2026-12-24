@@ -3,11 +3,11 @@ use audio_toolkit_analysis::TransferPoint;
 use audio_toolkit_plots::{
     cursor_surface, sampled_impulse, FrequencyPlot, ResponseAxis, Sample, SampledImpulse, Trace,
 };
-use audio_toolkit_tiling::{Rect, Tile};
+use audio_toolkit_tiling::Tile;
 use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn magnitude(&self, tile: Tile<View>, rect: Rect, cx: &mut Context<Self>) -> Div {
+    pub(super) fn magnitude(&self, tile: Tile<View>, cx: &mut Context<Self>) -> Div {
         let rate = self
             .project
             .visible()
@@ -45,16 +45,11 @@ impl MeasurementWorkspace {
             traces,
         );
 
-        cursor_surface(
-            self.pinned,
-            move |x| rect.x_fraction(x.into()),
-            cx,
-            |this, hz, pinned, cx| {
-                this.cursor_hz = hz;
-                this.pinned = pinned;
-                cx.notify();
-            },
-        )
+        cursor_surface(self.pinned, cx, |this, hz, pinned, cx| {
+            this.cursor_hz = hz;
+            this.pinned = pinned;
+            cx.notify();
+        })
         .size_full()
         .when(has_traces, |s| s.debug_selector(|| "magnitude".into()))
         .child(plot)

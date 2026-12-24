@@ -1,5 +1,5 @@
-use audio_toolkit_theme::{root_style, THEME};
-use gpui::{div, prelude::*, px, rgb, Context, SharedString, Window};
+use audio_toolkit_theme::{root_style, ui, THEME};
+use gpui::{div, prelude::*, rgb, Context, SharedString, Window};
 
 /// Shared tooltip presentation for controls that already own an accessible role.
 pub fn tooltip(
@@ -29,10 +29,10 @@ impl Render for Tooltip {
             .bg(rgb(THEME.colors.raised))
             .border_1()
             .border_color(rgb(THEME.colors.strong_border))
-            .rounded(px(THEME.radius.menu))
-            .px(px(8.))
-            .py(px(5.))
-            .w(px(230.))
+            .rounded(ui(THEME.radius.menu))
+            .px(ui(8.))
+            .py(ui(5.))
+            .w(ui(230.))
             .whitespace_normal()
             .child(self.description.clone())
     }

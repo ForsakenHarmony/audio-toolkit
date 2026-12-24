@@ -51,20 +51,9 @@ impl AudioToolkitApp {
     ) -> Self {
         crate::shortcuts::install(cx);
         audio_toolkit_theme::load_fonts(cx);
-        let focus_handle = cx.focus_handle();
-        focus_handle.focus(window, cx);
+        let focus_handle = audio_toolkit_shell::workspace_focus(window, cx);
         let workspace = demo_workspace();
         window.set_window_title(&workspace.title());
-        cx.observe_window_bounds(window, |this, window, cx| {
-            if this.menu.is_some() {
-                window.focus(&this.focus_handle, cx);
-            }
-            if this.dropdown.is_some() || this.menu.is_some() || this.tiling().dragging() {
-                this.clear_tile_interactions();
-                cx.notify();
-            }
-        })
-        .detach();
         Self {
             workspace,
             comparison: Rc::new(Comparison::default()),
@@ -72,7 +61,7 @@ impl AudioToolkitApp {
             history: crate::history::History::new(),
             menu: None,
             focus_handle,
-            title: chrome::TitleBar::new(window, cx),
+            title: chrome::TitleBar::new(cx),
             tree: crate::project::ProjectTree::default(),
             dropdown: None,
             drag: None,
@@ -138,6 +127,7 @@ impl AudioToolkitApp {
 
     pub(crate) fn clear_tile_interactions(&mut self) {
         self.tiling_mut().cancel_drag();
+        self.drag = None;
         self.menu = None;
         self.dropdown = None;
     }
@@ -145,21 +135,22 @@ impl AudioToolkitApp {
 
 impl Render for AudioToolkitApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = window.viewport_size();
+        let size = audio_toolkit_shell::workspace_size(window, cx);
         let viewport = viewport(size.width.into(), size.height.into());
         let content = audio_toolkit_tiling::surface(
             self,
             viewport,
-            |panes| self.layout_group(panes.iter().map(|(tile, _)| tile.pane.key())),
+            |host, panes| host.layout_group(panes.iter().map(|(tile, _)| tile.pane.key())),
             window,
             cx,
-        )
-        .when_some(self.menu.as_ref(), |s, menu| s.child(menu.view.clone()));
+        );
         let root = self.layout_group(["titlebar", "workspace", "footer"]);
         let root = self.bind_actions(audio_toolkit_shell::root(root), cx);
         self.bind_shortcuts(root, window, cx)
             .track_focus(&self.focus_handle)
-            .when_some(self.drag, |root, drag| self.track_drag(root, drag, cx))
+            .when_some(self.drag.clone(), |root, drag| {
+                self.track_drag(root, drag, cx)
+            })
             .child(self.titlebar(self.reserve_window_controls, window, cx))
             .child(content)
             .child(chrome::footer(
@@ -171,7 +162,7 @@ impl Render for AudioToolkitApp {
                 self.comparison.pinned,
                 size.width,
                 self.transport.status(),
-                cx,
+                self.title.show_shortcuts,
             ))
     }
 }
@@ -195,10 +186,8 @@ impl Host for AudioToolkitApp {
         &self.focus_handle
     }
 
-    fn menu_open(&self, trigger: MenuTrigger) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.trigger == Some(trigger))
+    fn menu(&self) -> Option<&OpenMenu> {
+        self.menu.as_ref()
     }
 
     fn dismiss_menu(&mut self) {
@@ -214,7 +203,7 @@ impl Host for AudioToolkitApp {
         cx: &mut Context<Self>,
     ) {
         self.clear_tile_interactions();
-        self.menu = Some(OpenMenu::new(Some(trigger), spec, run, window, cx));
+        self.menu = Some(OpenMenu::new(trigger, spec, run, window, cx));
     }
 
     fn body(

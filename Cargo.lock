@@ -646,6 +646,7 @@ name = "audio-toolkit-plots"
 version = "0.1.0"
 dependencies = [
  "audio-toolkit-theme",
+ "audio-toolkit-ui",
  "gpui-fast",
 ]
 
@@ -656,7 +657,11 @@ dependencies = [
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
  "audio-toolkit-ui",
+ "dirs",
  "gpui-fast",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "tempfile",
 ]
 
 [[package]]

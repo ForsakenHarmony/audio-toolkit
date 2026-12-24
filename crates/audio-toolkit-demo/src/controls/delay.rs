@@ -1,10 +1,11 @@
 use super::{button, row, Drag};
 use crate::{layout::TileId, AudioToolkitApp};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_shell::WorkspaceHost;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{EditorStyle, InlineEditor};
 use gpui::{
-    div, prelude::*, px, rgb, Context, CursorStyle, Div, Entity, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, Role, Subscription, Window,
+    div, prelude::*, rgb, Context, CursorStyle, Div, Entity, Focusable, KeyDownEvent, MouseButton,
+    MouseDownEvent, Role, Subscription, Window,
 };
 
 pub(crate) struct DelayEdit {
@@ -52,14 +53,10 @@ impl AudioToolkitApp {
         let Some(edit) = &self.delay_edit else {
             return self.delay_part(tile, 0, cx).into_any_element();
         };
-        div()
+        Self::editor_container(cx, |this, _, cx| this.finish_delay(false, cx))
             .flex_1()
             .min_w_0()
             .h_full()
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                this.finish_delay(false, cx);
-                window.focus(&this.focus_handle, cx);
-            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if matches!(key, "enter" | "escape" | "tab" | "up" | "down")
@@ -73,11 +70,7 @@ impl AudioToolkitApp {
                         this.step_delay(if key == "up" { 1 } else { -1 }, cx);
                         this.begin_delay(window, cx);
                     } else if key == "tab" {
-                        if event.keystroke.modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
+                        audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx);
                     } else {
                         window.focus(&this.focus_handle, cx);
                     }
@@ -120,7 +113,7 @@ impl AudioToolkitApp {
                     .child(format!("{value:.2}"))
             })
             .when(step != 0, |s| {
-                s.w(px(22.))
+                s.w(ui(22.))
                     .role(Role::Button)
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.button_hover)))
@@ -154,17 +147,17 @@ impl AudioToolkitApp {
             }))
     }
 
-    pub(super) fn delay(&self, tile: TileId, cx: &mut Context<Self>) -> Div {
+    pub(super) fn delay(&self, tile: TileId, narrow: bool, cx: &mut Context<Self>) -> Div {
         let active = self.workspace.layout().focused() == Some(tile)
             && (self.delay_edit.is_some()
                 || matches!(self.drag, Some(Drag::Delay { moved: true, .. })));
         row()
-            .gap(px(5.))
+            .gap(ui(5.))
             .child(
                 row()
                     .gap_0()
                     .flex_1()
-                    .rounded(px(THEME.radius.control))
+                    .rounded(ui(THEME.radius.control))
                     .bg(rgb(THEME.colors.field))
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
                     .child(self.delay_part(tile, -1, cx))
@@ -179,14 +172,19 @@ impl AudioToolkitApp {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded(px(THEME.radius.control))
+                                .rounded(ui(THEME.radius.control))
                                 .border_1()
                                 .border_color(rgb(THEME.colors.accent)),
                         )
                     }),
             )
-            .child(button("align", "Find & align").w(px(73.)).on_click(
-                cx.listener(|this, _, _, cx| this.edit(cx, |c| c.set_delay(c.trace(0).arrival))),
-            ))
+            .child(
+                button("align", if narrow { "Align" } else { "Find & align" })
+                    .accessibility_label("Find & align")
+                    .w(ui(if narrow { 38. } else { 73. }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit(cx, |c| c.set_delay(c.trace(0).arrival))
+                    })),
+            )
     }
 }
