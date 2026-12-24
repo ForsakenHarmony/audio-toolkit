@@ -51,8 +51,7 @@ impl AudioToolkitApp {
     ) -> Self {
         crate::shortcuts::install(cx);
         audio_toolkit_theme::load_fonts(cx);
-        let focus_handle = cx.focus_handle();
-        focus_handle.focus(window, cx);
+        let focus_handle = audio_toolkit_shell::workspace_focus(window, cx);
         let workspace = demo_workspace();
         window.set_window_title(&workspace.title());
         audio_toolkit_shell::observe_window_resize(window, cx, |this, window, cx| {
@@ -150,7 +149,7 @@ impl Render for AudioToolkitApp {
         let content = audio_toolkit_tiling::surface(
             self,
             viewport,
-            |panes| self.layout_group(panes.iter().map(|(tile, _)| tile.pane.key())),
+            |host, panes| host.layout_group(panes.iter().map(|(tile, _)| tile.pane.key())),
             window,
             cx,
         );
@@ -158,7 +157,9 @@ impl Render for AudioToolkitApp {
         let root = self.bind_actions(audio_toolkit_shell::root(root), cx);
         self.bind_shortcuts(root, window, cx)
             .track_focus(&self.focus_handle)
-            .when_some(self.drag, |root, drag| self.track_drag(root, drag, cx))
+            .when_some(self.drag.clone(), |root, drag| {
+                self.track_drag(root, drag, cx)
+            })
             .child(self.titlebar(self.reserve_window_controls, window, cx))
             .child(content)
             .child(chrome::footer(

@@ -2,7 +2,7 @@ use super::{group, hint, section, Gallery};
 use audio_toolkit_ui::{caption_row, slider_field, Linear, Logarithmic, Slider, SliderDrag};
 use gpui::{prelude::*, Context, Div};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Drag {
     Blend(SliderDrag<Linear>),
     Zoom(SliderDrag<Logarithmic>),
@@ -35,7 +35,7 @@ impl Sliders {
 
     pub(super) fn track(&self, root: Div, cx: &mut Context<Gallery>) -> Div {
         let finish = |this: &mut Gallery| this.sliders.drag = None;
-        match self.drag {
+        match self.drag.clone() {
             Some(Drag::Blend(drag)) => drag.track(root, cx, Gallery::set_blend, finish),
             Some(Drag::Zoom(drag)) => drag.track(root, cx, Gallery::set_zoom, finish),
             None => root,

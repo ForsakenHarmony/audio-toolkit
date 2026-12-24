@@ -3,7 +3,7 @@
 use super::{Axis, Divider, Layout, Node, Pane, Rect, SplitSize, Viewport, GUTTER};
 
 impl<P: Pane> Layout<P> {
-    /// Delta is measured from the divider captured at pointer down.
+    /// Delta is measured from the supplied divider geometry.
     pub fn resize(&mut self, divider: Divider, delta: f32) -> bool {
         // An undersized layout can already violate one or both minima.
         // Never force an existing edge to jump to a minimum on pointer down.

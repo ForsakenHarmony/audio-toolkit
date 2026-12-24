@@ -33,7 +33,7 @@ struct Gallery {
     labels: bool,
     tab: usize,
     menu_focus: FocusHandle,
-    menu: Option<(gpui::Point<gpui::Pixels>, Entity<PopupMenu<&'static str>>)>,
+    menu: Option<Entity<PopupMenu<&'static str>>>,
     sort: &'static str,
 }
 
@@ -160,10 +160,7 @@ impl Render for Gallery {
                     .justify_center()
                     .items_center()
                     .child(content),
-            )
-            .when_some(self.menu.clone(), |root, (position, menu)| {
-                root.child(audio_toolkit_ui::popup_at(position, menu))
-            });
+            );
         self.sliders.track(root, cx)
     }
 }

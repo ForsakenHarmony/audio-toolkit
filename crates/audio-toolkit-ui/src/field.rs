@@ -14,11 +14,14 @@ pub fn row() -> Div {
 /// Read a control's current window bounds when an interaction starts.
 pub fn control_bounds() -> (Rc<Cell<Bounds<Pixels>>>, impl IntoElement) {
     let bounds = Rc::new(Cell::new(Bounds::default()));
-    let measure = bounds.clone();
-    let probe = canvas(move |rect, _, _| measure.set(rect), |_, _, _, _| {})
-        .absolute()
-        .inset_0();
+    let probe = bounds_probe(bounds.clone());
     (bounds, probe)
+}
+
+pub(crate) fn bounds_probe(bounds: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
+    canvas(move |rect, _, _| bounds.set(rect), |_, _, _, _| {})
+        .absolute()
+        .inset_0()
 }
 
 pub fn leader() -> impl IntoElement {

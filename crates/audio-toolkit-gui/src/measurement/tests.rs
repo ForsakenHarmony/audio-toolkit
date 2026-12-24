@@ -803,3 +803,46 @@ fn a_narrower_display_keeps_an_open_range_usable_and_restores_shortcuts() {
     assert!(ui.debug_bounds("range-options").is_none());
     assert!(cx.read(|cx| window.read(cx).unwrap().project.busy()));
 }
+
+#[test]
+fn the_divider_stays_under_the_pointer_on_a_smaller_display() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    let start = ui.debug_bounds("divider-Project").unwrap().center();
+    let end = start + gpui::point(px(100.), px(0.));
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), shell::minimum_window_size());
+    cx.run_until_parked();
+    ui.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+
+    let divider = ui.debug_bounds("divider-Project").unwrap();
+    assert!(
+        (divider.center().x - end.x).abs() <= px(1.),
+        "{divider:?} vs {end:?}"
+    );
+    ui.simulate_keystrokes("ctrl-z");
+    assert!(!cx.read(|cx| window.read(cx).unwrap().workspace.tiling().can_undo()));
+}
+
+#[test]
+fn playback_peak_uses_the_moved_track_during_a_drag() {
+    let (cx, window, mut ui) = setup();
+    let start = ui.debug_bounds("peak").unwrap().center();
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+
+    ui.simulate_scale_factor_change(1.25);
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    let midpoint = ui.debug_bounds("peak").unwrap().center();
+    ui.simulate_mouse_move(midpoint, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(midpoint, gpui::MouseButton::Left, Default::default());
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup.sweep.peak_dbfs),
+        -33.
+    );
+}

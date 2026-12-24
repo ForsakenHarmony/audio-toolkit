@@ -26,6 +26,22 @@ pub fn minimum_window_size() -> Size<Pixels> {
     size(px(1000.), px(610.))
 }
 
+/// Keep keyboard navigation working when a focused control disappears, such
+/// as Stop after a sweep or a dropdown in a header that became compact.
+pub fn workspace_focus<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> FocusHandle {
+    let focus = cx.focus_handle();
+    focus.focus(window, cx);
+    cx.on_focus_lost(window, |_, window, cx| {
+        if let Some(target) = window.focus_lost_restore_target(cx) {
+            target.focus(window, cx);
+            // Rebuild focus-dependent shortcuts after GPUI finishes changing focus.
+            cx.defer_in(window, |_, _, cx| cx.notify());
+        }
+    })
+    .detach();
+    focus
+}
+
 /// GPUI also reports moves and display scale changes through the bounds observer.
 /// Keep interactions active while the platform adjusts the viewport for a new scale.
 pub fn observe_window_resize<T: 'static>(

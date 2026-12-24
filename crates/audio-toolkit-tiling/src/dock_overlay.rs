@@ -30,6 +30,19 @@ impl<P: Pane> Tiling<P> {
         });
     }
 
+    pub(crate) fn refresh_dock_targets(&mut self, viewport: Viewport) {
+        let Some(drag) = &mut self.docking else {
+            return;
+        };
+        if drag
+            .targets
+            .as_ref()
+            .is_some_and(|targets| targets.viewport != viewport)
+        {
+            drag.rebuild_targets(&self.layout, viewport);
+        }
+    }
+
     fn dock_move(&mut self, viewport: Viewport, point: Point<Pixels>, copy: bool) {
         let Some(drag) = self.docking.as_mut() else {
             return;
@@ -38,14 +51,13 @@ impl<P: Pane> Tiling<P> {
         if drag.targets.is_none() && f32::from(delta.x).hypot(delta.y.into()) < 5. {
             return;
         }
-        if drag.copy != copy || drag.targets.is_none() {
-            drag.copy = copy;
-            drag.targets = Targets::for_tile(&self.layout, drag.tile.id, copy, viewport);
-        }
         drag.x = f32::from(point.x) - GUTTER;
         drag.y = f32::from(point.y) - viewport.top;
-        if let Some(t) = &mut drag.targets {
-            t.update(drag.x, drag.y);
+        if drag.copy != copy || drag.targets.is_none() {
+            drag.copy = copy;
+            drag.rebuild_targets(&self.layout, viewport);
+        } else if let Some(targets) = &mut drag.targets {
+            targets.update(drag.x, drag.y);
         }
     }
 }
@@ -60,6 +72,13 @@ fn place(r: Rect) -> Div {
 }
 
 impl<P: Pane> DockDrag<P> {
+    fn rebuild_targets(&mut self, layout: &crate::Layout<P>, viewport: Viewport) {
+        self.targets = Targets::for_tile(layout, self.tile.id, self.copy, viewport);
+        if let Some(targets) = &mut self.targets {
+            targets.update(self.x, self.y);
+        }
+    }
+
     pub fn lifting(&self, tile: Tile<P>) -> bool {
         self.targets.is_some() && !self.copy && self.tile.id == tile.id
     }

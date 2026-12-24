@@ -510,32 +510,64 @@ fn dragging_history_stops_at_phase_minimum_and_keeps_response_fixed() {
 
 #[test]
 fn an_open_phase_menu_survives_a_move_to_a_compact_header() {
-    let (cx, window, mut ui) = setup();
-    cx.simulate_window_resize(window.into(), size(px(1600.), px(900.)));
-    cx.run_until_parked();
-    for _ in 0..2 {
-        click(&mut ui, "actions-phase");
-        click(&mut ui, "Duplicate to right");
+    for choose in [false, true] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size(px(1600.), px(900.)));
+        cx.run_until_parked();
+        for _ in 0..2 {
+            click(&mut ui, "actions-phase");
+            click(&mut ui, "Duplicate to right");
+        }
+        click(&mut ui, "wrap");
+
+        ui.simulate_scale_factor_change(1.25);
+        cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
+        cx.run_until_parked();
+
+        assert!(ui.debug_bounds("pane-phase").unwrap().size.width <= px(180.));
+        if choose {
+            click(&mut ui, "wrap-option-1");
+        } else {
+            ui.simulate_keystrokes("escape");
+        }
+        assert!(ui.debug_bounds("wrap-options").is_none());
+        let changed = cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .workspace
+                .layout()
+                .geometry(viewport(1100., 700.))
+                .panes
+                .iter()
+                .any(|(tile, _)| tile.pane == Pane::Phase && tile.settings.wrap == 360.)
+        });
+        assert_eq!(changed, choose);
+
+        ui.simulate_keystrokes("space");
+        assert!(cx.read(|cx| window.read(cx).unwrap().transport.paused));
     }
-    click(&mut ui, "wrap");
+}
+
+#[test]
+fn docking_targets_follow_the_new_display_before_the_next_pointer_event() {
+    let (cx, window, mut ui) = setup();
+    let grip = ui.debug_bounds("grip-phase").unwrap().center();
+    ui.simulate_mouse_down(grip, MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(
+        grip + point(px(7.), px(0.)),
+        MouseButton::Left,
+        Default::default(),
+    );
 
     ui.simulate_scale_factor_change(1.25);
-    cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
+    let size = audio_toolkit_shell::default_window_size();
+    cx.simulate_window_resize(window.into(), size);
     cx.run_until_parked();
 
-    assert!(ui.debug_bounds("pane-phase").unwrap().size.width <= px(180.));
-    click(&mut ui, "wrap-option-1");
-    assert!(ui.debug_bounds("wrap-options").is_none());
-    let changed = cx.read(|cx| {
-        window
-            .read(cx)
-            .unwrap()
-            .workspace
-            .layout()
-            .geometry(viewport(1100., 700.))
-            .panes
-            .iter()
-            .any(|(tile, _)| tile.pane == Pane::Phase && tile.settings.wrap == 360.)
-    });
-    assert!(changed);
+    let right = size.width - px(audio_toolkit_tiling::GUTTER);
+    let dest = ui.debug_bounds("dock-Outer(Right)").unwrap().center();
+    assert!((dest.x - (right - px(9.))).abs() <= px(1.), "{dest:?}");
+    ui.simulate_mouse_up(dest, MouseButton::Left, Default::default());
+    assert!((ui.debug_bounds("pane-phase").unwrap().right() - right).abs() <= px(1.));
 }

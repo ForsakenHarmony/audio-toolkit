@@ -101,7 +101,7 @@ pub struct Geometry<P: Pane> {
 
 /// Window dimensions and space occupied above and below the tiling surface.
 /// All tile and divider rectangles are relative to the surface.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
     pub width: f32,
     pub height: f32,

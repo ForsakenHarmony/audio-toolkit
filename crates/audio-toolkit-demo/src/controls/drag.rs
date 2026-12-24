@@ -4,7 +4,7 @@ use gpui::{
     prelude::*, px, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Window,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Drag {
     Level(SliderDrag<Linear>),
     Delay {

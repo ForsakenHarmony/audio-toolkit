@@ -43,15 +43,7 @@ impl MeasurementWorkspace {
         audio_toolkit_ui::init(cx);
         let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
         window.set_window_title(&workspace.title());
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
-        // A sweep can finish while a transient control such as Stop has focus.
-        cx.on_focus_lost(window, |_, window, cx| {
-            if let Some(target) = window.focus_lost_restore_target(cx) {
-                target.focus(window, cx);
-            }
-        })
-        .detach();
+        let focus = shell::workspace_focus(window, cx);
         cx.bind_keys([
             KeyBinding::new(
                 "cmd-z",
@@ -234,7 +226,7 @@ impl Render for MeasurementWorkspace {
             .busy()
             .then(|| progress.map_or_else(|| self.project.status(), capture_status));
         let root = shell::root(div());
-        let root = if let Some(drag) = self.drag {
+        let root = if let Some(drag) = self.drag.clone() {
             drag.track(root, cx, Self::set_level, |this| this.drag = None)
         } else {
             root
@@ -245,7 +237,7 @@ impl Render for MeasurementWorkspace {
         let tiles = surface(
             self,
             viewport,
-            |panes| {
+            |_, panes| {
                 project_visible = panes.iter().any(|(tile, _)| tile.pane == View::Project);
                 inspector_visible = panes.iter().any(|(tile, _)| tile.pane == View::Inspector);
                 div()

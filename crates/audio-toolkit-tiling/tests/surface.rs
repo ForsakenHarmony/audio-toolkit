@@ -103,7 +103,7 @@ impl Render for Workspace {
             .flex_col()
             .size_full()
             .child(div().h(px(VIEWPORT.top)))
-            .child(surface(self, VIEWPORT, |_| div(), window, cx))
+            .child(surface(self, VIEWPORT, |_, _| div(), window, cx))
             .child(div().h(px(VIEWPORT.bottom)))
     }
 }
