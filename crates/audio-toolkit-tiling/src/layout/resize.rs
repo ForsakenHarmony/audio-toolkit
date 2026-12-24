@@ -86,9 +86,10 @@ impl<P: Pane> Node<P> {
         }
         // A folded strip has no draggable divider. It keeps its size and
         // the remaining pane absorbs the change from either direction.
+        let limits = split.minimum_for(bounds);
         let (child, region, minimum) = match edge {
-            Edge::End if split.folded_strip(viewport).is_none() => (after, b, split.minimum[1]),
-            _ => (before, a, split.minimum[0]),
+            Edge::End if split.folded_strip(viewport).is_none() => (after, b, limits[1]),
+            _ => (before, a, limits[0]),
         };
         (axis.span(region) - minimum)
             .max(0.)

@@ -1,6 +1,6 @@
 //! Anchored action menus. Each open menu owns its focus and keyboard selection.
 use crate::Navigation;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     anchored, deferred, div, prelude::*, px, rgb, svg, App, Context, Div, FocusHandle,
     KeyDownEvent, MouseButton, Pixels, Point, Role, Stateful, Window,
@@ -10,15 +10,15 @@ pub fn menu_surface() -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(1.))
+        .gap(ui(1.))
         .occlude()
-        .p(px(2.))
-        .rounded(px(THEME.radius.menu))
+        .p(ui(2.))
+        .rounded(ui(THEME.radius.menu))
         .border_1()
         .border_color(rgb(THEME.colors.strong_border))
         .bg(rgb(THEME.colors.raised))
-        .text_size(px(THEME.font.body))
-        .line_height(px(THEME.font.body_line))
+        .text_size(ui(THEME.font.body))
+        .line_height(ui(THEME.font.body_line))
         .text_color(rgb(THEME.colors.text))
         .whitespace_nowrap()
         .shadow_lg()
@@ -28,16 +28,16 @@ pub fn menu_row() -> Div {
     div()
         .flex()
         .items_center()
-        .h(px(18.))
-        .px(px(6.))
-        .gap(px(5.))
-        .rounded(px(THEME.radius.small))
+        .h(ui(18.))
+        .px(ui(6.))
+        .gap(ui(5.))
+        .rounded(ui(THEME.radius.small))
 }
 
 pub fn menu_chevron(active: bool) -> impl IntoElement {
     svg()
         .data(include_bytes!("../assets/field-down.svg"))
-        .size(px(9.))
+        .size(ui(9.))
         .flex_none()
         .text_color(rgb(if active {
             THEME.colors.accent
@@ -197,7 +197,7 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
             .id(self.spec.label)
             .role(Role::Menu)
             .aria_label(self.spec.label)
-            .w(px(self.spec.width))
+            .w(ui(self.spec.width))
             .track_focus(&self.focus)
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -224,7 +224,7 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                         s.child(
                             svg()
                                 .data(icon)
-                                .size(px(13.))
+                                .size(ui(13.))
                                 .text_color(rgb(THEME.colors.muted)),
                         )
                     })
@@ -234,7 +234,7 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                     }));
                 div()
                     .when(item.separator, |s| {
-                        s.child(div().my(px(3.)).h(px(1.)).bg(rgb(THEME.colors.border)))
+                        s.child(div().my(ui(3.)).h(ui(1.)).bg(rgb(THEME.colors.border)))
                     })
                     .child(row)
             }))

@@ -1,7 +1,7 @@
 use audio_toolkit_cpal::devices::{Capabilities, Device, Host, RouteError};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{field, switch, Form};
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use gpui::{div, prelude::*, rgb, Context, Div};
 
 use super::{Devices, Hardware, MeasurementWorkspace};
 
@@ -39,7 +39,7 @@ impl MeasurementWorkspace {
         cx: &Context<Self>,
     ) -> Div {
         let shared = Direction::Shared.devices(host).next().is_some();
-        let mut group = form.group().gap(px(form.gap));
+        let mut group = form.group().gap(ui(form.gap));
         if !self.project.busy()
             && shared
             && (Direction::Input.devices(host).count() > 1

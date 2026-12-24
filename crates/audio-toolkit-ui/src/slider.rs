@@ -1,5 +1,5 @@
 use crate::{field::bounds_probe, Scale};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::accesskit::ActionData;
 use gpui::{
     div, prelude::*, px, relative, rgb, AccessibleAction, Bounds, Context, Div, KeyDownEvent,
@@ -68,14 +68,22 @@ impl<S: Scale> SliderDrag<S> {
                 finish(this);
                 cx.notify();
             };
-        root.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-            if event.dragging() {
-                change(this, self.value_at(event.position.x));
-            } else {
-                finish(this);
-            }
-            cx.notify();
-        }))
+        root.on_mouse_move(
+            cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                if event.dragging() {
+                    change(
+                        this,
+                        self.value_at(
+                            event.position.x,
+                            audio_toolkit_theme::interface_scale(window),
+                        ),
+                    );
+                } else {
+                    finish(this);
+                }
+                cx.notify();
+            }),
+        )
         .on_mouse_up(MouseButton::Left, cx.listener(release))
         .on_mouse_up_out(MouseButton::Left, cx.listener(release))
     }
@@ -84,10 +92,10 @@ impl<S: Scale> SliderDrag<S> {
         self.slider.value
     }
 
-    pub fn value_at(&self, x: Pixels) -> f32 {
+    fn value_at(&self, x: Pixels, zoom: f32) -> f32 {
         let bounds = self.bounds.get();
-        let travel = (bounds.size.width - px(THUMB)).max(px(1.));
-        let position = (x - bounds.left() - px(THUMB / 2.)) / travel;
+        let travel = (bounds.size.width - px(THUMB) * zoom).max(px(1.));
+        let position = (x - bounds.left() - px(THUMB / 2.) * zoom) / travel;
         self.slider.at(position)
     }
 }
@@ -207,17 +215,17 @@ impl<S: Scale> Slider<S> {
             .child(
                 div()
                     .flex_1()
-                    .h(px(4.))
-                    .pr(px(THUMB))
+                    .h(ui(4.))
+                    .pr(ui(THUMB))
                     .bg(rgb(THEME.colors.pressed))
                     .child(
                         div()
                             .relative()
                             .left(relative(fraction))
-                            .top(px(-4.))
-                            .w(px(THUMB))
-                            .h(px(12.))
-                            .rounded(px(THEME.radius.small))
+                            .top(ui(-4.))
+                            .w(ui(THUMB))
+                            .h(ui(12.))
+                            .rounded(ui(THEME.radius.small))
                             .bg(rgb(THEME.colors.label))
                             .group_hover(id, |s| s.bg(rgb(THEME.colors.accent))),
                     ),
@@ -235,16 +243,18 @@ impl<S: Scale> Slider<S> {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let press = cx.listener(move |this, (bounds, x): &(TrackBounds, Pixels), _, cx| {
-            let drag = SliderDrag {
-                slider: self,
-                bounds: bounds.clone(),
-            };
-            let value = drag.value_at(*x);
-            begin(this, drag);
-            change(this, value);
-            cx.notify();
-        });
+        let press = cx.listener(
+            move |this, (bounds, x): &(TrackBounds, Pixels), window, cx| {
+                let drag = SliderDrag {
+                    slider: self,
+                    bounds: bounds.clone(),
+                };
+                let value = drag.value_at(*x, audio_toolkit_theme::interface_scale(window));
+                begin(this, drag);
+                change(this, value);
+                cx.notify();
+            },
+        );
         SliderTrack {
             id,
             control,
@@ -269,9 +279,9 @@ mod tests {
             ))),
         };
         assert_eq!(drag.original(), 5.);
-        assert_eq!(drag.value_at(px(10.)), 1.);
-        assert_eq!(drag.value_at(px(64.5)), 10.);
-        assert_eq!(drag.value_at(px(120.)), 100.);
+        assert_eq!(drag.value_at(px(10.), 1.), 1.);
+        assert_eq!(drag.value_at(px(64.5), 1.), 10.);
+        assert_eq!(drag.value_at(px(120.), 1.), 100.);
     }
 
     #[test]

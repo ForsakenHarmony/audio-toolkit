@@ -288,7 +288,7 @@ struct Split<P: Pane> {
     axis: Axis,
     minimum: [f32; 2],
     default_size: fn(Viewport, Rect) -> f32,
-    allow_small_default: bool,
+    compact_minimum: Option<[f32; 2]>,
     fold: Option<Fold<P>>,
     initial_size: SplitSize,
     size: SplitSize,
@@ -404,7 +404,7 @@ impl<P: Pane> Node<P> {
                         span: split.axis.span(bounds),
                         bounds,
                         viewport,
-                        minimum: split.minimum,
+                        minimum: split.minimum_for(bounds),
                     });
                 }
                 split.children[0].arrange(viewport, a, out);
@@ -429,9 +429,35 @@ impl<P: Pane> Split<P> {
         bounds.split(self.axis, first)
     }
 
+    // When the normal drag limits no longer fit, reserve each pane's
+    // share of the compact layout until the trailing pane has enough room.
+    fn minimum_for(&self, bounds: Rect) -> [f32; 2] {
+        let Some([compact_first, compact_second]) = self.compact_minimum else {
+            return self.minimum;
+        };
+        let available = self.axis.span(bounds) - GUTTER;
+        let [first, second] = self.minimum;
+        if available >= first + second {
+            self.minimum
+        } else {
+            let share = available * compact_second / (compact_first + compact_second);
+            [compact_first, share.clamp(compact_second, second)]
+        }
+    }
+
     fn first_size(&self, viewport: Viewport, bounds: Rect, size: SplitSize) -> f32 {
         let span = self.axis.span(bounds);
-        let mut minimum = self.minimum;
+        let mut minimum = self.minimum_for(bounds);
+        if let Some([compact_first, _]) = self.compact_minimum {
+            // Keep the normal minimum for a split dragged at full size.
+            // A smaller user-selected width remains valid as space returns.
+            let preferred = match size {
+                SplitSize::Measured { first, .. } => first.min(self.minimum[0]),
+                _ => compact_first,
+            };
+            let room = span - GUTTER - minimum[1];
+            minimum[0] = preferred.min(room).max(compact_first);
+        }
         let first = match size {
             SplitSize::Measured {
                 first,
@@ -443,13 +469,7 @@ impl<P: Pane> Split<P> {
                 (first / measured) * span
             }
             SplitSize::Ratio(ratio) => ratio * span,
-            SplitSize::Default => {
-                let default = (self.default_size)(viewport, bounds);
-                if self.allow_small_default {
-                    minimum[0] = minimum[0].min(default);
-                }
-                default
-            }
+            SplitSize::Default => (self.default_size)(viewport, bounds),
         };
         constrained(first, span, minimum)
     }
@@ -500,17 +520,17 @@ impl<P: Pane> Preset<P> {
             initial_size: SplitSize::Default,
             size: SplitSize::Default,
             fold: None,
-            allow_small_default: false,
+            compact_minimum: None,
             children: children.map(|child| child.0),
         })))
     }
 
-    /// Allow a responsive default below the first child's drag minimum.
-    pub fn allow_small_default(mut self) -> Self {
+    /// Allow smaller panes when the normal drag limits cannot both fit.
+    pub fn compact_minimum(mut self, minimum: [f32; 2]) -> Self {
         let Node::Split(split) = &mut self.0 else {
             panic!("expected a split")
         };
-        split.allow_small_default = true;
+        split.compact_minimum = Some(minimum);
         self
     }
 

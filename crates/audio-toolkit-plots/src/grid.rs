@@ -59,16 +59,20 @@ impl Plot {
                     _ if value.abs() < 0.001 => rgb(THEME.colors.outline),
                     _ => rgb(THEME.colors.border),
                 };
-                window.paint_quad(fill(self.rect(0., y, self.width, 1.), color));
+                window.paint_quad(fill(
+                    crate::hairline(window, self.rect(0., y, self.width, 1.)),
+                    color,
+                ));
             }
             let center = (y + 0.5).clamp(30., self.height - 10.);
             let mut add_label = |text: ShapedLine, right: bool| {
-                let width = f32::from(text.width);
+                let width = f32::from(text.width / self.zoom);
                 let x = if right { self.width - 8. - width } else { 8. };
                 if center > self.height - 21. {
                     let end = if right { "20k" } else { "20" };
-                    let end_width =
-                        f32::from(label(window, end.into(), THEME.colors.caption).width);
+                    let end_width = f32::from(
+                        label(window, end.into(), THEME.colors.caption).width / self.zoom,
+                    );
                     if 12. + width + end_width / 2. > inset
                         || (tag_x - x - width / 2.).abs() < half + width / 2.
                     {
@@ -100,7 +104,8 @@ impl Plot {
         inset: f32,
     ) {
         let mut last = -100.;
-        let end_half = f32::from(label(window, "20k".into(), THEME.colors.caption).width) / 2.;
+        let end_half =
+            f32::from(label(window, "20k".into(), THEME.colors.caption).width / self.zoom) / 2.;
         for base in [10, 100, 1000, 10000] {
             for n in 1..=9 {
                 let hz = base * n;
@@ -123,7 +128,10 @@ impl Plot {
                         }),
                     ),
                 };
-                window.paint_quad(fill(self.rect(x, top, 1., self.height - top), color));
+                window.paint_quad(fill(
+                    crate::hairline(window, self.rect(x, top, 1., self.height - top)),
+                    color,
+                ));
                 if !major {
                     continue;
                 }
@@ -133,7 +141,7 @@ impl Plot {
                     hz.to_string()
                 };
                 let text = label(window, name, THEME.colors.caption);
-                let a = f32::from(text.width) / 2.;
+                let a = f32::from(text.width / self.zoom) / 2.;
                 let center = (x + 0.5).min(self.width - a - 8.);
                 if (hz < 20000 && center + a + 10. > self.width - inset - end_half)
                     || center - a < last + 10.
@@ -151,9 +159,12 @@ impl Plot {
 pub(super) fn label(window: &Window, text: String, color: u32) -> ShapedLine {
     let mut run = window.text_style().to_run(text.len());
     run.color = rgb(color).into();
-    window
-        .text_system()
-        .shape_line(text.into(), px(THEME.font.plot), &[run], None)
+    window.text_system().shape_line(
+        text.into(),
+        px(THEME.font.plot) * audio_toolkit_theme::interface_scale(window),
+        &[run],
+        None,
+    )
 }
 
 #[cfg(test)]

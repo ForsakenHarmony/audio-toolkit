@@ -4,14 +4,16 @@
 
 ### Shared layout controls
 
-Measurement and the comparison demo share these controls. Names and layouts last until you quit. Find **Undo layout change** and **Reset layout** in the project menu or, on macOS, in the **Layout** menu in the menu bar.
+Measurement and the comparison demo share these controls. Names and layouts last until you quit. Use the project menu for layout commands. On macOS, **Edit → Undo**, **Edit → Redo** and **View → Reset Layout** act on the current layout. While you edit a name or delay, Undo and Redo apply to that field until you finish editing.
+
+Open **Settings** with the gear, **⌘,** on macOS or **Ctrl+,** on Windows and Linux. On macOS you can also choose **Audio Toolkit → Settings…**. The device name still opens **Audio setup** directly.
 
 - Click **+** to copy the current layout. Press **Esc** while naming the new copy to discard it. Double-click a tab or the project name to rename it. Press Enter or click away to save, or **Esc** to cancel.
 - Choose a view from a tile’s name. Several tiles can show the same view. Open **…** or right-click the header to maximize, duplicate or close a tile. Double-click the grip or header to maximize or restore it. If you close the last tile, choose a view to start again.
 - Drag a grip to move a tile or hold Alt while dragging to copy it. Use the outer rails to dock along a workspace edge, the rails on dividers to insert a row or column, and the compass to split just the hovered tile. **Esc** cancels a drag.
 - When a tile has more rows than fit, hover over it to widen the thin scrollbar on the right. Drag the thumb to scroll.
 - Drag a divider to resize the panes along that edge. It stops when a neighboring pane reaches its minimum size. Double-click to reset its position as far as the neighboring panes allow.
-- **Undo layout change** (Cmd/Ctrl+Z) reverses one change in the active tab, including closing a tile. After moving a tile and changing its magnitude range, undo once to restore the range and again to reverse the move.
+- **Undo** (Cmd/Ctrl+Z) reverses one change in the active tab, including closing a tile. **Redo** (Shift+Cmd+Z on macOS or Ctrl+Y on Windows and Linux) reapplies it. After moving a tile and changing its magnitude range, undo once to restore the range and again to reverse the move.
 - **Reset layout** restores the active tab’s initial layout. For a copy, that’s the arrangement it had when created. The project menu offers **Remove layout** only for copies.
 
 ### Measurement

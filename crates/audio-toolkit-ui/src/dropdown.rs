@@ -1,5 +1,5 @@
 use crate::{menu_chevron, menu_row, menu_surface, row, Navigation};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     anchored, canvas, div, point, prelude::*, px, relative, rgb, AccessibleAction, Anchor,
     AvailableSpace, Context, Div, KeyDownEvent, MouseButton, Role, ScrollHandle,
@@ -8,9 +8,9 @@ use gpui::{
 /// Shared value and disclosure arrow for form fields and tile headers.
 pub fn dropdown_label(value: impl Into<gpui::SharedString>) -> Div {
     row()
-        .gap(px(4.))
+        .gap(ui(4.))
         .whitespace_nowrap()
-        .rounded(px(THEME.radius.control))
+        .rounded(ui(THEME.radius.control))
         .child(div().min_w_0().truncate().child(value.into()))
         .child(menu_chevron(false))
 }
@@ -18,8 +18,8 @@ pub fn dropdown_label(value: impl Into<gpui::SharedString>) -> Div {
 /// Filled trigger for a form row. Tile headers use the plain label.
 pub fn dropdown_field(value: impl Into<gpui::SharedString>) -> Div {
     dropdown_label(value)
-        .pl(px(9.))
-        .pr(px(3.))
+        .pl(ui(9.))
+        .pr(ui(3.))
         .justify_between()
         .bg(rgb(THEME.colors.field))
         .text_color(rgb(THEME.colors.bright))
@@ -47,7 +47,7 @@ pub struct Dropdown<'a> {
     label: &'static str,
     options: &'a [&'a str],
     selected: usize,
-    popup_priority: usize,
+    parent_popup: Option<usize>,
 }
 
 impl<'a> Dropdown<'a> {
@@ -64,13 +64,13 @@ impl<'a> Dropdown<'a> {
             label,
             options,
             selected,
-            popup_priority: 0,
+            parent_popup: None,
         }
     }
 
-    /// GPUI sorts deferred draws globally, even for lists inside another popup.
-    pub fn with_popup_priority(mut self, priority: usize) -> Self {
-        self.popup_priority = priority;
+    /// Draw above the enclosing popup and let it manage Tab traversal.
+    pub fn in_popup(mut self, priority: usize) -> Self {
+        self.parent_popup = Some(priority);
         self
     }
 
@@ -80,7 +80,10 @@ impl<'a> Dropdown<'a> {
 
     /// A standard field trigger with a fractional width in its row.
     pub fn field_trigger(self, width: f32) -> Div {
-        dropdown_field(self.value().to_owned()).w(relative(width))
+        dropdown_field(self.value().to_owned())
+            .min_w_0()
+            .flex_shrink(1.)
+            .w(relative(width))
     }
 
     pub fn render<T: 'static>(
@@ -96,6 +99,7 @@ impl<'a> Dropdown<'a> {
         let open = active.filter(|menu| menu.id == id);
         let expanded = open.is_some();
         let keyboard = open.cloned();
+        let nested = self.parent_popup.is_some();
         let popup = move || {
             let scroll = ScrollHandle::new();
             scroll.scroll_to_item(self.selected);
@@ -154,12 +158,10 @@ impl<'a> Dropdown<'a> {
                 let key = event.keystroke.key.as_str();
                 if key == "tab" && expanded {
                     set_active(this, None);
-                    if event.keystroke.modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
+                    if !nested {
+                        crate::tab_focus(event.keystroke.modifiers.shift, window, cx);
+                        cx.stop_propagation();
                     }
-                    cx.stop_propagation();
                     cx.notify();
                     return;
                 }
@@ -202,14 +204,14 @@ impl<'a> Dropdown<'a> {
             label,
             options: labels,
             selected,
-            popup_priority,
+            parent_popup,
         } = self;
         let list = menu_surface()
             .id(format!("{id}-options"))
             .debug_selector(move || format!("{id}-options"))
             .role(Role::ListBox)
-            .max_h(px(228.))
-            .max_w(px(460.))
+            .max_h(ui(228.))
+            .max_w(ui(460.))
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .aria_label(label)
@@ -236,7 +238,7 @@ impl<'a> Dropdown<'a> {
                     .cursor_pointer()
                     .child(
                         div()
-                            .w(px(10.))
+                            .w(ui(10.))
                             .text_color(rgb(THEME.colors.accent))
                             .when(index == selected, |s| s.child("✓")),
                     )
@@ -276,7 +278,12 @@ impl<'a> Dropdown<'a> {
                     window,
                     cx,
                 );
-                window.defer_draw(popup, Default::default(), popup_priority, None);
+                window.defer_draw(
+                    popup,
+                    Default::default(),
+                    parent_popup.unwrap_or_default(),
+                    None,
+                );
             },
             |_, _, _, _| {},
         )

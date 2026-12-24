@@ -5,12 +5,13 @@ use std::time::Duration;
 use super::MeasurementWorkspace;
 use crate::capture::{Devices, Setup};
 use audio_toolkit_measurement::Sweep;
+use audio_toolkit_theme::ui;
 use audio_toolkit_tiling::{DropdownHost, TileId};
 use audio_toolkit_ui::{
-    action_button, caption_row, field, form_body, shortcut_button, slider_field, Dropdown, Form,
-    Linear, Slider,
+    action_button, caption_row, field, scrollable_form, shortcut_button, slider_field, Dropdown,
+    Form, Linear, Slider,
 };
-use gpui::{prelude::*, px, Context, Div, Window};
+use gpui::{prelude::*, Context, Div, Window};
 
 impl MeasurementWorkspace {
     pub(super) fn set_level(&mut self, value: f32) {
@@ -23,6 +24,7 @@ impl MeasurementWorkspace {
         tile: TileId,
         label: &'static str,
         menu: Dropdown,
+        minimum_width: f32,
         choose: impl Fn(&mut Setup, usize) + Copy + 'static,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -34,7 +36,7 @@ impl MeasurementWorkspace {
             self.dropdown(
                 tile,
                 menu,
-                menu.field_trigger(0.50),
+                menu.field_trigger(0.50).min_w(ui(minimum_width)),
                 cx,
                 move |this, index, _| this.project.edit_setup(|setup| choose(setup, index)),
             ),
@@ -59,6 +61,7 @@ impl MeasurementWorkspace {
             tile,
             label,
             Dropdown::new(id, label, &choices.map(|(name, _)| name), index),
+            74.,
             move |s, i| *value(s) = Duration::from_millis(choices[i].1),
             cx,
         )
@@ -67,10 +70,12 @@ impl MeasurementWorkspace {
     pub(super) fn panel(
         &self,
         tile: TileId,
+        width: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let form = Form::for_window(window);
+        let narrow = width < 196.;
         let setup = self.project.setup();
         let sweep = setup.sweep;
         let level = format!("{:.0} dBFS", sweep.peak_dbfs);
@@ -82,50 +87,56 @@ impl MeasurementWorkspace {
             ("1,000 ms", 1000),
         ];
 
-        let routing = self.capture_routing(tile, &form, cx);
+        let routing = self.capture_routing(tile, &form, narrow, cx);
         let fake = matches!(setup.devices, Devices::Fake(_));
 
         let pipewire = matches!(setup.devices, Devices::Hardware(d) if self.hardware_host(d).is_some_and(|h| h.name == "PipeWire"));
         let signal = setup.stimulus();
+        let frequency = format!(
+            "{} Hz – {}",
+            Sweep::START_HZ,
+            audio_toolkit_plots::format_hz(signal.end_hz() as f32)
+        );
         let stimulus = form
             .group()
-            .gap(px(form.gap))
-            .child(field("Logarithmic sweep", format!("{} s", Sweep::SECONDS)))
+            .gap(ui(form.gap))
             .child(field(
-                "Frequency",
-                format!(
-                    "{} Hz – {}",
-                    Sweep::START_HZ,
-                    audio_toolkit_plots::format_hz(signal.end_hz() as f32)
-                ),
+                if narrow {
+                    "Log sweep"
+                } else {
+                    "Logarithmic sweep"
+                },
+                format!("{} s", Sweep::SECONDS),
             ))
+            .child(if narrow {
+                caption_row().child(frequency)
+            } else {
+                field("Frequency", frequency)
+            })
             .child(self.duration(
                 tile,
-                ("lead", "Lead-in"),
+                ("lead", if narrow { "Lead" } else { "Lead-in" }),
                 &LEAD,
                 |s| &mut s.sweep.lead_in,
                 cx,
             ))
             .child(self.duration(tile, ("tail", "Tail"), &TAIL, |s| &mut s.sweep.tail, cx))
             .child(if self.project.busy() {
-                field("Playback peak", level)
+                field(if narrow { "Peak" } else { "Playback peak" }, level)
             } else {
-                slider_field(
+                let slider = Slider::new(
+                    "peak",
                     "Playback peak",
-                    Slider::new(
-                        "peak",
-                        "Playback peak",
-                        sweep.peak_dbfs,
-                        Linear::new(-60., -6.),
-                        1.,
-                    )
-                    .render(
-                        cx,
-                        |this, drag| this.drag = Some(drag),
-                        Self::set_level,
-                    ),
-                    level,
+                    sweep.peak_dbfs,
+                    Linear::new(-60., -6.),
+                    1.,
                 )
+                .render(cx, |this, drag| this.drag = Some(drag), Self::set_level);
+                if narrow {
+                    audio_toolkit_ui::stacked_slider_field("Peak", slider, level)
+                } else {
+                    slider_field("Playback peak", slider, level)
+                }
             });
 
         let hardware_ready = !self.audio.scanning_hardware(setup)
@@ -151,28 +162,26 @@ impl MeasurementWorkspace {
             }
         }));
 
-        form_body()
-            .id("capture-fields")
+        scrollable_form("capture-fields")
             .child(routing)
             .child(form.heading("Stimulus"))
             .child(stimulus)
             .child(self.meters.clone())
-            .child(action.mt(px(form.gap * 2.)))
+            .child(action.mt(ui(form.gap * 2.)))
             .when(fake, |body| {
                 body.child(
                     caption_row()
-                        .mt(px(form.gap))
+                        .mt(ui(form.gap))
                         .child(format!("Delay · {} ms", Setup::DELAY_MS))
                         .child("Fake audio"),
                 )
             })
             .when(pipewire, |body| {
-                body.child(caption_row().mt(px(form.gap)).child(if hardware_ready {
+                body.child(caption_row().mt(ui(form.gap)).child(if hardware_ready {
                     "Experimental · PipeWire"
                 } else {
                     "Confirm in Audio setup"
                 }))
             })
-            .map(audio_toolkit_ui::scrollable)
     }
 }

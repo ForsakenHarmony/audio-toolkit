@@ -1,4 +1,4 @@
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::tooltip;
 use gpui::{canvas, div, prelude::*, px, rgb, rgba, ElementId, PathBuilder};
 use gpui_base::Button;
@@ -9,7 +9,7 @@ pub const CLIPPING_TOOLTIP: &str =
 /// A small light with a full row-height target for acknowledgment.
 pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
     Button::new(id)
-        .size(px(18.))
+        .size(ui(18.))
         .flex_none()
         .disabled(!lit)
         .accessibility_label(if lit {
@@ -38,8 +38,8 @@ pub fn clip_light(id: impl Into<ElementId>, label: &str, lit: bool) -> Button {
         })
         .child(
             div()
-                .size(px(8.))
-                .rounded(px(THEME.radius.small))
+                .size(ui(8.))
+                .rounded(ui(THEME.radius.small))
                 .bg(rgb(if lit {
                     THEME.meter.clip
                 } else {
@@ -57,8 +57,9 @@ fn clear_mark() -> impl IntoElement {
             if color.a == 0. {
                 return;
             }
-            let inset = bounds.inset(px(2.));
-            let mut cross = PathBuilder::stroke(px(1.4));
+            let zoom = audio_toolkit_theme::interface_scale(window);
+            let inset = bounds.inset(px(2.) * zoom);
+            let mut cross = PathBuilder::stroke(px(1.4) * zoom);
             cross.move_to(inset.origin);
             cross.line_to(inset.bottom_right());
             cross.move_to(inset.top_right());

@@ -20,8 +20,9 @@ pub use menu::OpenMenu;
 pub use tile_menu::MenuTrigger;
 pub use tiling::Tiling;
 
+use audio_toolkit_theme::ui;
 use audio_toolkit_ui::MenuSpec;
-use gpui::{div, prelude::*, px, Context, Div, FocusHandle, Stateful, Window};
+use gpui::{div, prelude::*, Context, Div, FocusHandle, Stateful, Window};
 
 pub const GUTTER: f32 = 3.;
 pub const TILE_HEADER_HEIGHT: f32 = 22.;
@@ -103,7 +104,11 @@ pub fn surface<H: Host>(
     }
     let tiling = host.tiling();
     let menu = host.menu().and_then(|menu| {
-        let position = menu.trigger.position(&geometry.panes, viewport)?;
+        let position = menu.trigger.position(
+            &geometry.panes,
+            viewport,
+            audio_toolkit_theme::interface_scale(window),
+        )?;
         Some(audio_toolkit_ui::popup_at(position, menu.view.clone()))
     });
     let panes = container(host, &geometry.panes)
@@ -119,7 +124,7 @@ pub fn surface<H: Host>(
         .relative()
         .flex_1()
         .min_h_0()
-        .mx(px(GUTTER))
+        .mx(ui(GUTTER))
         .child(panes)
         .when(tiling.layout.focused.is_none(), |s| {
             s.child(host.empty_layout(cx))
@@ -143,10 +148,10 @@ impl Viewport {
     fn drag_layer(self) -> Div {
         div()
             .absolute()
-            .left(px(-GUTTER))
-            .right(px(-GUTTER))
-            .top(px(-self.top))
-            .bottom(px(-self.bottom))
+            .left(ui(-GUTTER))
+            .right(ui(-GUTTER))
+            .top(ui(-self.top))
+            .bottom(ui(-self.bottom))
             .occlude()
     }
 }

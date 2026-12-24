@@ -1,10 +1,10 @@
 # Choosing an audio interface
 
-Open **Audio setup** by clicking the device name in **Capture** or in the title bar. You can also choose **Settings → Audio device…**. The host, devices and project rate are shared by all layouts.
+Open **Audio setup** by clicking the device name in **Capture** or in the title bar. You can also choose **Settings → Audio setup**. The host, devices and project rate are shared by all layouts.
 
 1. Choose a host and project rate. **Fake audio** is the default. It runs a simulated sweep without opening streams.
 2. Choose **Audio device** for a shared device. If the interface has separate entries, use **Input device** and **Output device**. Turn on **Separate entries** when the host offers both arrangements. **Supported formats** shows what each selected device reports.
-3. Close the menu and choose **Input channel** and **Output channel** in **Capture**. These choices determine the measurement path for the sweep. **Capture sweep** stays disabled if the devices or channels cannot be used together at the project rate.
+3. Close Audio setup and choose **Input channel** and **Output channel** in **Capture**. These choices determine the measurement path for the sweep. **Capture sweep** stays disabled if the devices or channels cannot be used together at the project rate.
 4. Check the output channel and playback peak before choosing **Capture sweep**. The default is −30 dBFS. The app sends silence to all other output channels. [PipeWire](#native-pipewire-on-linux) can remix those channels and requires manual confirmation. **C** starts a simulated sweep only.
 5. Choose **Stop sweep** to cancel. The status bar keeps progress and **Stop sweep** visible even if the Capture tile is hidden. Cancellation discards partial samples. Once the status reads **Finishing**, the recording is complete and stays in the project.
 

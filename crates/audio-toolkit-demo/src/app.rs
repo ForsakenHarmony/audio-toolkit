@@ -127,6 +127,7 @@ impl AudioToolkitApp {
 
     pub(crate) fn clear_tile_interactions(&mut self) {
         self.tiling_mut().cancel_drag();
+        self.drag = None;
         self.menu = None;
         self.dropdown = None;
     }
@@ -134,7 +135,7 @@ impl AudioToolkitApp {
 
 impl Render for AudioToolkitApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = window.viewport_size();
+        let size = audio_toolkit_shell::workspace_size(window, cx);
         let viewport = viewport(size.width.into(), size.height.into());
         let content = audio_toolkit_tiling::surface(
             self,
@@ -161,7 +162,7 @@ impl Render for AudioToolkitApp {
                 self.comparison.pinned,
                 size.width,
                 self.transport.status(),
-                cx,
+                self.title.show_shortcuts,
             ))
     }
 }

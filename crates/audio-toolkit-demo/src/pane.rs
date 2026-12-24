@@ -23,6 +23,7 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         let pane = tile.pane;
+        let narrow = rect.w < 196.;
         match pane {
             Pane::Magnitude | Pane::Phase | Pane::Rta => {
                 let graph = match pane {
@@ -45,8 +46,8 @@ impl AudioToolkitApp {
                 rect.w,
                 tile.settings.impulse_duration,
             )),
-            Pane::Transfer => frame.child(self.transfer(tile.id, window, cx)),
-            Pane::Live => frame.child(self.live(window, cx)),
+            Pane::Transfer => frame.child(self.transfer(tile.id, narrow, window, cx)),
+            Pane::Live => frame.child(self.live(narrow, window, cx)),
             Pane::Project => frame.child(self.project(tile.id, rect.w <= 224., cx)),
             Pane::Inspector => frame.child(self.inspector(rect.w, rect.h, cx)),
             Pane::History => frame.child(self.history_view(tile.id, rect, cx)),

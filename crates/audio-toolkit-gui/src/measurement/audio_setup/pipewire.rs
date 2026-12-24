@@ -1,6 +1,6 @@
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{field, switch, Form};
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use gpui::{div, prelude::*, rgb, Context, Div};
 
 use super::{Hardware, MeasurementWorkspace, Setup};
 
@@ -12,7 +12,7 @@ impl MeasurementWorkspace {
         cx: &Context<Self>,
     ) -> Div {
         let setup = self.project.setup();
-        let group = form.group().gap(px(form.gap)).whitespace_normal()
+        let group = form.group().gap(ui(form.gap)).whitespace_normal()
             .child(div().text_color(rgb(THEME.plot.reference)).child("Unverified PipeWire route"))
             .child("PipeWire can resample, mix or reroute audio during a sweep. Check that only the intended output plays and the input is a physical return.");
         if devices.input.is_none() || devices.output.is_none() {

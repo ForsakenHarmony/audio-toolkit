@@ -4,7 +4,7 @@ use crate::{
     layout::{Rect, TileId},
     AudioToolkitApp,
 };
-use audio_toolkit_theme::{with_alpha, THEME};
+use audio_toolkit_theme::{ui, with_alpha, THEME};
 use gpui::{
     canvas, div, point, prelude::*, px, rgb, size, Bounds, Context, Div, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, RenderImage, ScrollEvent,
@@ -151,8 +151,9 @@ impl History {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
-                let h = (bounds.size.height - px(20.)).max(px(0.));
-                let origin = bounds.origin + point(px(0.), px(20.));
+                let top = px(20.) * audio_toolkit_theme::interface_scale(window);
+                let h = (bounds.size.height - top).max(px(0.));
+                let origin = bounds.origin + point(px(0.), top);
                 let visible = Bounds::new(origin, size(bounds.size.width, h));
                 let image = Bounds::new(
                     origin - point(px(0.), h * (back / span)),
@@ -175,9 +176,9 @@ impl History {
 pub(crate) fn ramp() -> Div {
     div()
         .flex()
-        .w(px(64.))
-        .h(px(7.))
-        .rounded(px(THEME.radius.small))
+        .w(ui(64.))
+        .h(ui(7.))
+        .rounded(ui(THEME.radius.small))
         .overflow_hidden()
         .children(THEME.plot.spectrogram.windows(2).map(|pair| {
             div().flex_1().h_full().bg(gpui::linear_gradient(
@@ -303,9 +304,9 @@ impl AudioToolkitApp {
         let zoom = |label: &'static str, multiplier: f32| {
             div()
                 .id(label)
-                .w(px(19.))
-                .h(px(18.))
-                .rounded(px(THEME.radius.small))
+                .w(ui(19.))
+                .h(ui(18.))
+                .rounded(ui(THEME.radius.small))
                 .text_center()
                 .bg(rgb(THEME.colors.base))
                 .border_1()
@@ -321,17 +322,17 @@ impl AudioToolkitApp {
         div()
             .flex()
             .items_center()
-            .h(px(24.))
+            .h(ui(24.))
             .mt_auto()
             .flex_none()
             .bg(rgb(THEME.colors.surface))
-            .px(px(6.))
-            .gap(px(5.))
+            .px(ui(6.))
+            .gap(ui(5.))
             .child(
                 div()
-                    .w(px(27.))
+                    .w(ui(27.))
                     .whitespace_nowrap()
-                    .text_size(px(THEME.font.compact))
+                    .text_size(ui(THEME.font.compact))
                     .text_color(rgb(THEME.colors.muted))
                     .child("−60 s"),
             )
@@ -341,7 +342,7 @@ impl AudioToolkitApp {
             .child(
                 div()
                     .id("latest")
-                    .w(px(30.))
+                    .w(ui(30.))
                     .text_center()
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(THEME.colors.hover)))
@@ -359,7 +360,7 @@ impl AudioToolkitApp {
                 s.child(
                     div()
                         .id("fold-history")
-                        .w(px(18.))
+                        .w(ui(18.))
                         .text_center()
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(THEME.colors.hover)))

@@ -1,8 +1,8 @@
 use crate::{clip_light, level_bar, meter_scale};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{row, Form};
 use audio_toolkit_units::SamplePeak;
-use gpui::{div, prelude::*, px, rgb, Context, Role, Window};
+use gpui::{div, prelude::*, rgb, Context, Role, Window};
 
 struct Channel {
     label: String,
@@ -123,7 +123,7 @@ impl LevelMeters {
             .focus_visible(|s| s.bg(rgb(THEME.colors.focus())))
             .child(
                 div()
-                    .w(px(self.label_width))
+                    .w(ui(self.label_width))
                     .flex_none()
                     .child(channel.label.clone()),
             )
@@ -132,12 +132,12 @@ impl LevelMeters {
                     .flex_1()
                     .debug_selector(move || format!("meter-bar-{index}")),
             )
-            .child(div().w(px(13.)).flex_none().when(index != 0, |slot| {
+            .child(div().w(ui(13.)).flex_none().when(index != 0, |slot| {
                 slot.child(
                     // The row identifies the channel. A new sweep must also drop pending presses.
                     clip_light(("clip", sweep), &channel.label, lit)
                         .track_focus(&clip_focus)
-                        .ml(px(-2.))
+                        .ml(ui(-2.))
                         .debug_selector(move || {
                             format!("clip-{}-{index}", if lit { "lit" } else { "clear" })
                         })
@@ -167,7 +167,7 @@ impl Render for LevelMeters {
             .child(
                 form.group()
                     .child(self.channel(0, window, cx))
-                    .child(meter_scale().ml(px(self.label_width)).mr(px(13.)))
+                    .child(meter_scale().ml(ui(self.label_width)).mr(ui(13.)))
                     .children(
                         (1..self.channels.len()).map(|index| self.channel(index, window, cx)),
                     ),

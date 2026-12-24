@@ -124,7 +124,7 @@ fn menus_align_with_their_triggers_at_minimum_window_size() {
 fn tile_actions_and_layout_commands_edit_the_same_layout() {
     let (_cx, _window, mut ui) = single_tile();
     let full = ui.debug_bounds("pane-magnitude").unwrap().size;
-    assert!(!ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::Undo, cx)));
 
     click(&mut ui, "actions-magnitude");
     assert!(ui.debug_bounds("Maximize tile").is_none());
@@ -137,14 +137,14 @@ fn tile_actions_and_layout_commands_edit_the_same_layout() {
     ui.simulate_keystrokes("escape");
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
 
-    assert!(ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    assert!(ui.update(|window, cx| window.is_action_available(&shell::Undo, cx)));
     ui.dispatch_action(shell::ResetLayout);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
-    ui.dispatch_action(shell::UndoLayout);
+    ui.dispatch_action(shell::Undo);
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < full.width);
     ui.simulate_keystrokes("ctrl-z");
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
-    assert!(!ui.update(|window, cx| window.is_action_available(&shell::UndoLayout, cx)));
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::Undo, cx)));
 }
 
 #[test]
@@ -168,22 +168,21 @@ fn settings_only_offer_relevant_shortcuts_and_stay_open_across_resizes() {
 
     click(&mut ui, "settings");
     assert!(ui.debug_bounds("Minor frequency lines").is_none());
-    click(&mut ui, "Hide status bar shortcuts");
-    assert!(cx.read(|cx| !window.read(cx).unwrap().show_shortcuts));
-    click(&mut ui, "settings");
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    assert!(ui.debug_bounds("shortcut-C").is_some());
+    click(&mut ui, "Status bar shortcuts");
+    assert!(ui.debug_bounds("shortcut-C").is_none());
 
     cx.simulate_window_resize(window.into(), size(px(1100.), px(700.)));
     cx.run_until_parked();
 
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    assert!(ui.debug_bounds("Status bar shortcuts").is_some());
     ui.simulate_keystrokes("escape");
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_none());
+    assert!(ui.debug_bounds("Status bar shortcuts").is_none());
     ui.simulate_keystrokes("enter");
     ui.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse("enter").unwrap(),
     });
-    assert!(ui.debug_bounds("Show status bar shortcuts").is_some());
+    assert!(ui.debug_bounds("Status bar shortcuts").is_some());
 }
 
 #[test]
@@ -210,7 +209,7 @@ fn a_single_tile_can_be_copied_but_has_nowhere_to_move() {
     ui.simulate_mouse_up(edge, MouseButton::Left, copy);
 
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < pane.size.width);
-    ui.dispatch_action(shell::UndoLayout);
+    ui.dispatch_action(shell::Undo);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap(), pane);
 }
 
@@ -658,6 +657,11 @@ fn plot_ranges_are_local_to_each_layout_and_undoable() {
     click(&mut ui, "project-menu");
     click(&mut ui, "Undo layout change");
     assert_eq!(range(), 18.);
+    click(&mut ui, "layout-0");
+    assert!(!ui.update(|window, cx| window.is_action_available(&shell::Redo, cx)));
+    click(&mut ui, "layout-1");
+    ui.dispatch_action(shell::Redo);
+    assert_eq!(range(), 24.);
 }
 
 #[test]
@@ -718,43 +722,60 @@ fn the_painted_cursor_follows_clicks_across_display_scales() {
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
 
-    for size in [shell::minimum_window_size(), shell::default_window_size()] {
-        cx.simulate_window_resize(window.into(), size);
-        cx.run_until_parked();
-        for scale in [1., 1.25, 1.5, 2.] {
-            ui.simulate_scale_factor_change(scale);
+    for option in [
+        "interface-scale-option-0",
+        "interface-scale-option-1",
+        "interface-scale-option-3",
+    ] {
+        click(&mut ui, "settings");
+        click(&mut ui, "interface-scale");
+        click(&mut ui, option);
+        click(&mut ui, "settings-done");
+        for size in [shell::minimum_window_size(), shell::default_window_size()] {
+            cx.simulate_window_resize(window.into(), size);
             cx.run_until_parked();
-            let plot = ui.debug_bounds("magnitude").unwrap();
-            let target = gpui::point(plot.right() - px(61.5), plot.center().y);
+            for scale in [1., 1.25, 1.5, 2.] {
+                ui.simulate_scale_factor_change(scale);
+                cx.run_until_parked();
+                let plot = ui.debug_bounds("magnitude").unwrap();
+                for offset in [61., 61.5] {
+                    let target = gpui::point(plot.right().round() - px(offset), plot.center().y);
 
-            ui.simulate_click(target, Default::default());
+                    ui.simulate_click(target, Default::default());
 
-            let cursor =
-                ui.update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
-            let expected = target.x.scale(scale).0;
-            assert!(
-                (cursor - expected).abs() <= 1.,
-                "{scale}x at {size:?}: {cursor} vs {expected}"
-            );
+                    let cursor = ui
+                        .update(|window, _| cursor_x(window.painted_scene()).expect("cursor dash"));
+                    let expected = target.x.scale(scale).0;
+                    assert!(
+                        (cursor - expected).abs() <= 1.,
+                        "{option} {scale}x at {size:?}: {cursor} vs {expected}"
+                    );
+                }
+            }
         }
     }
 }
 
-// GPUI may put a pane with rounded corners in its own layer.
 fn cursor_x(scene: &gpui::Scene) -> Option<f32> {
     let color = gpui::rgba(audio_toolkit_theme::THEME.plot.cursor_rgba).into();
-    scene
-        .quads
-        .iter()
-        .find(|quad| quad.background.as_solid() == Some(color))
-        .map(|quad| quad.bounds.center().x.0)
-        .or_else(|| {
-            scene
-                .layers
-                .frames
-                .iter()
-                .find_map(|layer| cursor_x(layer.content.scene()?))
-        })
+    find_quad(scene, |q| {
+        q.background.as_solid() == Some(color) && q.bounds.size.width.0 >= 1.
+    })
+    .map(|q| q.bounds.center().x.0)
+}
+
+// GPUI may put a pane with rounded corners in its own layer.
+fn find_quad(
+    scene: &gpui::Scene,
+    matches: impl Fn(&gpui::Quad) -> bool + Copy,
+) -> Option<&gpui::Quad> {
+    scene.quads.iter().find(|q| matches(q)).or_else(|| {
+        scene
+            .layers
+            .frames
+            .iter()
+            .find_map(|layer| find_quad(layer.content.scene()?, matches))
+    })
 }
 
 #[test]
@@ -847,4 +868,288 @@ fn playback_peak_uses_the_moved_track_during_a_drag() {
         cx.read(|cx| window.read(cx).unwrap().project.setup().sweep.peak_dbfs),
         -33.
     );
+}
+
+#[test]
+fn settings_scale_survives_display_changes_and_keeps_stop_reachable() {
+    let (cx, _, mut ui) = setup();
+    let width = ui.debug_bounds("settings").unwrap().size.width;
+    click(&mut ui, "settings");
+    click(&mut ui, "interface-scale");
+    click(&mut ui, "interface-scale-option-4");
+
+    let enlarged = ui.debug_bounds("settings").unwrap().size.width;
+    assert!((enlarged - width * 1.5).abs() <= px(1.));
+    ui.simulate_scale_factor_change(1.25);
+    cx.run_until_parked();
+    assert!((ui.debug_bounds("settings").unwrap().size.width - enlarged).abs() <= px(1.));
+    assert_eq!(ui.update(|w, _| w.scale_factor()), 1.25);
+
+    click(&mut ui, "settings-done");
+    let routing = ui.debug_bounds("capture-routing").unwrap();
+    let output = ui.debug_bounds("output").unwrap();
+    assert!(output.right() <= routing.right(), "{output:?} {routing:?}");
+    click(&mut ui, "capture-sweep");
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("stop").is_none());
+}
+
+#[test]
+fn settings_tabs_keep_keyboard_focus_when_switching_pages() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "settings");
+    ui.simulate_keystrokes("tab right");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("audio-host").is_some());
+    ui.simulate_keystrokes("left");
+    assert!(ui.debug_bounds("interface-scale").is_some());
+
+    ui.simulate_keystrokes("right tab down");
+    assert!(ui.debug_bounds("audio-host-option-0").is_some());
+}
+
+fn copy_project_to(ui: &mut VisualTestContext, target: &'static str) {
+    let copy = gpui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let left = gpui::MouseButton::Left;
+    let start = ui.debug_bounds("grip-project").unwrap().center();
+    ui.simulate_mouse_down(start, left, copy);
+    ui.simulate_mouse_move(start + gpui::point(px(12.), px(0.)), left, copy);
+    let end = ui.debug_bounds(target).unwrap().center();
+    ui.simulate_mouse_move(end, left, copy);
+    ui.simulate_mouse_up(end, left, copy);
+}
+
+#[test]
+fn zoomed_docking_preserves_room_for_both_plots() {
+    let (cx, window, mut ui) = setup();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    for _ in 0..2 {
+        copy_project_to(&mut ui, "dock-Outer(Left)");
+        let impulse = ui.debug_bounds("pane-impulse").unwrap();
+        // The zero line spans the whole impulse plot, even without a recording.
+        assert!(
+            ui.update(|window, _| {
+                let color = gpui::rgb(audio_toolkit_theme::THEME.colors.outline).into();
+                let scale = window.scale_factor();
+                find_quad(window.painted_scene(), |q| {
+                    q.background.as_solid() == Some(color)
+                        && q.bounds.size.width.0 >= 80. * 1.5 * scale
+                        && q.bounds.center().y.0 > impulse.top().scale(scale).0
+                        && q.bounds.center().y.0 < impulse.bottom().scale(scale).0
+                })
+                .is_some()
+            }),
+            "Impulse bounds {impulse:?}"
+        );
+    }
+
+    let routing = ui.debug_bounds("capture-routing").unwrap();
+    for (id, option) in [
+        ("input", "input-option-0"),
+        ("output", "output-option-0"),
+        ("capture-audio-setup", "project-rate"),
+    ] {
+        let control = ui.debug_bounds(id).unwrap();
+        assert!(
+            control.size.width > px(50.) && control.right() <= routing.right(),
+            "{id} {control:?} {routing:?}"
+        );
+        click(&mut ui, id);
+        assert!(ui.debug_bounds(option).is_some(), "{id}");
+        ui.simulate_keystrokes("escape");
+    }
+    let start = ui.debug_bounds("divider-Controls").unwrap().center();
+    drag_controls(&mut ui, -10.);
+    assert!(ui.debug_bounds("divider-Controls").unwrap().center().x < start.x);
+    let peak = ui.debug_bounds("peak").unwrap();
+    assert!(peak.size.width > px(40.), "{peak:?}");
+    click(&mut ui, "peak");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.setup().sweep.peak_dbfs),
+        -33.
+    );
+}
+
+#[test]
+fn short_impulse_copies_both_paint_their_zero_line() {
+    let (_, _, mut ui) = setup();
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+        "actions-impulse",
+        "Duplicate below",
+    ] {
+        click(&mut ui, id);
+    }
+    let pane = ui.debug_bounds("pane-impulse").unwrap();
+    ui.update(|window, _| {
+        let color = gpui::rgb(audio_toolkit_theme::THEME.colors.outline).into();
+        let scale = window.scale_factor();
+        let above = |y: f32| {
+            find_quad(window.painted_scene(), |q| {
+                q.background.as_solid() == Some(color)
+                    && (q.bounds.size.width.0 - pane.size.width.scale(scale).0).abs() < 2.
+                    && (q.bounds.center().y.0 - y * scale).abs()
+                        < pane.size.height.scale(scale).0 * 0.4
+            })
+            .is_some()
+        };
+        let lower = f32::from(pane.center().y);
+        assert!(above(lower));
+        assert!(above(lower - f32::from(pane.size.height) - GUTTER * 1.5));
+    });
+}
+
+#[test]
+fn settings_wraps_tab_in_both_directions() {
+    let (_, _, mut ui) = setup();
+    click(&mut ui, "settings");
+    ui.simulate_keystrokes("tab shift-tab");
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    ui.simulate_keystrokes("tab right");
+    assert!(ui.debug_bounds("audio-host").is_some());
+}
+
+fn drag_controls(ui: &mut VisualTestContext, delta: f32) {
+    let start = ui.debug_bounds("divider-Controls").unwrap().center();
+    let end = start + gpui::point(px(delta), px(0.));
+    let button = gpui::MouseButton::Left;
+    ui.simulate_mouse_down(start, button, Default::default());
+    ui.simulate_mouse_move(end, button, Default::default());
+    ui.simulate_mouse_up(end, button, Default::default());
+}
+
+#[test]
+fn resizing_keeps_the_regular_plot_minimum_when_both_panes_fit() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    drag_controls(&mut ui, -1000.);
+
+    for width in [1440., 1200., 1000.] {
+        cx.simulate_window_resize(window.into(), size(px(width), px(900.)));
+        cx.run_until_parked();
+        let plot = ui.debug_bounds("pane-magnitude").unwrap();
+        assert_eq!(plot.size.width, px(350.), "width {width}");
+    }
+}
+
+#[test]
+fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
+    let (cx, window, mut ui) = setup();
+    drag_controls(&mut ui, -5.);
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+
+    let capture = ui.debug_bounds("pane-capture").unwrap();
+    assert!(capture.size.width >= px(204. * 1.5) - px(1.), "{capture:?}");
+    drag_controls(&mut ui, -30.);
+    assert!(ui.debug_bounds("pane-capture").unwrap().size.width > capture.size.width);
+
+    drag_controls(&mut ui, -180.);
+    let resize = |ui: &mut VisualTestContext, width| {
+        cx.simulate_window_resize(window.into(), size(px(width), px(610.)));
+        cx.run_until_parked();
+        ui.debug_bounds("pane-capture").unwrap().size.width
+    };
+    let before = resize(&mut ui, 1154.);
+    let after = resize(&mut ui, 1155.);
+    assert!((after - before).abs() <= px(2.), "{before:?} to {after:?}");
+    assert_eq!(resize(&mut ui, 1154.), before);
+}
+
+#[test]
+fn docking_on_controls_uses_the_new_split_minimum_after_zoom() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    drag_controls(&mut ui, -1000.);
+
+    copy_project_to(&mut ui, "divider-Controls");
+    assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < px(350.));
+
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, id);
+    }
+    cx.simulate_window_resize(window.into(), size(px(1200.), px(900.)));
+    cx.run_until_parked();
+
+    let plot = ui.debug_bounds("pane-magnitude").unwrap();
+    assert_eq!(plot.size.width, px(152. * 1.5));
+}
+
+#[test]
+fn settings_shortcut_replaces_audio_dropdown_and_preserves_a_running_sweep() {
+    let (cx, _, mut ui) = setup();
+    let shortcut = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    click(&mut ui, "project-rate");
+    ui.simulate_keystrokes(shortcut);
+    assert!(ui.debug_bounds("project-rate-option-1").is_none());
+    assert!(ui.debug_bounds("interface-scale").is_some());
+    click(&mut ui, "settings-audio");
+    ui.simulate_keystrokes(shortcut);
+    assert!(ui.debug_bounds("project-rate").is_some());
+    assert!(ui.debug_bounds("project-rate-option-1").is_none());
+    ui.simulate_keystrokes("escape");
+
+    click(&mut ui, "capture-sweep");
+    ui.simulate_keystrokes(shortcut);
+    assert!(ui.debug_bounds("settings-dialog").is_some());
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("settings-dialog").is_none());
+    click(&mut ui, "stop");
+    finish_capture(&cx);
+}
+
+#[test]
+fn layout_redo_restores_a_split_and_a_new_edit_discards_redo() {
+    let (_, _, mut ui) = single_tile();
+    let full = ui.debug_bounds("pane-magnitude").unwrap().size;
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Duplicate to right");
+    let split = ui.debug_bounds("pane-magnitude").unwrap().size;
+    let redo = if cfg!(target_os = "macos") {
+        "cmd-shift-z"
+    } else {
+        "ctrl-y"
+    };
+    ui.simulate_keystrokes("ctrl-z");
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
+    ui.simulate_keystrokes(redo);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, split);
+    ui.simulate_keystrokes("ctrl-z");
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Close tile");
+    ui.simulate_keystrokes(redo);
+    assert!(ui.debug_bounds("pane-magnitude").is_none());
 }

@@ -1,8 +1,12 @@
+mod settings;
+pub(super) use settings::dialog;
+pub use settings::AudioSetup;
+
 use crate::TITLE_BAR_HEIGHT;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{menu_row, menu_surface};
 use gpui::{
-    deferred, div, prelude::*, px, rgb, Action, App, Div, Entity, FocusHandle, Stateful, Window,
+    deferred, div, prelude::*, rgb, Action, App, Div, Entity, FocusHandle, Stateful, Window,
 };
 
 const POPUP_PRIORITY: usize = 2;
@@ -13,12 +17,15 @@ pub const DROPDOWN_PRIORITY: usize = POPUP_PRIORITY + 1;
 pub enum Menu {
     Project,
     Settings,
+    AudioSettings,
     Device,
 }
 
 pub struct Menus {
     open: Option<Menu>,
     focus: FocusHandle,
+    settings_tabs: FocusHandle,
+    settings_done: FocusHandle,
     previous: Option<FocusHandle>,
 }
 
@@ -27,11 +34,13 @@ impl gpui::EventEmitter<DeviceMenuOpened> for Menus {}
 
 impl Menu {
     pub(super) fn trigger(self, menus: &Entity<Menus>, cx: &App) -> Stateful<Div> {
-        let open = menus.read(cx).open == Some(self);
+        let current = menus.read(cx).open;
+        let open = current == Some(self)
+            || (self == Self::Settings && current == Some(Self::AudioSettings));
         let menus = menus.clone();
         let (name, label) = match self {
             Self::Project => ("project-menu", "Project menu"),
-            Self::Settings => ("settings", "Settings"),
+            Self::Settings | Self::AudioSettings => ("settings", "Settings"),
             Self::Device => ("audio-device", "Audio device"),
         };
         div()
@@ -48,8 +57,8 @@ impl Menu {
             .flex()
             .items_center()
             .justify_center()
-            .h(px(21.))
-            .rounded(px(THEME.radius.control))
+            .h(ui(21.))
+            .rounded(ui(THEME.radius.control))
             .cursor_pointer()
             .hover(|style| {
                 style
@@ -77,20 +86,32 @@ impl Menus {
         Self {
             open: None,
             focus: cx.focus_handle(),
+            settings_tabs: cx.focus_handle().tab_stop(true),
+            settings_done: cx.focus_handle().tab_stop(true),
             previous: None,
         }
     }
 
+    pub(super) fn settings_open(&self) -> bool {
+        matches!(self.open, Some(Menu::Settings | Menu::AudioSettings))
+    }
+
     pub fn set(menus: &Entity<Self>, menu: Option<Menu>, window: &mut Window, cx: &mut App) {
         menus.update(cx, |state, cx| {
-            if menu == Some(Menu::Device) {
+            if matches!(menu, Some(Menu::Device | Menu::AudioSettings)) {
                 cx.emit(DeviceMenuOpened);
             }
             if menu.is_some() {
                 if state.open.is_none() {
                     state.previous = window.focused(cx);
                 }
-                window.focus(&state.focus, cx);
+                if state.settings_open()
+                    && matches!(menu, Some(Menu::Settings | Menu::AudioSettings))
+                {
+                    window.focus(&state.settings_tabs, cx);
+                } else {
+                    window.focus(&state.focus, cx);
+                }
             } else if let Some(previous) = state.previous.take() {
                 window.focus(&previous, cx);
             }
@@ -103,7 +124,7 @@ impl Menus {
         &self,
         row: Div,
         left: f32,
-        height: gpui::Pixels,
+        height: f32,
         menus: &Entity<Self>,
         content: impl FnOnce(Menu) -> gpui::AnyElement,
     ) -> Div {
@@ -114,23 +135,37 @@ impl Menus {
         });
         let backdrop = menus.clone();
         let keys = menus.clone();
+        let dialog = matches!(menu, Menu::Settings | Menu::AudioSettings);
         let popup = menu_surface()
+            .when(dialog, |s| s.p_0().bg(rgb(THEME.colors.panel)))
+            .when(!dialog, |s| s.absolute().top(ui(TITLE_BAR_HEIGHT - 1.)))
             .id("title-menu")
             .debug_selector(|| "title-menu".into())
             .key_context("TitleMenu")
-            .role(gpui::Role::Group)
-            .absolute()
-            .top(px(TITLE_BAR_HEIGHT - 1.))
-            .min_w(px(176.))
+            .role(if dialog {
+                gpui::Role::Dialog
+            } else {
+                gpui::Role::Group
+            })
+            .aria_label(if dialog { "Settings" } else { "Menu" })
+            .min_w(ui(176.))
             .track_focus(&self.focus)
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => Self::set(&keys, None, window, cx),
                     "tab" | "down" | "up" => {
-                        if event.keystroke.modifiers.shift || event.keystroke.key == "up" {
-                            window.focus_prev(cx);
+                        let back = event.keystroke.modifiers.shift || event.keystroke.key == "up";
+                        let menus = keys.read(cx);
+                        if dialog
+                            && back
+                            && (menus.settings_tabs.is_focused(window)
+                                || menus.focus.is_focused(window))
+                        {
+                            window.focus(&menus.settings_done.clone(), cx);
+                        } else if dialog && !back && menus.settings_done.is_focused(window) {
+                            window.focus(&menus.settings_tabs.clone(), cx);
                         } else {
-                            window.focus_next(cx);
+                            audio_toolkit_ui::tab_focus(back, window, cx);
                         }
                         if !keys.read(cx).focus.contains_focused(window, cx) {
                             Self::set(&keys, None, window, cx);
@@ -140,20 +175,30 @@ impl Menus {
                 }
                 cx.stop_propagation();
             });
+        let popup = popup.child(content(menu));
         let popup = match menu {
-            Menu::Project => popup.left(px(left)),
-            Menu::Settings => popup.right(px(4.)),
-            Menu::Device => popup.right(px(31.)),
-        }
-        .child(content(menu));
+            Menu::Project => popup.left(ui(left)).into_any_element(),
+            Menu::Device => popup.right(ui(31.)).into_any_element(),
+            Menu::Settings | Menu::AudioSettings => div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .w_full()
+                .h(ui(height))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(popup)
+                .into_any_element(),
+        };
         // The popup and any nested dropdowns occlude this area, including
         // options that extend past the popup's own bounds.
         let outside = div()
             .absolute()
             .left_0()
-            .top(px(TITLE_BAR_HEIGHT))
+            .top(ui(TITLE_BAR_HEIGHT))
             .w_full()
-            .h(height - px(TITLE_BAR_HEIGHT))
+            .h(ui(height - TITLE_BAR_HEIGHT))
             .capture_any_mouse_down(move |_, window, cx| Self::set(&backdrop, None, window, cx));
         row.child(deferred(outside).with_priority(POPUP_PRIORITY))
             .child(deferred(popup).with_priority(POPUP_PRIORITY))
@@ -190,18 +235,11 @@ pub fn command(
         .on_click(move |_, window, cx| callback(window, cx))
 }
 
-pub fn device_command(menus: &Entity<Menus>) -> Stateful<Div> {
-    let menus = menus.clone();
-    command("Audio device…", move |window, cx| {
-        Menus::set(&menus, Some(Menu::Device), window, cx);
-    })
-}
-
 pub fn divider() -> Div {
     div()
-        .mx(px(3.))
-        .my(px(2.))
-        .h(px(1.))
+        .mx(ui(3.))
+        .my(ui(2.))
+        .h(ui(1.))
         .bg(rgb(THEME.colors.border))
 }
 
@@ -227,7 +265,7 @@ pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -
         .flex_col()
         .child(action(menus, name, RenameProject));
     let undo = if workspace.tiling().can_undo() {
-        action(menus, "Undo layout change", crate::UndoLayout)
+        action(menus, "Undo layout change", crate::Undo)
     } else {
         disabled_command("Undo layout change")
     };

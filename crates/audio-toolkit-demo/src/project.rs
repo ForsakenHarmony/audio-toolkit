@@ -4,12 +4,12 @@ use crate::{
     demo::{ANGLES, LISTENING},
     AudioToolkitApp,
 };
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{
     dim_tree_content, tree_action, tree_actions, tree_branch, tree_folder, tree_header, tree_item,
     tree_row, tree_value, visibility_toggle, TREE_VALUE_GAP,
 };
-use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div, IntoElement};
+use gpui::{div, prelude::*, rgb, ClickEvent, Context, Div, IntoElement};
 
 const SCROLL_GUTTER: f32 = 7.;
 const ROW_INSET: f32 = 3.;
@@ -83,10 +83,10 @@ impl AudioToolkitApp {
                     cx.propagate();
                 }),
             )
-            .when(compact, |tree| tree.text_size(px(THEME.font.compact)))
+            .when(compact, |tree| tree.text_size(ui(THEME.font.compact)))
             .flex_1()
             .min_h_0()
-            .pr(px(SCROLL_GUTTER))
+            .pr(ui(SCROLL_GUTTER))
             .child(self.folder(
                 Folder::Project,
                 self.workspace.project().unwrap_or("No project").to_owned(),
@@ -151,15 +151,15 @@ impl AudioToolkitApp {
             .bg(rgb(state.trace_color(id)))
             .flex_none()
             .when(a || b, |el| {
-                el.size(px(14.))
-                    .text_size(px(THEME.font.small))
+                el.size(ui(14.))
+                    .text_size(ui(THEME.font.small))
                     .text_color(rgb(THEME.colors.panel))
                     .font_weight(THEME.font.bold)
                     .text_center()
-                    .rounded(px(THEME.radius.control))
+                    .rounded(ui(THEME.radius.control))
                     .child(if a { "A" } else { "B" })
             })
-            .when(!a && !b, |el| el.w(px(4.)).h(px(12.)));
+            .when(!a && !b, |el| el.w(ui(4.)).h(ui(12.)));
         let file = tree_item(
             ("file", id),
             trace.name.to_string(),
@@ -196,7 +196,7 @@ impl AudioToolkitApp {
                     this.open_trace_menu(id, event.position, window, cx);
                 }),
             )
-            .pr(px(ROW_INSET))
+            .pr(ui(ROW_INSET))
             .child(file)
             .child(eye)
     }

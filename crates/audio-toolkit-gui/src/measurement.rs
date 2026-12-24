@@ -17,7 +17,7 @@ use audio_toolkit_measurement::Progress;
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
 use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
 use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
-use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Window};
+use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyDownEvent, Window};
 use pane::View;
 
 pub(crate) struct MeasurementWorkspace {
@@ -25,7 +25,6 @@ pub(crate) struct MeasurementWorkspace {
     workspace: Workspace<View>,
     title: TitleBar,
     menu: Option<OpenMenu>,
-    show_shortcuts: bool,
     project: Project,
     meters: Entity<LevelMeters>,
     meter_setup: Setup,
@@ -44,18 +43,6 @@ impl MeasurementWorkspace {
         let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
         window.set_window_title(&workspace.title());
         let focus = shell::workspace_focus(window, cx);
-        cx.bind_keys([
-            KeyBinding::new(
-                "cmd-z",
-                shell::UndoLayout,
-                Some("Measurement && !TitleMenu"),
-            ),
-            KeyBinding::new(
-                "ctrl-z",
-                shell::UndoLayout,
-                Some("Measurement && !TitleMenu"),
-            ),
-        ]);
 
         let project = Project::default();
         Self {
@@ -63,7 +50,6 @@ impl MeasurementWorkspace {
             workspace,
             title: TitleBar::new(cx),
             menu: None,
-            show_shortcuts: true,
             meters: cx.new(|cx| LevelMeters::new(&[project.setup().input], cx)),
             meter_setup: project.setup(),
             project,
@@ -101,8 +87,7 @@ impl MeasurementWorkspace {
                 }
             }
             "tab" if event.is_held => {}
-            "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
-            "tab" => window.focus_next(cx),
+            "tab" => audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx),
             _ => return,
         }
         window.prevent_default();
@@ -210,7 +195,7 @@ impl Drop for MeasurementWorkspace {
 
 impl Render for MeasurementWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = window.viewport_size();
+        let size = audio_toolkit_shell::workspace_size(window, cx);
         let viewport = Viewport {
             width: size.width.into(),
             height: size.height.into(),
@@ -248,14 +233,11 @@ impl Render for MeasurementWorkspace {
         );
         self.bind_workspace_actions(root, cx)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &title_bar::ToggleShortcuts, _, cx| {
-                this.show_shortcuts = !this.show_shortcuts;
-                cx.notify();
-            }))
             .when(
                 self.menu.is_none() && self.dropdown.is_none() && !self.title.is_editing(),
                 |root| {
-                    root.key_context("Measurement")
+                    self.bind_layout_actions(root, cx)
+                        .key_context("Workspace")
                         .on_key_down(cx.listener(Self::key_down))
                 },
             )

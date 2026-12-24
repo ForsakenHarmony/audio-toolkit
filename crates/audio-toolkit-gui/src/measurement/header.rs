@@ -1,13 +1,13 @@
 use super::{traces::magnitude_at, MeasurementWorkspace, View};
 use audio_toolkit_analysis::{ChannelRole, Measurement};
 use audio_toolkit_audio_ui::{impulse_peak_readout, magnitude_readout, trace_key};
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::{
     header::{row, setting},
     DropdownHost, Host, Pane, Tile,
 };
 use audio_toolkit_ui::{tooltip_label, Dropdown};
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use gpui::{div, prelude::*, rgb, Context, Div};
 
 const RANGES: [f32; 3] = [12., 18., 24.];
 const DURATIONS: [Option<u32>; 4] = [None, Some(12), Some(24), Some(50)];
@@ -69,7 +69,7 @@ impl MeasurementWorkspace {
             .min_w_0()
             .overflow_hidden()
             .justify_center()
-            .gap(px(8.))
+            .gap(ui(8.))
             .text_color(rgb(THEME.colors.muted));
         let mut visible: Vec<_> = self.project.visible().collect();
         let count = visible.len();
@@ -117,7 +117,7 @@ impl MeasurementWorkspace {
             });
             let key = trace_key(color, name, reading)
                 .debug_selector(move || format!("{}-sweep-{}", pane.key(), index + 1))
-                .when(count == 1, |key| key.min_w(px(48.)));
+                .when(count == 1, |key| key.min_w(ui(48.)));
             if count == 1 {
                 tooltip_label("trace-source", key, recorded_input(m))
                     .focusable()
@@ -129,7 +129,7 @@ impl MeasurementWorkspace {
         legend
             .debug_selector(|| "plot-legend".into())
             // Leave room for a numbered swatch and a two-digit overflow count.
-            .min_w(px(if limit < count { 72. } else { 48. }))
+            .min_w(ui(if limit < count { 72. } else { 48. }))
             .children(entries)
             .when(limit < count, |row| {
                 row.child(

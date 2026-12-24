@@ -6,14 +6,14 @@ use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::AnalysisError;
 use audio_toolkit_audio_ui::impulse_peak_readout;
-use audio_toolkit_theme::THEME;
+use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::{Rect, TileId};
 use audio_toolkit_ui::{
     dim_tree_content, selection_tree, tooltip_label, tree_action, tree_actions, tree_header,
     tree_item, tree_row, tree_value, visibility_toggle, TREE_GUTTER, TREE_VALUE_GAP,
     VISIBILITY_WIDTH,
 };
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use gpui::{div, prelude::*, rgb, Context, Div};
 
 fn peak_gap(compact: bool) -> f32 {
     if compact {
@@ -40,7 +40,7 @@ impl MeasurementWorkspace {
         let sweeps = self.project.sweeps();
         let tree = if sweeps.is_empty() {
             div()
-                .p(px(7.))
+                .p(ui(7.))
                 .text_color(rgb(THEME.colors.muted))
                 .child("No sweeps yet")
                 .into_any_element()
@@ -135,12 +135,12 @@ impl MeasurementWorkspace {
         )
         .debug_selector(move || format!("sweep-{number}"))
         .when(compact, |row| {
-            row.pl(px(1.)).gap(px(1.)).text_size(px(THEME.font.caption))
+            row.pl(ui(1.)).gap(ui(1.)).text_size(ui(THEME.font.caption))
         })
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
         .child(dim(div()
-            .w(px(4.))
-            .h(px(12.))
+            .w(ui(4.))
+            .h(ui(12.))
             .flex_none()
             .bg(rgb(item.color))))
         .child(dim(if compact {
@@ -179,7 +179,7 @@ impl MeasurementWorkspace {
             tree_value(if compact { 45. } else { 60. })
                 .map(dim)
                 .debug_selector(move || format!("status-{number}"))
-                .when(compact, |s| s.text_size(px(THEME.font.small)))
+                .when(compact, |s| s.text_size(ui(THEME.font.small)))
                 .when(matches!(item.analysis, Analysis::Failed(_)), |s| {
                     s.text_color(rgb(THEME.plot.reference))
                 })
@@ -198,7 +198,7 @@ impl MeasurementWorkspace {
                     }),
                 ))
             })
-            .when(!has_traces, |row| row.pr(px(VISIBILITY_WIDTH)));
+            .when(!has_traces, |row| row.pr(ui(VISIBILITY_WIDTH)));
         match &item.analysis {
             Analysis::Failed(error) if selected => div()
                 .child(row)

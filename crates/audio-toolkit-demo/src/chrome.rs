@@ -1,9 +1,9 @@
 mod footer;
 mod menus;
 
+pub(crate) use audio_toolkit_shell::{keycap, TitleBar};
 #[cfg(all(test, debug_assertions))]
-pub(crate) use audio_toolkit_shell::ResetLayout;
-pub(crate) use audio_toolkit_shell::{keycap, TitleBar, UndoLayout};
+pub(crate) use audio_toolkit_shell::{ResetLayout, Undo};
 pub(crate) use footer::footer;
 
 pub(crate) const CAPTURE_LIVE: &str = "Capture live";
@@ -26,7 +26,7 @@ mod tests;
 
 use crate::{workspace::Workspace, AudioToolkitApp};
 use audio_toolkit_shell::{title_menu::Menus, WorkspaceHost};
-use gpui::{Context, Div, Entity, IntoElement};
+use gpui::{Context, Div, Entity};
 
 impl WorkspaceHost for AudioToolkitApp {
     fn workspace(&self) -> &Workspace {
@@ -54,11 +54,15 @@ impl WorkspaceHost for AudioToolkitApp {
         menus::project_commands(list, menus)
     }
 
-    fn settings_menu(&self, menus: &Entity<Menus>, cx: &Context<Self>) -> impl IntoElement {
-        menus::settings(menus, &self.comparison, cx)
+    fn plot_settings(&self, form: &audio_toolkit_ui::Form, cx: &Context<Self>) -> Option<Div> {
+        Some(menus::plots(form, &self.comparison, cx))
     }
 
-    fn device_menu(&self, _: &gpui::Window, _: &Context<Self>) -> impl IntoElement {
-        menus::device()
+    fn audio_setup(
+        &self,
+        form: &audio_toolkit_ui::Form,
+        _: &Context<Self>,
+    ) -> audio_toolkit_shell::title_menu::AudioSetup {
+        menus::device(form)
     }
 }

@@ -1,5 +1,5 @@
-use audio_toolkit_theme::THEME;
-use gpui::{div, prelude::*, px, rgb, svg, Div, Stateful};
+use audio_toolkit_theme::{ui, THEME};
+use gpui::{div, prelude::*, rgb, svg, Div, Stateful};
 
 /// A shortcut hint that can also be activated by pointer or keyboard.
 pub fn shortcut_action(id: &'static str, key: &'static str, label: &'static str) -> Stateful<Div> {
@@ -7,7 +7,7 @@ pub fn shortcut_action(id: &'static str, key: &'static str, label: &'static str)
         .id(id)
         .role(gpui::Role::Button)
         .aria_label(label)
-        .rounded(px(THEME.radius.control))
+        .rounded(ui(THEME.radius.control))
         .focusable()
         .tab_stop(true)
         .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
@@ -27,7 +27,7 @@ pub fn shortcut(key: &'static str, label: &'static str) -> impl IntoElement {
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(5.))
+        .gap(ui(5.))
         .child(input(key))
         .child(label)
 }
@@ -36,7 +36,7 @@ fn input(key: &'static str) -> Div {
     let symbols = div()
         .flex()
         .items_center()
-        .gap(px(3.))
+        .gap(ui(3.))
         .text_color(rgb(THEME.colors.text))
         .font_weight(THEME.font.bold);
     match key {
@@ -50,7 +50,7 @@ fn input(key: &'static str) -> Div {
             .child(mouse(false)),
         "Space" => symbols.child(icon(include_bytes!("../assets/space.svg"), 12.)),
         "Escape" | "Esc" => symbols.child("Esc"),
-        letter if letter.len() == 1 => symbols.text_size(px(13.)).child(letter),
+        letter if letter.len() == 1 => symbols.text_size(ui(13.)).child(letter),
         text => symbols.child(text),
     }
 }
@@ -77,7 +77,7 @@ fn icon(data: &'static [u8], width: f32) -> impl IntoElement {
     svg()
         .data(data)
         .text_color(rgb(THEME.colors.text))
-        .w(px(width))
-        .h(px(12.))
+        .w(ui(width))
+        .h(ui(12.))
         .flex_none()
 }
