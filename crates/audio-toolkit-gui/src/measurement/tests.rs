@@ -2,6 +2,7 @@ mod devices;
 mod history;
 mod levels;
 mod recovery;
+mod visibility;
 
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
@@ -24,6 +25,37 @@ fn click(ui: &mut VisualTestContext, selector: &'static str) {
         .unwrap_or_else(|| panic!("missing {selector}"))
         .center();
     ui.simulate_click(point, Default::default());
+}
+
+fn press_space(ui: &mut VisualTestContext) {
+    ui.simulate_keystrokes("space");
+    ui.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+}
+
+fn scroll_project(
+    cx: &TestAppContext,
+    ui: &mut VisualTestContext,
+    position: gpui::Point<gpui::Pixels>,
+    dy: f32,
+) {
+    ui.simulate_event(gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
+        modifiers: Default::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+}
+
+fn select_44_1_khz(cx: &TestAppContext, ui: &mut VisualTestContext) {
+    click(ui, "audio-device");
+    cx.run_until_parked();
+    click(ui, "project-rate");
+    click(ui, "project-rate-option-1");
+    ui.simulate_keystrokes("escape");
 }
 
 fn single_tile() -> (
@@ -494,8 +526,8 @@ fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording(
     assert!(ui.debug_bounds("calibration").is_some());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("empty-measurement").is_none());
-    assert!(ui.debug_bounds("magnitude").is_none());
-    assert!(ui.debug_bounds("impulse").is_none());
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
 
     click(&mut ui, "sweep-1");
     assert!(std::sync::Arc::ptr_eq(&first, &selected()));
@@ -518,14 +550,9 @@ fn cancellation_keeps_the_plots_but_a_truncated_sweep_selects_its_own_recording(
     assert!(ui.debug_bounds("5 ms").is_some());
 }
 
-#[test]
-fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
-    let (mut cx, window, mut ui) = setup();
-    click(&mut ui, "capture-sweep");
-    finish_capture(&cx);
-
+fn narrow_plot(cx: &mut TestAppContext, window: WindowHandle<MeasurementWorkspace>) {
     window
-        .update(&mut cx, |view, _, cx| {
+        .update(cx, |view, _, cx| {
             let panes = Preset::split(
                 "Narrow plot",
                 audio_toolkit_tiling::Axis::X,
@@ -541,6 +568,15 @@ fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
         })
         .unwrap();
     cx.run_until_parked();
+}
+
+#[test]
+fn narrow_plot_keeps_the_previous_sweep_label_in_its_header() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    narrow_plot(&mut cx, window);
     click(&mut ui, "capture-sweep");
 
     let previous = ui.debug_bounds("magnitude-sweep-1").unwrap();

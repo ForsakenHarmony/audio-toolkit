@@ -5,12 +5,23 @@ mod waveform;
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::AnalysisError;
+use audio_toolkit_audio_ui::impulse_peak_readout;
 use audio_toolkit_theme::THEME;
 use audio_toolkit_tiling::{Rect, TileId};
 use audio_toolkit_ui::{
-    selection_tree, tooltip_label, tree_header, tree_item, tree_row, tree_value,
+    dim_tree_content, selection_tree, tooltip_label, tree_action, tree_actions, tree_header,
+    tree_item, tree_row, tree_value, visibility_toggle, TREE_GUTTER, TREE_VALUE_GAP,
+    VISIBILITY_WIDTH,
 };
 use gpui::{div, prelude::*, px, rgb, Context, Div};
+
+fn peak_gap(compact: bool) -> f32 {
+    if compact {
+        1.
+    } else {
+        TREE_VALUE_GAP
+    }
+}
 
 pub(super) fn sweep_name(index: usize) -> String {
     format!("Sweep {}", index + 1)
@@ -25,6 +36,7 @@ impl MeasurementWorkspace {
     pub(super) fn project_tree(&self, tile: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
         // Leave room for the sweep number even with both a rate and an input warning.
         let compact = rect.w < 230.;
+        let headings = rect.h >= 100.;
         let sweeps = self.project.sweeps();
         let tree = if sweeps.is_empty() {
             div()
@@ -42,7 +54,7 @@ impl MeasurementWorkspace {
             });
             selection_tree(
                 "Measurements",
-                rect.h,
+                rect.h - if headings { 18. } else { 0. },
                 self.project
                     .selection()
                     .map(|i| (i, matches!(sweeps[i].analysis, Analysis::Failed(_)))),
@@ -60,12 +72,35 @@ impl MeasurementWorkspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(
-                tree_header()
-                    .child(if compact { "ID" } else { "Name" })
-                    .child("Peak"),
-            )
+            .when(headings, |s| {
+                s.child(
+                    tree_header(TREE_GUTTER, peak_gap(compact))
+                        .child(if compact { "ID" } else { "Name" })
+                        .child(div().debug_selector(|| "peak-heading".into()).child("Peak")),
+                )
+            })
             .child(tree)
+            .when(!sweeps.is_empty(), |s| {
+                s.child(
+                    tree_actions()
+                        .child(
+                            tree_action("solo", "Solo")
+                                .disabled(self.project.measurement().is_none())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.project.solo();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            tree_action("show-all", "Show all")
+                                .disabled(!sweeps.iter().any(|item| item.measurement().is_some()))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.project.show_all();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
     }
 
     fn sweep_row(
@@ -85,22 +120,30 @@ impl MeasurementWorkspace {
             Analysis::Pending => "Analyzing".into(),
             Analysis::Failed(AnalysisError::Truncated) => "Short tail".into(),
             Analysis::Failed(_) => "Failed".into(),
-            Analysis::Complete(m) => m.impulse_peak().map_or_else(
-                || "—".into(),
-                |peak| format!("{:.2} ms", peak.seconds * 1000.),
-            ),
+            Analysis::Complete(m) => {
+                impulse_peak_readout(m.impulse_peak().map(|peak| peak.seconds))
+            }
         };
+        let has_traces = item.measurement().is_some();
+        let dim = |s: Div| s.when(has_traces && item.hidden, dim_tree_content);
         let row = tree_item(
             ("sweep", index),
             format!("{name}, {status}"),
             selected,
             selected,
+            peak_gap(compact),
         )
         .debug_selector(move || format!("sweep-{number}"))
-        .when(compact, |row| row.pl(px(3.)).pr(px(4.)).gap(px(1.)))
+        .when(compact, |row| {
+            row.pl(px(1.)).gap(px(1.)).text_size(px(THEME.font.caption))
+        })
         .on_click(cx.listener(move |this, _, _, cx| this.select_sweep(index, cx)))
-        .child(div().w(px(4.)).h(px(12.)).flex_none().bg(rgb(item.color)))
-        .child(if compact {
+        .child(dim(div()
+            .w(px(4.))
+            .h(px(12.))
+            .flex_none()
+            .bg(rgb(item.color))))
+        .child(dim(if compact {
             let id = format!("#{number}");
             div()
                 .flex_grow(1.)
@@ -108,8 +151,8 @@ impl MeasurementWorkspace {
                 .child(id.clone())
                 .debug_selector(move || id)
         } else {
-            div().flex_1().min_w_0().truncate().child(name)
-        })
+            div().flex_1().min_w_0().truncate().child(name.clone())
+        }))
         .when(rate != self.project.setup.rate_hz(), |row| {
             let rate = format!("{} kHz", rate as f64 / 1000.);
             let marker = div()
@@ -133,14 +176,29 @@ impl MeasurementWorkspace {
             ))
         })
         .child(
-            tree_value(60.)
-                .when(compact, |s| s.flex_shrink(1.).min_w_0().truncate())
+            tree_value(if compact { 45. } else { 60. })
+                .map(dim)
+                .debug_selector(move || format!("status-{number}"))
+                .when(compact, |s| s.text_size(px(THEME.font.small)))
                 .when(matches!(item.analysis, Analysis::Failed(_)), |s| {
                     s.text_color(rgb(THEME.plot.reference))
                 })
                 .child(status),
         );
-        let row = tree_row(index.is_multiple_of(2), selected).child(row);
+        let row = tree_row(index.is_multiple_of(2), selected)
+            .child(row)
+            .when(has_traces, |row| {
+                row.child(visibility_toggle(
+                    number,
+                    &name,
+                    !item.hidden,
+                    cx.listener(move |this, _, _, cx| {
+                        this.project.toggle_visibility(index);
+                        cx.notify();
+                    }),
+                ))
+            })
+            .when(!has_traces, |row| row.pr(px(VISIBILITY_WIDTH)));
         match &item.analysis {
             Analysis::Failed(error) if selected => div()
                 .child(row)

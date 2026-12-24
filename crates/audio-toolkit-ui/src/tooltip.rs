@@ -1,22 +1,6 @@
 use audio_toolkit_theme::{root_style, THEME};
 use gpui::{div, prelude::*, px, rgb, Context, SharedString, Window};
 
-/// Show the same explanation on hover and to assistive technology.
-pub fn tooltip_label(
-    id: &'static str,
-    label: impl IntoElement,
-    description: impl Into<SharedString>,
-) -> impl IntoElement {
-    let description = description.into();
-    div()
-        .id(id)
-        .debug_selector(move || id.into())
-        .role(gpui::Role::Label)
-        .aria_description(description.clone())
-        .child(label)
-        .tooltip(tooltip(id, description))
-}
-
 /// Shared tooltip presentation for controls that already own an accessible role.
 pub fn tooltip(
     id: &'static str,
@@ -49,6 +33,7 @@ impl Render for Tooltip {
             .px(px(8.))
             .py(px(5.))
             .w(px(230.))
+            .whitespace_normal()
             .child(self.description.clone())
     }
 }
