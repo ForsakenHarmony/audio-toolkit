@@ -80,7 +80,7 @@ impl MeasurementWorkspace {
                 if self.project.can_solo() {
                     items.push(MenuItem::new("Solo", Solo));
                 }
-                if self.export_selection().is_some() {
+                if self.export_selection(cx).is_some() {
                     items.push(MenuItem::new("Export FRD…", Export).separator_before());
                 }
                 let move_to = MenuItem::new("Move to…", Choose).shortcut("M");

@@ -11,6 +11,66 @@ fn second_window(cx: &TestAppContext, first: &mut VisualTestContext) -> VisualTe
     VisualTestContext::from_window(other, cx)
 }
 
+fn close_window(ui: &mut VisualTestContext) {
+    ui.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+}
+
+#[test]
+fn projects_share_one_export_even_if_the_owner_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first.frd");
+    let (cx, owner, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut second, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+
+    click(&mut second, "project-menu");
+    assert!(second.debug_bounds("Export selected FRD…").is_none());
+    second.simulate_keystrokes("escape");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    close_window(&mut first);
+    cx.run_until_parked();
+
+    assert!(cx.read(|cx| owner.read(cx).is_err()));
+    assert!(std::fs::read_to_string(path)
+        .unwrap()
+        .starts_with("* Measurement: Sweep 1\n"));
+    click(&mut second, "project-menu");
+    click(&mut second, "Export selected FRD…");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+}
+
+#[test]
+fn failed_export_reports_the_destination_after_its_project_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocked = dir.path().join("blocked.frd");
+    std::fs::create_dir(&blocked).unwrap();
+    let (cx, _, mut first) = setup();
+    let _second = second_window(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+
+    cx.simulate_new_path_selection(|_| Some(blocked.clone()));
+    close_window(&mut first);
+
+    assert_eq!(cx.windows().len(), 1);
+    let (message, detail) = cx.pending_prompt().unwrap();
+    assert_eq!(message, "Could not export FRD");
+    assert!(detail.contains("blocked.frd"), "{detail}");
+}
+
 #[test]
 fn only_the_project_that_started_a_sweep_can_stop_it() {
     let (cx, _, mut first) = setup();
@@ -42,11 +102,7 @@ fn closing_the_owner_waits_for_cleanup_and_preserves_the_other_project() {
     finish_capture(&cx);
 
     click(&mut first, "capture-sweep");
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     second.simulate_keystrokes("c");
 
     assert!(first.debug_bounds("stop-sweep").is_none());
@@ -277,11 +333,7 @@ fn escape_stops_the_local_sweep_during_a_drag_in_another_project() {
 
     assert!(second.debug_bounds("Stopping").is_some());
     assert!(first.debug_bounds("drop-new-folder").is_some());
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     finish_capture(&cx);
     second.simulate_keystrokes("c");
     assert!(second.debug_bounds("stop-sweep").is_some());
@@ -316,11 +368,7 @@ fn hardware_capture_waits_for_a_scan_even_if_its_window_closes() {
     devices::select_hardware(&cx, &mut second);
     devices::start_delayed_rescan(&mut cx, owner);
 
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     click(&mut second, "capture-sweep");
     assert!(second.debug_bounds("stop-sweep").is_none());
 
@@ -346,11 +394,7 @@ fn initial_discovery_waits_for_another_projects_rescan() {
     devices::start_delayed_rescan(&mut cx, owner);
 
     open_setup_while_hardware_is_busy(&mut second);
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     assert!(second.debug_bounds("device-scan-waiting").is_some());
     let tree = second.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(tree.contains("Waiting to scan audio devices…"));

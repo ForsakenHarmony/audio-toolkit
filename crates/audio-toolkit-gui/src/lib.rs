@@ -16,6 +16,7 @@ gpui::actions!(measurement, [NewWindow]);
 #[derive(Default)]
 struct ProjectWindows {
     count: usize,
+    exporting_frd: bool,
     labels: std::collections::HashMap<gpui::EntityId, String>,
 }
 

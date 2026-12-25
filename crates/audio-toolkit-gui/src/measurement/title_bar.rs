@@ -30,7 +30,7 @@ impl WorkspaceHost for MeasurementWorkspace {
         }
     }
 
-    fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {
+    fn project_commands(&self, list: Div, menus: &Entity<Menus>, cx: &gpui::App) -> Div {
         let shortcut = if cfg!(target_os = "macos") {
             "⌘N"
         } else {
@@ -42,7 +42,7 @@ impl WorkspaceHost for MeasurementWorkspace {
                 .justify_between()
                 .child(audio_toolkit_shell::keycap(shortcut)),
         )
-        .child(if self.export_selection().is_some() {
+        .child(if self.export_selection(cx).is_some() {
             action(menus, label, ExportFrd)
         } else {
             disabled_command(label)

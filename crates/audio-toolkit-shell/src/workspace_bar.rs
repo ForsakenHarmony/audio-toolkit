@@ -97,7 +97,7 @@ pub trait WorkspaceHost: Host {
 
     fn project_renamed(&mut self, _cx: &mut Context<Self>) {}
 
-    fn project_commands(&self, list: Div, _menus: &Entity<Menus>) -> Div {
+    fn project_commands(&self, list: Div, _menus: &Entity<Menus>, _cx: &gpui::App) -> Div {
         list
     }
 
@@ -314,7 +314,9 @@ pub trait WorkspaceHost: Host {
                     / audio_toolkit_theme::interface_scale(window),
                 &menus,
                 |menu| match menu {
-                    Menu::Project => crate::title_menu::project(self, &menus).into_any_element(),
+                    Menu::Project => {
+                        crate::title_menu::project(self, &menus, cx).into_any_element()
+                    }
                     Menu::Settings | Menu::AudioSettings => {
                         crate::title_menu::dialog(self, menu, window, cx).into_any_element()
                     }

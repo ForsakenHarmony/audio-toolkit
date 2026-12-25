@@ -1,5 +1,5 @@
 use super::MeasurementWorkspace;
-use crate::capture::Analysis;
+use crate::{capture::Analysis, ProjectWindows};
 use audio_toolkit_analysis::{write_frd, Measurement};
 use futures_util::FutureExt;
 use gpui::{actions, App, Context, PromptLevel, Task, Window};
@@ -11,11 +11,14 @@ use tempfile::NamedTempFile;
 actions!(measurement, [ExportFrd]);
 
 impl MeasurementWorkspace {
-    pub(in crate::measurement) fn export_selection(&self) -> Option<(usize, &Arc<Measurement>)> {
+    pub(in crate::measurement) fn export_selection(
+        &self,
+        cx: &App,
+    ) -> Option<(usize, &Arc<Measurement>)> {
         let &[id] = self.project.selected_ids() else {
             return None;
         };
-        if self.project.busy() || self.exporting_frd {
+        if self.project.busy() || cx.global::<ProjectWindows>().exporting_frd {
             return None;
         }
         match &self.project.sweep(id).analysis {
@@ -30,14 +33,13 @@ impl MeasurementWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((id, measurement)) = self.export_selection() else {
+        let Some((id, measurement)) = self.export_selection(cx) else {
             return;
         };
         let measurement = Arc::clone(measurement);
         let name = self.project.label(id);
         let directory = std::env::home_dir().unwrap_or_default();
-        self.exporting_frd = true;
-        cx.notify();
+        cx.global_mut::<ProjectWindows>().exporting_frd = true;
 
         // VituixCAD can interpret any number in the filename as an off-axis angle.
         let destination = cx.prompt_for_new_path(&directory, Some("Sweep.frd"));
@@ -67,27 +69,42 @@ impl MeasurementWorkspace {
             }
             std::future::ready(())
         });
-        cx.spawn_in(window, async move |this, cx| {
+        let owner = window.window_handle();
+        App::spawn(cx, async move |cx| {
             let write = export.await;
             let result = write.await;
             drop(guard);
-            let _ = this.update(cx, |this, cx| {
-                this.exporting_frd = false;
-                cx.notify();
+            cx.update(|cx| {
+                cx.global_mut::<ProjectWindows>().exporting_frd = false;
+                if let Err(error) = result {
+                    report_export_error(owner, &error, cx);
+                }
             });
-            if let Err(error) = result {
-                let _ = cx
-                    .prompt(
-                        PromptLevel::Critical,
-                        "Could not export FRD",
-                        Some(&error),
-                        &["OK"],
-                    )
-                    .await;
-            }
         })
         .detach();
     }
+}
+
+fn report_export_error(owner: gpui::AnyWindowHandle, error: &str, cx: &mut App) {
+    // The exporting project may have closed while another window stayed open.
+    for handle in std::iter::once(owner)
+        .chain(cx.active_window())
+        .chain(cx.windows())
+    {
+        let shown = handle.update(cx, |_, window, cx| {
+            drop(window.prompt(
+                PromptLevel::Critical,
+                "Could not export FRD",
+                Some(error),
+                &["OK"],
+                cx,
+            ));
+        });
+        if shown.is_ok() {
+            return;
+        }
+    }
+    eprintln!("Could not export FRD\n{error}");
 }
 
 fn save_frd(path: &Path, name: &str, measurement: &Measurement) -> io::Result<()> {
