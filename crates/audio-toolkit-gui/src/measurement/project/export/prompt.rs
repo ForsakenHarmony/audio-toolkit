@@ -39,6 +39,7 @@ pub(super) async fn report_export_error(
     let mut tried = Vec::new();
     let mut target = Some(owner);
     while let Some(handle) = target {
+        crate::measurement::AudioAccess::wait_for_capture(handle, cx).await;
         let response = handle.update(cx, |_, window, cx| {
             prompt(
                 window,

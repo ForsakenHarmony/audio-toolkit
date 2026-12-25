@@ -96,7 +96,8 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn replacement_works_when_the_filesystem_fixes_the_mode() {
+    fn replacement_preserves_an_already_matching_mode() {
+        // Run with chmod denied in the temp directory to catch redundant mode changes.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("woofer.frd");
         let mut original = NamedTempFile::new_in(dir.path()).unwrap();

@@ -125,6 +125,31 @@ fn keyboard_dismisses_an_export_error_without_native_dialogs() {
 }
 
 #[test]
+fn replacement_waits_if_a_sweep_starts_while_checking_the_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("woofer.frd");
+    fs::write(&path, "original").unwrap();
+    let (cx, _, mut ui) = setup();
+    ui.update(|_, cx| audio_toolkit_ui::install_alerts(cx));
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "project-menu");
+    click(&mut ui, "Export selected FRD…");
+
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    ui.simulate_keystrokes("c");
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("stop-sweep").is_some());
+    assert!(!ui.update(|window, _| window.has_active_prompt()));
+    click(&mut ui, "stop-sweep");
+    finish_capture(&cx);
+    assert!(ui.update(|window, _| window.has_active_prompt()));
+    ui.simulate_keystrokes("escape");
+    assert_eq!(fs::read(path).unwrap(), b"original");
+}
+
+#[test]
 fn keyboard_replacement_defaults_to_cancel_without_native_dialogs() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("woofer.frd");

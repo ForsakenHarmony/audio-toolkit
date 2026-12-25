@@ -91,6 +91,7 @@ impl FrdExport {
         path: PathBuf,
         cx: &mut gpui::AsyncApp,
     ) -> SaveResult {
+        crate::measurement::AudioAccess::wait_for_capture(owner, cx).await;
         let detail = path.display().to_string();
         let save = owner
             .update(cx, |_, window, cx| {

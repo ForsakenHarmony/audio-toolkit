@@ -117,8 +117,14 @@ fn an_unacknowledged_export_error_follows_the_remaining_window() {
 
     second.dispatch_action(project::ExportFrd);
     assert!(!cx.did_prompt_for_new_path());
+    click(&mut second, "capture-sweep");
     first.update(|window, _| window.remove_window());
     cx.run_until_parked();
+
+    second.simulate_keystrokes("escape");
+    assert!(second.debug_bounds("Stopping").is_some());
+    assert!(!second.update(|window, _| window.has_active_prompt()));
+    finish_capture(&cx);
 
     assert!(second.update(|window, _| window.has_active_prompt()));
     second.simulate_keystrokes("escape");
