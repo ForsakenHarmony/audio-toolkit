@@ -19,7 +19,7 @@ After the renames, the file length was 1,105.5 MiB. APFS reported 558.6 MiB allo
 
 The following runs wrote all sweeps at once, reopened the file and then saved a rename. Times are medians in milliseconds over three runs. Memory columns give the highest process resident set in MiB across those runs, including resident arrays and runtime overhead. Size is logical file length in MiB after the first save.
 
-The Rust and Python experiments use different runtimes, integrity checks and sync settings. Use the timings to gauge costs within each implementation. The write counts and interruption tests drove the decision.
+The redb rows include full device flush requests on macOS. ZIP and SQLite used plain `fsync` in this table. See the [full flush comparison](#full-device-flush-on-macos) for the corresponding ZIP and SQLite times. The Rust and Python experiments also differ in runtime and integrity checks. Use the timings to gauge costs within each implementation. The write counts and interruption tests drove the decision.
 
 | Sweeps | Inputs | Format | Size | First save | Open | Rename and save | Peak save | Peak open | Peak rename |
 | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -44,9 +44,17 @@ The Rust and Python experiments use different runtimes, integrity checks and syn
 
 For 12 two-input sweeps, ZIP with Deflate level 1 reduced the file to 80.27 MiB. The first save took 1,874 ms, open took 215 ms and the rename took 1,906 ms. ZIP compresses entries independently. The simulated signals include long silent intervals. Even here, saving 23.5 MiB cost almost two seconds per save.
 
+### Chunk size and write volume
+
+I varied the chunk size for a first save of 12 two-input sweeps. With 261,888-byte chunks, the file measured 145 MiB and redb wrote 209.4 MiB through the file backend. With 262,144-byte chunks, the file measured 273 MiB and redb wrote 407.4 MiB. Both reopened with identical arrays.
+
+Even with the smaller chunks, a complete snapshot can write about twice the size of its arrays. In three runs, the first save of 63 two-input sweeps wrote 1,099.2 MiB each time for 544.7 MiB of arrays. Budget for this cost on Save As and after repair or migration.
+
 ### Full device flush on macOS
 
-I repeated the 64-sweep, two-input case three times with `F_FULLFSYNC` on each staged file and SQLite's `fullfsync=ON`. Median first saves took 229 ms for ZIP and 1,091 ms for SQLite. ZIP renames took 250 to 290 ms with a median of 256 ms. SQLite renames took 14 to 17 ms with a median of 15 ms. For comparison, the three plain `fsync` ZIP renames took 117 to 751 ms. These timings describe one disk and workload.
+The [redb file backend](https://github.com/cberner/redb/blob/5b78ec8227d473b9db7cc85e91befc460df82c98/src/tree_store/page_store/file_backend/optimized.rs#L334-L337) calls `File::sync_data`. [Rust 1.100.1 on macOS](https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/fs/unix.rs#L1280-L1287) requests `F_FULLFSYNC` for that call. The redb rename in the 64-sweep, two-input case took a median of 27.5 ms.
+
+I repeated that case for ZIP and SQLite three times with `F_FULLFSYNC` on each staged file and SQLite's `fullfsync=ON`. Median first saves took 229 ms for ZIP and 1,091 ms for SQLite. ZIP renames took 250 to 290 ms with a median of 256 ms. SQLite renames took 14 to 17 ms with a median of 15 ms. For comparison, the three plain `fsync` ZIP renames took 117 to 751 ms. These timings describe one disk and workload.
 
 ## How to repeat the comparison
 
@@ -79,6 +87,7 @@ Use Python 3.15.3. Alternate format order between runs. The ZIP and SQLite runs 
 
 All three formats reopened with identical metadata and arrays after copying a closed two-sweep, two-input file alone. The following process kills used local files. They do not simulate power loss or verify replacement semantics on other platforms.
 
+- Copied a 12-sweep redb file with an idle writable handle, first just after opening it and then after committing a rename. Both copies returned `RepairAborted` on read-only open. A copy made after closing the writer opened read-only and contained the rename.
 - Added a third sweep to a two-sweep redb project. Killed the writer with `SIGKILL` after the first commit sync in one run and after the second in another. Copied just the data file before reopening the original. Both read-only opens returned `RepairAborted`. Opening each copy with write access and integrity checking allowed repair. A subsequent read-only open recovered the original two sweeps in the first case and all three in the second. Both manifests and all arrays matched their expected revisions.
 - Repeated the redb copy test during [balanced compaction](https://docs.rs/redb/5.0.1/redb/enum.CompactionMode.html) of a 12-sweep, two-input file. In 20 separate runs, killed the process after successive calls to the file backend's `sync_data` inside `compact`. All 20 copies needed writable repair. After repair each manifest and every array matched the original.
 - Killed the ZIP writer with `SIGKILL` after six of ten arrays in the sibling file. The original stayed byte-identical and a copy opened at revision 1. In a separate 12-sweep experiment, appending a new manifest in place with Python's ZIP append mode overwrote the old directory. Killing the writer after syncing the new entry but before closing left an unreadable archive.
