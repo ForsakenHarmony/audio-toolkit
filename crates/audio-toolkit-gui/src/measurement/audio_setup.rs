@@ -93,7 +93,7 @@ impl MeasurementWorkspace {
     pub(super) fn ensure_discovered(&mut self, cx: &mut Context<Self>) {
         self.dropdown = None;
         self.audio.menu = None;
-        if matches!(self.audio.result, ScanResult::Idle) {
+        if self.audio.pending.is_none() && matches!(self.audio.result, ScanResult::Idle) {
             if AudioAccess::can_scan(cx) {
                 self.refresh(discover(), cx);
             } else {

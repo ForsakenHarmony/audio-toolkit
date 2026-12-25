@@ -414,6 +414,21 @@ pub(super) fn start_delayed_rescan(
 }
 
 #[test]
+fn reopening_audio_setup_during_initial_discovery_shows_only_the_active_scan() {
+    let (mut cx, window, mut ui) = setup();
+    start_delayed_rescan(&mut cx, window);
+    click(&mut ui, "audio-device");
+    ui.simulate_keystrokes("escape");
+
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    click(&mut ui, "audio-device");
+
+    assert!(ui.debug_bounds("device-scan").is_some());
+    assert!(ui.debug_bounds("device-scan-waiting").is_none());
+}
+
+#[test]
 fn rescan_closes_pickers_that_refer_to_the_previous_device_list() {
     for (picker, option) in [
         ("input", "input-option-0"),
