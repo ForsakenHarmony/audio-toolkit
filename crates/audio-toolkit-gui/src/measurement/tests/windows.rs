@@ -89,10 +89,13 @@ fn a_late_scan_only_changes_the_project_that_started_it() {
     let (mut cx, owner, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
     devices::select_hardware(&cx, &mut first);
+    devices::select_hardware(&cx, &mut second);
     devices::start_delayed_rescan(&mut cx, owner);
 
     second.update(|window, _| window.activate_window());
-    devices::select_hardware(&cx, &mut second);
+    click(&mut second, "audio-device");
+    click(&mut second, "rescan");
+    second.simulate_keystrokes("escape");
     finish_capture(&cx);
 
     assert!(first.debug_bounds("input").is_none());
@@ -285,22 +288,44 @@ fn hardware_capture_waits_for_a_scan_even_if_its_window_closes() {
     assert!(second.debug_bounds("stop-sweep").is_some());
 }
 
+fn open_setup_while_hardware_is_busy(ui: &mut VisualTestContext) {
+    click(ui, "audio-device");
+    click(ui, "rescan");
+    click(ui, "audio-host");
+    assert!(ui.debug_bounds("audio-host-option-1").is_none());
+    ui.simulate_keystrokes("escape");
+}
+
 #[test]
-fn opening_audio_setup_during_hardware_capture_defers_discovery() {
-    let (cx, _, mut first) = setup();
+fn initial_discovery_waits_for_another_projects_rescan() {
+    let (mut cx, owner, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
+    devices::start_delayed_rescan(&mut cx, owner);
+
+    open_setup_while_hardware_is_busy(&mut second);
+    finish_capture(&cx);
+
+    click(&mut second, "audio-host");
+    assert!(second.debug_bounds("audio-host-option-1").is_some());
+}
+
+#[test]
+fn both_waiting_windows_discover_devices_after_hardware_capture() {
+    let (mut cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    let other = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
+    let mut third = VisualTestContext::from_window(other.into(), &cx);
     devices::select_hardware(&cx, &mut first);
     click(&mut first, "capture-sweep");
 
-    click(&mut second, "audio-device");
-    click(&mut second, "rescan");
-    click(&mut second, "audio-host");
-    assert!(second.debug_bounds("audio-host-option-1").is_none());
-    second.simulate_keystrokes("escape");
-
+    open_setup_while_hardware_is_busy(&mut second);
+    open_setup_while_hardware_is_busy(&mut third);
     finish_capture(&cx);
-    click(&mut second, "audio-host");
-    assert!(second.debug_bounds("audio-host-option-1").is_some());
+
+    for ui in [&mut second, &mut third] {
+        click(ui, "audio-host");
+        assert!(ui.debug_bounds("audio-host-option-1").is_some());
+    }
 }
 
 #[test]

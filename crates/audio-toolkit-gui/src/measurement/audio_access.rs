@@ -6,27 +6,28 @@ use gpui::{App, Context, EntityId, Global};
 #[derive(Default)]
 pub(super) struct AudioAccess {
     owner: Option<EntityId>,
-    hardware: bool,
-    scans: usize,
+    hardware_capture: bool,
+    scanning: bool,
 }
 
 impl Global for AudioAccess {}
 
 impl AudioAccess {
     pub(super) fn scanning_hardware(setup: Setup, cx: &App) -> bool {
-        matches!(setup.devices, Devices::Hardware(_)) && cx.global::<Self>().scans != 0
+        matches!(setup.devices, Devices::Hardware(_)) && cx.global::<Self>().scanning
     }
 
     pub(super) fn can_scan(cx: &App) -> bool {
-        !cx.global::<Self>().hardware
+        let access = cx.global::<Self>();
+        !access.hardware_capture && !access.scanning
     }
 
     pub(super) fn scan_started(cx: &mut App) {
-        cx.global_mut::<Self>().scans += 1;
+        cx.global_mut::<Self>().scanning = true;
     }
 
     pub(super) fn scan_finished(cx: &mut App) {
-        cx.global_mut::<Self>().scans -= 1;
+        cx.global_mut::<Self>().scanning = false;
     }
 
     pub(super) fn unavailable(setup: Setup, cx: &App) -> bool {
@@ -45,14 +46,14 @@ impl AudioAccess {
         let owner = cx.entity_id();
         let access = cx.global_mut::<Self>();
         access.owner = Some(owner);
-        access.hardware = matches!(setup.devices, Devices::Hardware(_));
+        access.hardware_capture = matches!(setup.devices, Devices::Hardware(_));
         Some(job)
     }
 
     pub(super) fn release(cx: &mut App) {
         let access = cx.global_mut::<Self>();
         access.owner = None;
-        access.hardware = false;
+        access.hardware_capture = false;
     }
 
     pub(super) fn other_project(cx: &Context<MeasurementWorkspace>) -> Option<String> {
