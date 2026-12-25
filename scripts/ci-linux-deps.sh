@@ -19,5 +19,6 @@ if (( ${#debs[@]} == 0 )); then
 fi
 
 if (( ${#debs[@]} )); then
-    sudo apt-get install -y --no-install-recommends "${debs[@]}"
+    # APT can prefer a mirror even when given the same version as a local file.
+    sudo dpkg --install "${debs[@]}"
 fi
