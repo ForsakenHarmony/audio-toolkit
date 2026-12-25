@@ -47,7 +47,14 @@ impl Project {
     }
 
     pub fn destination(&self) -> FolderId {
-        self.folders.destination
+        // Keep the choice while its folder is absent. Undo can restore the
+        // folder, but must never override a later explicit choice.
+        let id = self.folders.destination;
+        if self.folders().iter().any(|f| f.id == id) {
+            id
+        } else {
+            FolderId::DEFAULT
+        }
     }
 
     pub fn set_destination(&mut self, id: FolderId) {
@@ -64,10 +71,14 @@ impl Project {
         }
     }
 
+    pub fn folder_name_taken(&self, name: &str) -> bool {
+        self.folders().iter().any(|f| f.name == name)
+    }
+
     pub fn new_folder_name(&self) -> String {
         let mut name = "New folder".to_owned();
         let mut index = 2;
-        while self.folders().iter().any(|f| f.name == name) {
+        while self.folder_name_taken(&name) {
             name = format!("New folder {index}");
             index += 1;
         }
@@ -76,7 +87,7 @@ impl Project {
 
     pub fn create_folder(&mut self, name: &str, ids: &[usize]) -> Option<FolderId> {
         let name = name.trim();
-        if name.is_empty() || self.folders().iter().any(|f| f.name == name) {
+        if name.is_empty() || self.folder_name_taken(name) {
             return None;
         }
         let id = FolderId(self.folders.next);
@@ -97,7 +108,7 @@ impl Project {
         }
         match row {
             Row::Folder(id) => {
-                if id != FolderId::DEFAULT && !self.folders().iter().any(|f| f.name == name) {
+                if id != FolderId::DEFAULT && !self.folder_name_taken(name) {
                     let f = self.folders.list.iter_mut().find(|f| f.id == id).unwrap();
                     let old = std::mem::replace(&mut f.name, name.into());
                     self.history.record(Edit::FolderName(id, old));

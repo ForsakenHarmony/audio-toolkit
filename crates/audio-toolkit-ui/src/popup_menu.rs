@@ -96,6 +96,7 @@ pub struct MenuItem<A> {
     label: gpui::SharedString,
     action: A,
     icon: Option<&'static [u8]>,
+    shortcut: Option<&'static str>,
     separator: bool,
     selector: String,
 }
@@ -107,6 +108,7 @@ impl<A> MenuItem<A> {
             label: label.clone(),
             action,
             icon: None,
+            shortcut: None,
             separator: false,
             selector: label.to_string(),
         }
@@ -114,6 +116,11 @@ impl<A> MenuItem<A> {
 
     pub fn icon(mut self, icon: &'static [u8]) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn shortcut(mut self, key: &'static str) -> Self {
+        self.shortcut = Some(key);
         self
     }
 
@@ -236,6 +243,15 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                         )
                     })
                     .child(div().min_w_0().truncate().child(item.label.clone()))
+                    .when_some(item.shortcut, |s, key| {
+                        s.aria_keyshortcuts(key).child(
+                            div()
+                                .ml_auto()
+                                .text_color(rgb(THEME.colors.muted))
+                                .text_size(ui(THEME.font.small))
+                                .child(key),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         (this.finish)(&Some(action), window, cx);
                     }));

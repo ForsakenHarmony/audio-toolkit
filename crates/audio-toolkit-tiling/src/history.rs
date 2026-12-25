@@ -26,13 +26,13 @@ impl<T> Default for EditHistory<T> {
 pub struct HistoryState {
     pub undo: Option<u64>,
     pub redo: Option<u64>,
-    last_edit: u64,
+    pub last_edit: u64,
 }
 
 impl HistoryState {
     /// Making a new edit in either history invalidates the combined redo path.
-    pub fn redo_after(self, other: Self) -> Option<u64> {
-        self.redo.filter(|seq| *seq > other.last_edit)
+    pub fn redo_after(self, last_edit: u64) -> Option<u64> {
+        self.redo.filter(|seq| *seq > last_edit)
     }
 }
 

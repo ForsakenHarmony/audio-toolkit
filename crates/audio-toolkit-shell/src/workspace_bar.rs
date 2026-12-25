@@ -132,24 +132,27 @@ pub trait WorkspaceHost: Host {
     fn name_input(
         input: &Entity<InlineEditor>,
         return_focus: &gpui::FocusHandle,
-        finish: fn(&mut Self, bool, &mut Window, &mut Context<Self>),
+        finish: fn(&mut Self, bool, &mut Window, &mut Context<Self>) -> bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let focus = return_focus.clone();
         let editor = input.clone();
-        Self::editor_container(cx, move |this, window, cx| finish(this, false, window, cx))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
-                if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
-                    finish(this, key == "escape", window, cx);
+        Self::editor_container(cx, move |this, window, cx| {
+            finish(this, false, window, cx);
+        })
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+            let key = event.keystroke.key.as_str();
+            if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
+                if finish(this, key == "escape", window, cx) {
                     window.focus(&focus, cx);
-                    window.prevent_default();
-                    cx.stop_propagation();
-                } else if matches!(key, "up" | "down") {
-                    cx.stop_propagation();
                 }
-            }))
-            .child(input.clone())
+                window.prevent_default();
+                cx.stop_propagation();
+            } else if matches!(key, "up" | "down") {
+                cx.stop_propagation();
+            }
+        }))
+        .child(input.clone())
     }
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
@@ -185,8 +188,8 @@ pub trait WorkspaceHost: Host {
         }
         let project = self.project_history();
         let layout = self.tiling().history();
-        let project_redo = project.redo_after(layout);
-        let layout_redo = layout.redo_after(project);
+        let project_redo = project.redo_after(self.workspace().last_layout_edit());
+        let layout_redo = layout.redo_after(project.last_edit);
         let redo_project = project_redo > layout_redo;
         let undo_project = self.project_undo_next();
         let can_redo = if redo_project {
@@ -367,7 +370,16 @@ trait BarInteractions: WorkspaceHost {
         } else {
             &self.title().tabs_focus
         };
-        Self::name_input(&edit.input, focus, Self::finish_rename, cx).flex_none()
+        Self::name_input(
+            &edit.input,
+            focus,
+            |this, cancel, window, cx| {
+                this.finish_rename(cancel, window, cx);
+                true
+            },
+            cx,
+        )
+        .flex_none()
     }
 
     fn finish_rename(&mut self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {

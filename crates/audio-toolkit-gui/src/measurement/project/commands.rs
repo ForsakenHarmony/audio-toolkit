@@ -35,18 +35,18 @@ impl MeasurementWorkspace {
         }
     }
 
-    fn any_hidden(&self, ids: &[usize]) -> bool {
+    fn any_visible(&self, ids: &[usize]) -> bool {
         ids.iter().any(|&i| {
             let s = self.project.sweep(i);
-            s.measurement().is_some() && s.hidden
+            s.measurement().is_some() && !s.hidden
         })
     }
 
     pub(super) fn toggle_group(&mut self, row: Row) {
         let group = self.group(row);
-        let show = self.any_hidden(&group);
+        let hide = self.any_visible(&group);
         for id in group {
-            if self.project.sweep(id).hidden == show {
+            if self.project.sweep(id).hidden != hide {
                 self.project.toggle_visibility(id);
             }
         }
@@ -89,38 +89,52 @@ impl MeasurementWorkspace {
                 .iter()
                 .any(|&i| self.project.sweep(i).measurement().is_some())
             {
-                items.push(MenuItem::new(
-                    if self.any_hidden(&ids) {
-                        "Show"
-                    } else {
-                        "Hide"
-                    },
-                    Visibility(row),
-                ));
-                if matches!(row, Row::Sweep(_)) {
-                    items.push(MenuItem::new("Solo", Solo));
-                }
-            }
-            if row != Row::Folder(FolderId::DEFAULT) {
-                items.push(MenuItem::new("Rename", Rename(row)));
+                let label = if self.any_visible(&ids) {
+                    "Hide traces"
+                } else {
+                    "Show traces"
+                };
+                items.push(MenuItem::new(label, Visibility(row)).shortcut("Space"));
             }
         }
+        let rename = |row| MenuItem::new("Rename…", Rename(row)).shortcut("F2");
         match row {
-            Some(Row::Sweep(_)) => {
-                items.push(MenuItem::new("Move to…", Choose));
-                items.push(MenuItem::new("Delete", Delete).separator_before());
+            Some(row @ Row::Sweep(_)) => {
+                if self.project.can_solo() {
+                    items.push(MenuItem::new("Solo", Solo));
+                }
+                items.push(MenuItem::new("Move to…", Choose).shortcut("M"));
+                let one = self.project.selected_ids().len() == 1;
+                if one {
+                    items.push(rename(row));
+                }
+                let label = if one { "Delete sweep" } else { "Delete sweeps" };
+                items.push(
+                    MenuItem::new(label, Delete)
+                        .shortcut("Delete")
+                        .separator_before(),
+                );
             }
             _ => {
+                if let Some(Row::Folder(f)) = row {
+                    if f != self.project.destination() {
+                        items.push(MenuItem::new("Capture here", CaptureHere(f)));
+                    }
+                }
                 items.push(MenuItem::new("New folder…", New));
                 if let Some(Row::Folder(f)) = row {
-                    items.push(MenuItem::new("Capture here", CaptureHere(f)));
                     if f != FolderId::DEFAULT {
-                        items.push(MenuItem::new("Remove folder…", Confirm(f)).separator_before());
+                        items.push(rename(Row::Folder(f)));
+                        items.push(
+                            MenuItem::new("Remove folder…", Confirm(f))
+                                .shortcut("Delete")
+                                .separator_before(),
+                        );
                     }
                 }
             }
         }
-        self.open_commands(tile, pos, items, window, cx);
+        self.open_commands(tile, pos, 180., items, window, cx);
     }
 
     pub(super) fn move_menu(
@@ -140,7 +154,7 @@ impl MeasurementWorkspace {
             })
             .collect();
         items.push(MenuItem::new("New folder…", Command::Group).separator_before());
-        self.open_commands(tile, pos, items, window, cx);
+        self.open_commands(tile, pos, 220., items, window, cx);
     }
 
     pub(super) fn confirm_remove(
@@ -154,6 +168,7 @@ impl MeasurementWorkspace {
         self.open_commands(
             tile,
             pos,
+            280.,
             vec![
                 MenuItem::new("Cancel", Command::Cancel),
                 MenuItem::new("Remove and keep sweeps in Measurements", Command::Remove(f)),
@@ -167,6 +182,7 @@ impl MeasurementWorkspace {
         &mut self,
         tile: TileId,
         pos: Position,
+        width: f32,
         items: Vec<MenuItem<Command>>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -176,7 +192,7 @@ impl MeasurementWorkspace {
         let previous = window.focused(cx);
         let spec = MenuSpec {
             label: "Project",
-            width: 280.,
+            width,
             items,
             highlighted: Some(0),
         };
@@ -192,13 +208,7 @@ impl MeasurementWorkspace {
                     Solo => this.project.solo(),
                     Rename(row) => this.begin_name(tile, Some(row), vec![], window, cx),
                     New => this.begin_name(tile, None, vec![], window, cx),
-                    Group => this.begin_name(
-                        tile,
-                        None,
-                        this.project.selected_ids().to_vec(),
-                        window,
-                        cx,
-                    ),
+                    Group => this.group_in_folder(tile, window, cx),
                     Choose => this.move_menu(tile, pos, window, cx),
                     Move(f) => this.move_group(f),
                     Delete => this.delete_sweeps(),

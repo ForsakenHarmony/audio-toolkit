@@ -10,7 +10,7 @@ pub(super) enum Edit {
     FolderName(FolderId, String),
     Move(Vec<(usize, FolderId)>),
     Remove(FolderId, Vec<(usize, FolderId)>),
-    Insert(Folder, Vec<(usize, FolderId)>, bool),
+    Insert(Folder, Vec<(usize, FolderId)>),
     Restore(Vec<SweepItem>, usize),
     Delete(Vec<usize>, Option<usize>),
 }
@@ -92,19 +92,12 @@ impl Project {
                         s.folder = FolderId::DEFAULT;
                     }
                 }
-                let destination = self.destination() == id;
-                if destination {
-                    self.set_destination(FolderId::DEFAULT);
-                }
-                Insert(folder, locations, destination)
+                Insert(folder, locations)
             }
-            Insert(folder, mut locations, destination) => {
+            Insert(folder, mut locations) => {
                 let id = folder.id;
                 let index = self.folders.list.partition_point(|f| f.id.0 < id.0);
                 self.folders.list.insert(index, folder);
-                if destination {
-                    self.set_destination(id);
-                }
                 self.swap_locations(&mut locations);
                 Remove(id, locations)
             }

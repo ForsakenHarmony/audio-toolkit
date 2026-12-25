@@ -76,6 +76,7 @@ pub fn tree_folder(
     id: impl Into<ElementId>,
     name: impl Into<gpui::SharedString>,
     expanded: bool,
+    active: bool,
 ) -> Stateful<Div> {
     let name = name.into();
     crate::row()
@@ -83,6 +84,9 @@ pub fn tree_folder(
         .role(gpui::Role::TreeItem)
         .aria_label(name.clone())
         .aria_expanded(expanded)
+        .when(active, |s| {
+            s.aria_active_descendant().bg(rgb(THEME.colors.selected()))
+        })
         .cursor_pointer()
         .hover(|s| s.bg(rgb(THEME.colors.hover)))
         .px(ui(4.))
@@ -127,6 +131,7 @@ pub fn selection_tree(
         rows,
         key: Box::new(key),
         viewport: TreeViewport {
+            selected_key: None,
             selected: selection.map(|(i, _)| i),
             height,
             has_detail: selection.is_some_and(|(_, detail)| detail),
@@ -148,15 +153,20 @@ struct SelectionTree {
 #[derive(Clone, Default)]
 struct TreeViewport {
     selected: Option<usize>,
+    selected_key: Option<ElementId>,
     focused: Option<(usize, gpui::WeakFocusHandle)>,
     height: f32,
     has_detail: bool,
 }
 
 impl TreeViewport {
+    fn selection_changed(&self, previous: &Self) -> bool {
+        self.selected != previous.selected || self.selected_key != previous.selected_key
+    }
+
     fn reveal_after(&self, previous: &Self, keyboard: bool) -> Option<usize> {
         let focused_row = self.focused.as_ref().map(|(index, _)| *index);
-        if self.selected != previous.selected {
+        if self.selection_changed(previous) {
             self.selected
         } else if self.height < previous.height || (self.has_detail && !previous.has_detail) {
             focused_row.or(self.selected)
@@ -192,6 +202,7 @@ impl RenderOnce for SelectionTree {
             .read(cx)
             .clone();
         let mut viewport = self.viewport;
+        viewport.selected_key = viewport.selected.map(|i| self.rows[i].0.clone());
         let mut focused_row = None;
         let mut selected_row = None;
         let tree =
@@ -247,7 +258,7 @@ impl RenderOnce for SelectionTree {
         // only a focus group for its controls. Leave an old control on capture.
         if let Some((_, row)) = focused_row.filter(|(index, row)| {
             row.is_focused(window)
-                || (previous.selected != viewport.selected && viewport.selected != Some(*index))
+                || (viewport.selection_changed(&previous) && viewport.selected != Some(*index))
         }) {
             let tree = tree_focus.clone();
             window.defer(cx, move |window, cx| {

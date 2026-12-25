@@ -305,3 +305,18 @@ fn deleting_and_restoring_a_selection_keeps_later_captures_and_retry_results() {
     assert_eq!(p.destination(), f);
     assert!(p.sweeps().iter().all(|s| s.folder == f));
 }
+
+#[test]
+fn undoing_folder_removal_respects_a_new_capture_destination() {
+    let mut project = Project::default();
+    let left = project.create_folder("Left", &[]).unwrap();
+    let right = project.create_folder("Right", &[]).unwrap();
+    project.set_destination(left);
+    project.remove_folder(left);
+    project.set_destination(right);
+
+    project.undo();
+
+    assert_eq!(project.destination(), right);
+    assert_eq!(project.folder(left).name, "Left");
+}

@@ -38,13 +38,7 @@ impl MeasurementWorkspace {
                     if let Some(f) = folder {
                         this.move_group(f);
                     } else {
-                        this.begin_name(
-                            tile,
-                            None,
-                            this.project.selected_ids().to_vec(),
-                            window,
-                            cx,
-                        );
+                        this.group_in_folder(tile, window, cx);
                     }
                 }
                 cx.notify();

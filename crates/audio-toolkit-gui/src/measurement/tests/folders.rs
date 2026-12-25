@@ -13,6 +13,13 @@ fn keyboard_groups_renames_hides_and_restores_sweeps_in_both_project_tiles() {
 
     click(&mut ui, "sweep-2");
     ui.simulate_keystrokes("f2 a x i s enter");
+    let id = ui.debug_bounds("#2").unwrap();
+    ui.simulate_mouse_move(id.center(), None, Default::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("sweep-name-details").is_some());
+
     ui.simulate_keystrokes("shift-up m end enter");
     assert!(ui.debug_bounds("project-editor").is_some());
     ui.simulate_keystrokes("l e f t enter");
@@ -192,4 +199,92 @@ fn undo_follows_project_and_layout_edits_and_a_new_edit_discards_redo() {
     ui.dispatch_action(shell::Redo);
     assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
     assert!(ui.debug_bounds("sweep-1").is_some());
+}
+
+#[test]
+fn switching_layouts_cannot_replay_a_discarded_sweep_deletion() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "add-layout");
+    ui.simulate_keystrokes("enter");
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("delete secondary-z");
+    assert!(ui.debug_bounds("sweep-1").is_some());
+
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Duplicate to right");
+    click(&mut ui, "layout-0");
+    ui.dispatch_action(shell::Redo);
+
+    assert!(ui.debug_bounds("sweep-1").is_some());
+}
+
+#[test]
+fn capture_reveals_a_sweep_even_when_it_replaces_the_focused_folders_row() {
+    let (mut cx, window, mut ui) = setup();
+    window
+        .update(&mut cx, |this, _, cx| {
+            for i in 0..10 {
+                this.project
+                    .create_folder(&format!("Folder {i}"), &[])
+                    .unwrap();
+            }
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut ui, "Folder 0");
+    let row = ui.debug_bounds("Folder 0").unwrap();
+    scroll_project(&cx, &mut ui, row.center(), -200.);
+    assert!(ui.debug_bounds("Folder 0").unwrap().top() < row.top());
+
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    let sweep = ui.debug_bounds("sweep-1").unwrap();
+    assert!(sweep.top() >= row.top() - row.size.height);
+    assert!(sweep.bottom() <= ui.debug_bounds("solo").unwrap().top());
+}
+
+#[test]
+fn duplicate_folder_name_keeps_the_pending_move_open_for_correction() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    right_click(&mut ui, "Measurements");
+    click(&mut ui, "New folder…");
+    ui.simulate_keystrokes("f a r enter");
+
+    drag_to(&mut ui, "sweep-1", "drop-new-folder");
+    ui.simulate_keystrokes("f a r enter");
+    assert!(ui.debug_bounds("project-editor").is_some());
+    assert!(ui.debug_bounds("folder-name-error").is_some());
+
+    ui.simulate_keystrokes("secondary-a n e a r enter");
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert_eq!(p.folder(p.sweep(0).folder).name, "near");
+    });
+}
+
+#[test]
+fn the_menu_and_space_hide_a_mixed_selection_then_show_all_selected_traces() {
+    let (cx, _, mut ui) = setup();
+    for _ in 0..2 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut ui, "eye-1");
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("shift-up");
+    right_click(&mut ui, "sweep-2");
+    assert!(ui.debug_bounds("Rename…").is_none());
+    assert!(ui.debug_bounds("Delete sweeps").is_some());
+
+    click(&mut ui, "Hide traces");
+    assert!(ui.debug_bounds("magnitude").is_none());
+    press_space(&mut ui);
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
 }

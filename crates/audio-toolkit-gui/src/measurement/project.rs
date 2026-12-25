@@ -73,11 +73,9 @@ impl MeasurementWorkspace {
                                     ("folder", f.0),
                                     name.clone(),
                                     !self.tree.collapsed.contains(&f),
+                                    cursor == row,
                                 )
                                 .debug_selector(move || name)
-                                .when(cursor == row, |s| {
-                                    s.aria_active_descendant().bg(rgb(THEME.colors.selected()))
-                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle_folder(f);
                                     cx.notify();
@@ -86,7 +84,6 @@ impl MeasurementWorkspace {
                             }
                             Row::Sweep(i) => tree_branch(self.sweep_row(
                                 tile,
-                                i,
                                 self.project.sweep(i),
                                 compact,
                                 cx,
@@ -186,15 +183,15 @@ impl MeasurementWorkspace {
     fn sweep_row(
         &self,
         tile: TileId,
-        index: usize,
         item: &SweepItem,
         compact: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let number = index + 1;
-        let name = self.project.label(index);
-        let highlighted = self.project.selected_ids().contains(&index);
-        let selected = self.project.selection() == Some(index);
+        let id = item.id;
+        let number = id + 1;
+        let name = self.project.label(id);
+        let highlighted = self.project.selected_ids().contains(&id);
+        let selected = self.project.selection() == Some(id);
         let input = item.input();
         let rate = item.recording.streams().input.rate_hz;
         let status = match &item.analysis {
@@ -208,22 +205,25 @@ impl MeasurementWorkspace {
         let has_traces = item.measurement().is_some();
         let dim = |s: Div| s.when(has_traces && item.hidden, dim_tree_content);
         let row = tree_item(
-            ("sweep", index),
+            ("sweep", id),
             format!("{name}, {status}"),
             highlighted,
-            self.cursor() == Row::Sweep(index),
+            self.cursor() == Row::Sweep(id),
             peak_gap(compact),
         )
         .debug_selector(move || format!("sweep-{number}"))
+        .when(item.name.is_some(), |row| {
+            row.tooltip(audio_toolkit_ui::tooltip("sweep-name", name.clone()))
+        })
         .when(compact, |row| {
             row.pl(ui(1.)).gap(ui(1.)).text_size(ui(THEME.font.caption))
         })
         .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
             let mods = event.modifiers();
-            this.pick(index, mods.shift, mods.control || mods.platform, true);
+            this.pick(id, mods.shift, mods.control || mods.platform, true);
             cx.notify();
         }))
-        .when(!self.project.busy(), |s| self.drag_source(s, index, cx))
+        .when(!self.project.busy(), |s| self.drag_source(s, id, cx))
         .child(dim(div()
             .w(ui(4.))
             .h(ui(12.))
@@ -271,7 +271,7 @@ impl MeasurementWorkspace {
                 })
                 .child(status),
         );
-        let row = tree_row(index.is_multiple_of(2), highlighted)
+        let row = tree_row(id.is_multiple_of(2), highlighted)
             .child(row)
             .when(has_traces, |row| {
                 row.child(visibility_toggle(
@@ -279,7 +279,7 @@ impl MeasurementWorkspace {
                     &name,
                     !item.hidden,
                     cx.listener(move |this, _, _, cx| {
-                        this.project.toggle_visibility(index);
+                        this.project.toggle_visibility(id);
                         cx.notify();
                     }),
                 ))
@@ -288,7 +288,7 @@ impl MeasurementWorkspace {
         match &item.analysis {
             Analysis::Failed(error) if selected => div()
                 .child(row)
-                .child(self.recovery_row(tile, index, item, error, compact, cx)),
+                .child(self.recovery_row(tile, id, item, error, compact, cx)),
             _ => row,
         }
     }
