@@ -44,7 +44,7 @@ To try a truncated capture with **Fake audio**, set **Tail** to 5 ms and run ano
 
 #### Export a frequency response
 
-Select one analyzed sweep in **Project**. Right-click it or press **Shift+F10** and choose **Export FRD…**. You can also choose **Export selected FRD…** in the project menu, even with the Project tile closed. Choose a destination and keep the `.frd` extension.
+Select one analyzed sweep in **Project**. Right-click it or press **Shift+F10** and choose **Export FRD…**. You can also choose **Export selected FRD…** in the project menu, even with the Project tile closed. Choose a destination and keep the `.frd` extension. The suggested name `Sweep.frd` leaves out the sweep number because VituixCAD can read numbers in filenames as measurement angles.
 
 The [FRD file](sweep-analysis.md#frd-export) contains relative gain and phase across the swept band. The generated sweep sets time zero, so the phase includes device and path delay. The gain has no SPL calibration.
 

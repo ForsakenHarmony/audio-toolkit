@@ -35,12 +35,12 @@ impl MeasurementWorkspace {
         };
         let measurement = Arc::clone(measurement);
         let name = self.project.label(id);
-        let filename = format!("Sweep {}.frd", id + 1);
         let directory = std::env::home_dir().unwrap_or_default();
         self.exporting_frd = true;
         cx.notify();
 
-        let destination = cx.prompt_for_new_path(&directory, Some(&filename));
+        // VituixCAD can interpret any number in the filename as an off-axis angle.
+        let destination = cx.prompt_for_new_path(&directory, Some("Sweep.frd"));
         let executor = cx.background_executor().clone();
         let export = destination
             .map(move |choice| {
