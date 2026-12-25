@@ -30,4 +30,4 @@ Equal sample rates and block lengths alone cannot establish synchronization. Kee
 
 For live measurement, keep input, playback and analysis independently controllable through the headless coordinator. Stopping playback leaves independent monitoring running. If a reference disappears or a stream drops frames, discard affected analysis windows until contiguous signals are available again. **Capture live** keeps the audio and settings that produced the current result while monitoring continues.
 
-Before adding the hardware backend, decide how it exposes input-only, output-only and duplex operations and reports timing across their clocks. The sweep's paired block exchange applies to duplex I/O. The [live milestone](../roadmap.md#milestone-4-measure-continuously) covers shared monitoring and retention of recent audio.
+Before adding the hardware backend, decide how it exposes input-only, output-only and duplex operations and reports timing across their clocks. The sweep's paired block exchange applies to duplex I/O. The [live milestone](../roadmap.md#milestone-3-measure-a-live-transfer-function) covers shared monitoring and retention of recent audio.

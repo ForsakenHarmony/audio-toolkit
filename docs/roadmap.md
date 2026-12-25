@@ -1,6 +1,16 @@
 # Audio Toolkit roadmap
 
-The first milestone lets a loudspeaker developer or system engineer measure one loudspeaker in a controlled setup. The second lets them calibrate, save and reopen the project.
+The first three milestones take a system engineer from a single sweep to a live transfer function (TF). A microphone and a mixer feed on one audio interface are enough to start tuning a system while it runs.
+
+1. [Capture a response](#milestone-1-capture-a-response)
+2. [Save, reopen and export measurements](#milestone-2-save-reopen-and-export-measurements)
+3. [Measure a live transfer function](#milestone-3-measure-a-live-transfer-function)
+4. [Calibrate and compare measurements](#milestone-4-calibrate-and-compare-measurements)
+5. [Predict and verify alignment](#milestone-5-predict-and-verify-alignment)
+6. [Monitor levels and multiple positions](#milestone-6-monitor-levels-and-multiple-positions)
+7. [Measure directivity](#milestone-7-measure-directivity)
+8. [Measure decay and distortion](#milestone-8-measure-decay-and-distortion)
+9. [Design and deploy DSP configurations](#milestone-9-design-and-deploy-dsp-configurations)
 
 ## The first sweep
 
@@ -121,174 +131,181 @@ Run a sweep on one verified native backend. Check that the app shows the configu
 
 Once CI passes on all three platforms and one backend passes the hardware checks, work on Milestone 2 can proceed. Track the other backends separately.
 
-## Milestone 2: Calibrate, save and reopen measurements
+## Milestone 2: Save, reopen and export measurements
 
 ### User outcome
 
-Calibrate, save and reopen a project, then export measurements with their original recordings and sample rates intact.
+Take a sweep, quit Audio Toolkit and return to the original recording and its analysis. Share the response with someone who uses another tool.
 
 ### Included work
 
-- Create, save and reopen projects with their recordings, measurements, traces and source links. Keep the acquisition settings, metadata, warnings and analysis parameters needed to reproduce each measurement.
-- Import microphone calibration files. Measure interface response and latency through loopback calibration. Editing calibration updates the measurement and leaves the recording intact.
-- Use the generated sweep as the default timing reference for one input. Optionally record an electrical loopback on a second input alongside the microphone. In that case, use the return as the timing reference and keep both channels and their roles.
-- Display phase alongside impulse and magnitude. Mark recordings that differ from the project sample rate.
-- Allow frequency plots to compare recordings at different sample rates. Reject attempts to combine their sample buffers and name both recordings and rates in the error.
-- Export frequency, magnitude, phase, units and measurement metadata in one text format. Zoom, phase wrapping and temporary smoothing affect only the view. Export charts as PNG or SVG.
+- Save a versioned project with its recordings, measurements, traces and source links. Keep the acquisition settings, metadata, warnings and analysis parameters needed to reproduce each measurement. Preserve recordings even when analysis failed.
+- Mark recordings that differ from the project sample rate. Allow frequency plots to compare recordings at different rates. If an operation would combine their sample buffers, reject it and name both recordings and rates.
+- Export frequency, magnitude, phase, units and measurement metadata in one text format. Use the [measured transfer function](sweep-analysis.md#measured-transfer-function) and identify the generated sweep as the timing reference. Phase includes uncalibrated path delay. Display settings never change the exported values.
 
 ### Deferred
 
-- Editing processing chains
-- Automatic or silent resampling
-- Continuous analysis
-- Undo and redo across every action
-- Importing every third-party format
+- Continuous analysis and a second input until Milestone 3
+- Calibration, windowing and chart export until Milestone 4
+- Processing chains, broad format import, explicit resampling and general undo and redo
 - ASIO and JACK support unless needed to complete native platform validation
 
 ### What the next milestone needs
 
-Save source links and processing parameters so analysis can recompute a measurement from the original recording without UI state.
+Keep channel identities and aligned samples with the recording. Save channel roles, the timing reference and analysis settings with the measurement. A live capture will need to reopen with two recorded inputs and no generated sweep.
 
 ### Automated checks
 
-- Round-trip projects without changing recordings, metadata, or relationships.
-- Recompute fixed measurements after reopening a project.
-- Verify microphone and loopback calibration against known fixtures.
-- With a known delay common to both inputs, verify that timing relative to the loopback retains only the difference between the paths. Check that the selected reference survives saving and reopening.
-- Change calibration and verify that the measurement updates while its recording stays unchanged. Change display settings and verify that the exported data stays unchanged.
+- Round-trip projects without changing samples, metadata, warnings or relationships. Include a recording whose analysis failed.
+- Recompute fixed measurements after reopening a project without an audio device.
 - Detect sample-rate conflicts only for operations that require matching rates.
-- Check data exports against documented fixtures.
+- Check data exports against documented fixtures. Change the plot zoom and confirm that the exported data stays the same.
 
 ### Manual hardware checks
 
-- Create and apply a microphone calibration.
-- Run a loopback calibration.
-- Record a microphone and an electrical timing reference together. Verify the channel roles and timing reference in the Inspector.
-- Capture, save, close, reopen, and inspect a project.
-- Compare measurements from recordings with matching and differing sample rates.
-- Export a trace and chart, then inspect both outside Audio Toolkit.
+- Capture two sweeps at a non-default project rate. Change the project rate and capture a third sweep. Verify the rate stored in each recording.
+- Save, quit, disconnect the interface and reopen the project. Compare measurements from recordings with matching and differing sample rates.
+- Export a response and inspect the values, units and timing reference outside Audio Toolkit.
 
 ### Completion scenario
 
-Calibrate the setup, capture a response and save the project. Quit the app and reopen the project. Check that the measurement still links to its recording and that the impulse, magnitude and phase traces recompute within the analysis test tolerances. Check for a sample rate mismatch marker without repeated labels on every trace. Export the response and a chart.
+Reopen a saved project with the interface disconnected. Check that the measurement still links to its recording and that impulse, magnitude and phase recompute within the analysis test tolerances. Check for a sample rate mismatch marker without repeated labels on every trace. Export the response.
 
-## Milestone 3: Refine measurements
+## Milestone 3: Measure a live transfer function
 
 ### User outcome
 
-Clean up and compare responses while keeping the original recordings.
+Watch magnitude, phase and coherence change while tuning a loudspeaker. Keep a measurement before making an adjustment and compare it with the live response.
+
+### First workflow
+
+Split the mixer signal before the system under test. Send one feed to the reference input and the other through the system to the loudspeaker. Connect the measurement microphone to a second input on the same interface. The recorded mixer feed sets time zero. Audio Toolkit opens only the input stream.
+
+- Assign measurement and reference roles to two channels in one stream. Show both input levels and preserve frame alignment.
+- Compute a continuous dual-channel transfer function with live averaging. Find delay over a chosen frequency range, including subwoofer frequencies. Show the measured delay and let the user adjust reference delay for analysis without changing the recording.
+- If the reference disappears or the stream reports a gap, discard affected windows. Resume with contiguous audio and keep invalid windows out of the average.
+- **Capture live** keeps the current result while monitoring continues. Retain both channels for every window used in the result, along with channel roles, timing, reference delay and averaging settings. Bound the averaging history so the saved audio can reproduce the result without storing the whole session.
+- Overlay the captured response on the live trace. Make the same phase plot available for sweeps and label their timing reference. Live averaging combines observations within one measurement. Averaging separate measurements produces a new result.
+
+### Automated checks
+
+Use aligned fake inputs with known gain and delay. Verify magnitude, phase, coherence and relative delay against fixtures. Adding the same delay to both paths must leave the relative delay unchanged. Exercise reference loss, dropped frames and recovery. Recompute a saved capture after the live buffers have advanced.
+
+### Completion scenario
+
+On one interface, monitor a microphone and mixer feed without opening an output. Find the delay, choose **Capture live**, change the system EQ and compare the live response with the saved trace. Mute and restore the reference and check recovery. Reopen the project and reproduce the captured result from its audio and settings.
+
+### Follow-up for systems without a mixer feed
+
+Once the input-only workflow passes, add an independently controlled pink-noise generator. Offer [virtual loopback or a recorded electrical loopback](adr/0005-separate-input-collection-from-playback.md#audio-workflows). Keep the selected reference with the capture. With virtual loopback, measured delay can include computer and interface latency. Check that stopping playback leaves input monitoring running.
+
+RTA, spectrograms and simultaneous measurements at multiple positions can wait until Milestone 6. Test clock drift before supporting independent clocks.
+
+## Milestone 4: Calibrate and compare measurements
+
+### User outcome
+
+Compare two calibrated responses, inspect the effect of a reflection and share a chart.
 
 ### Planned work
 
-- time windowing
-- frequency-dependent windowing
-- fractional-octave and psychoacoustic smoothing
-- nearfield and farfield merging
-- phase unwrapping and minimum-phase derivation
-- group delay
-- averaging, overlays, and comparison
-- explicit resampling when an operation requires it
-- import of common frequency-response, phase, impedance, and text formats
-- undo and redo for editing operations
-
-Changing the impulse window updates the measurement. Temporary smoothing changes only the plot. Combining measurements creates a separate result.
+- Import microphone calibration files and measure interface response and latency through loopback calibration.
+- Calibrate absolute SPL against a known acoustic level for a specific microphone, input and gain setting. Keep input meters in dBFS when that calibration is unavailable.
+- Reuse the two aligned inputs from Milestone 3 for sweeps. With one input, keep the generated sweep as the timing reference. With an electrical loopback on a second input, use the return for timing and retain both channels and their roles.
+- Measure the input noise floor during a quiet interval before playback and show its spectrum in input-level units, separate from the transfer magnitude.
+- Add impulse windowing, fractional-octave smoothing, overlays and averages. Changing the impulse window updates the measurement. Zoom, phase wrapping and temporary smoothing affect only the view.
+- Export charts as PNG or SVG.
 
 Each [direct source](adr/0004-keep-direct-sources-of-derived-results.md) gets equal weight by default, even when it is itself an average. Changing one measurement's calibration updates every average that depends on it. Reject circular dependencies.
 
-## Milestone 4: Measure continuously
+### Checks and completion scenario
+
+Verify microphone and loopback calibration against known fixtures. Test that a common delay cancels when the electrical return sets time zero. Check the SPL reading against a known level.
+
+On hardware, calibrate the setup, capture two sweeps with a loopback and save their average. Reopen the project and verify the reference and roles in the Inspector. Change calibration and check that the traces and their average update while the recordings stay intact. Change smoothing, inspect the exported chart outside Audio Toolkit and verify that the data export stays unchanged.
+
+## Milestone 5: Predict and verify alignment
 
 ### User outcome
 
-Check signal quality and timing while the system is running.
+Predict how a main loudspeaker and subwoofer will sum, apply the settings on an external processor and check the prediction with a new measurement.
 
 ### Planned work
 
-- FFT spectrum analysis
-- RTA and spectrogram views
-- continuous dual-channel transfer functions with a selectable reference signal from virtual loopback or a physical input, including electrical loopback
-- **Capture live** to keep the current measurement, its analysis settings and the audio used to compute it, including any reference channel
-- coherence
-- delay finding across a configured frequency range, including subwoofer frequencies
-- simultaneous multi-input capture
-- multi-microphone averaging
-- channel-role and routing controls
-- level metering
+- Apply parametric EQ, shelves, high-pass and low-pass filters, gain, delay and polarity to measured responses.
+- Inspect unwrapped phase and group delay. Simulate an active crossover, account for driver offsets and predict summation. Preserve the relative timing of the sources and require a common timing reference for summation.
+- Create a processing chain in the project tree. Edit its settings and sources in the Inspector. Two measurements that use the same EQ share its settings. Duplicate the chain to edit one independently.
+- Support undo and redo for edits and explicit resampling when an operation requires it. Keep the original recordings intact.
 
-Keep enough recent audio to reanalyze a captured result without saving the whole session. Live averaging combines successive observations within one measurement. Save that setting with the analysis. Averaging several measurements creates a separate result.
+### Completion scenario
 
-Extend the two-input timing workflow from Milestone 2 to continuous monitoring and multiple measurement inputs. Test dropouts when continuous acquisition begins. Test clock drift when streams have independent clocks.
+Measure the main and sub separately at one microphone position using the same reference delay. Predict their combined response and compare it with a measurement of both playing together. Repeat after changing polarity. Hardware control and automatic fitting can follow later.
 
-## Milestone 5: Characterize loudspeakers
+## Milestone 6: Monitor levels and multiple positions
 
 ### User outcome
 
-Measure how a loudspeaker behaves at different angles, levels and frequencies.
+Check how response and level vary across a listening area while the system runs.
 
 ### Possible work
 
-- distortion and harmonic analysis
-- [Fast Subband Adaptive Filtering (FSAF) measurements](https://www.roomeqwizard.com/betahelp/help/html/fsafmeasurement.html) with noise or a selected passage of music
-- RT60, spectral decay, and step response
-- quasi-anechoic extraction and low-frequency splicing
+- FFT spectrum analysis, RTA and spectrogram views
+- simultaneous measurement inputs, channel routing and multi-microphone averaging
+- calibrated SPL, peak, Leq and loudness metering
+- A, C and Z weighting, Fast and Slow averaging, feedback and limit alerts
+
+Compare two microphone positions against one reference. Keep each response available alongside their average. Verify level readings against a known source and indicate which inputs have valid SPL calibration. IEC 61672 Class 2 compliance needs its own validation plan.
+
+## Milestone 7: Measure directivity
+
+### User outcome
+
+Compare on-axis and off-axis responses and predict how a crossover changes coverage.
+
+### Possible work
+
 - manual turntable measurements organized as angle sweeps
-- polar, sonogram, and directivity views
+- quasi-anechoic extraction, frequency-dependent windowing and nearfield and farfield merging for low-frequency splicing
+- polar, sonogram and directivity views
 - Spinorama and CEA-2034 results
-- alternative impulse-response stimuli where they improve a workflow
-- spectral reassignment where ordinary analysis cannot provide the required resolution
-
-For FSAF, start with playback and microphone capture on a shared clock. Record the noise floor before playback and keep a virtual loopback of the stimulus as the timing reference. Estimate the linear impulse response and let users listen to the residual, the difference between the microphone recording and the predicted linear response. Show total distortion plus noise (TD+N) alongside the measured noise floor.
-
-Build a clean-room Rust implementation of FSAF from published theory and a specification of observable behavior. Keep the MATLAB and Java source code out of the implementation process. Generate independent test signals with a known delay and impulse response, then inject noise and distortion separately to check the residual.
+- import of common frequency-response, phase, impedance and text formats
 
 Keep each measurement series together in the project tree. Suppose a sweep has seven angles. If you select the series for an average, adding an eighth angle updates it. If you select the seven measurements individually, the average keeps those seven inputs. Either way, edits to a selected measurement update the average.
 
-Split this milestone into smaller workflows before scheduling it.
-
-## Milestone 6: Design systems
-
-### User outcome
-
-Use measured responses to design a DSP configuration and predict how it will change the sound before applying it.
-
-### Possible work
-
-- parametric EQ, shelves, high-pass, low-pass, gain, delay, and polarity
-- FIR, linear-phase, and mixed-phase filters
-- active crossover simulation
-- driver offsets, alignment, and predicted summation
-- target curves and bounded automatic fitting
-- limiters, compressors, routing, and matrices
-- presets for loudspeakers and complete systems
-- hardware-neutral DSP parameter models
-- export to selected hardware DSPs
-
-Create a processing chain in the project tree. Edit its settings and sources in the Inspector. Two sweeps that use the same EQ share its settings. Duplicate the chain to edit one independently.
-
 Each operation determines how many outputs to produce and names them. A two-way crossover applied to three angles produces six results. The tree shows the same three angles under Low and High. Select a whole band or one result. Each result keeps its source angle.
 
-## Milestone 7: Deploy and monitor systems
+## Milestone 8: Measure decay and distortion
 
 ### User outcome
 
-Plan measurements, apply the design and monitor the installed system.
+Compare a loudspeaker at different playback levels and judge distortion against the measured noise floor.
 
 ### Possible work
 
-- venue and system layout
-- speaker placement, angle, and splay
-- coverage and interference maps
-- reflection analysis
-- microphone position estimation from delay
-- measurement-point sequencing
-- automated measurement of DSP output ways
-- selected DSP control integrations
-- virtual-soundcheck reference comparison
-- SPL, peak, Leq, and loudness metering
-- A, C, and Z weighting
-- Fast and Slow averaging
-- feedback and limit alerts
+- harmonic distortion, RT60, spectral decay and step response
+- minimum-phase derivation and psychoacoustic smoothing
+- alternative impulse-response stimuli and spectral reassignment where they improve resolution
+- [Fast Subband Adaptive Filtering (FSAF) measurements](https://www.roomeqwizard.com/betahelp/help/html/fsafmeasurement.html) with noise or a selected passage of music
 
-IEC 61672 Class 2 compliance needs its own validation plan. Weighting and averaging controls alone cannot establish compliance.
+Verify harmonic distortion with sweeps first. For FSAF, start with playback and microphone capture on a shared clock. Record the noise floor before playback and keep a virtual loopback of the stimulus as the timing reference. Estimate the linear impulse response and let users listen to the residual, the difference between the microphone recording and the predicted linear response. Show total distortion plus noise (TD+N) alongside the measured noise floor.
+
+Build a clean-room Rust implementation of FSAF from published theory and a specification of observable behavior. Keep the MATLAB and Java source code out of the implementation process. Generate independent test signals with a known delay and impulse response, then inject noise and distortion separately to check the residual.
+
+## Milestone 9: Design and deploy DSP configurations
+
+### User outcome
+
+Turn a verified processing chain into a reusable system preset, apply it to a supported processor and measure each output.
+
+### Possible work
+
+- FIR, linear-phase and mixed-phase filters
+- target curves and bounded automatic fitting
+- limiters, compressors, routing and matrices
+- hardware-neutral DSP parameter models and presets for loudspeakers and complete systems
+- export to selected hardware DSPs and direct control integrations
+- measurement-point sequencing and automated measurement of DSP output ways
+- virtual-soundcheck reference comparison
 
 ## Later modules
 
@@ -298,3 +315,4 @@ These modules have no scheduled order. Move one into the roadmap when it becomes
 - [Acoustic measurement](ideas.md#acoustic-measurement)
 - [Automation and integration](ideas.md#automation-and-integration)
 - [Design modules](ideas.md#design-modules)
+- [Venue planning](ideas.md#venue-planning)
