@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use audio_toolkit_measurement::{
-    Channel, ConfigurationError, DuplexConfig, DuplexInfo, RecordedInput, RecordingError,
-    StreamInfo, SweepPlayback, SweepRecording, SweepSettings,
+    require_matching_sample_rates, Channel, ConfigurationError, DuplexConfig, DuplexInfo,
+    RecordedInput, RecordingError, StreamInfo, SweepPlayback, SweepRecording, SweepSettings,
 };
 
 struct Parts {
@@ -19,11 +19,15 @@ impl Parts {
 }
 
 fn parts() -> Parts {
+    parts_at_rate(1000)
+}
+
+fn parts_at_rate(rate_hz: u32) -> Parts {
     let config = DuplexConfig {
         host: "Test".into(),
         input_device: "in".into(),
         output_device: "out".into(),
-        rate_hz: 1000,
+        rate_hz,
     };
 
     let stream = StreamInfo {
@@ -69,6 +73,22 @@ fn parts() -> Parts {
         playback,
         inputs: inputs.into(),
     }
+}
+
+#[test]
+fn combining_buffers_requires_matching_recording_rates() {
+    let left = parts_at_rate(44_100).recording().unwrap();
+    let right = parts_at_rate(96_000).recording().unwrap();
+    let repeat = parts_at_rate(44_100).recording().unwrap();
+
+    let mismatch = require_matching_sample_rates(("Left", &left), ("Right", &right));
+    let matched = require_matching_sample_rates(("Left", &left), ("Repeat", &repeat));
+
+    assert_eq!(
+        mismatch.unwrap_err().to_string(),
+        "This operation requires matching sample rates. Left was recorded at 44100 Hz and Right at 96000 Hz."
+    );
+    assert_eq!(matched, Ok(()));
 }
 
 #[test]

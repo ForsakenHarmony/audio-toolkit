@@ -1,6 +1,77 @@
 use super::*;
 
 #[test]
+fn mixed_rate_sweeps_keep_their_own_cursor_readings_after_a_project_rate_change() {
+    let (cx, window, mut ui) = setup();
+    let capture = |ui: &mut VisualTestContext, rate| {
+        select_project_rate(&cx, ui, rate);
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            project.measurement().unwrap().clone()
+        })
+    };
+
+    let first = capture(&mut ui, "project-rate-option-1");
+    let second = capture(&mut ui, "project-rate-option-3");
+
+    assert_eq!(first.source().streams().input.rate_hz, 44_100);
+    assert_eq!(second.source().streams().input.rate_hz, 96_000);
+    let a = first.transfer_function();
+    let b = second.transfer_function();
+    assert_ne!(a[1].hz - a[0].hz, b[1].hz - b[0].hz);
+    assert!(ui.debug_bounds("rate-mismatch-1").is_some());
+    assert!(ui.debug_bounds("rate-mismatch-2").is_none());
+
+    let compare = |ui: &mut VisualTestContext| {
+        let plot = ui.debug_bounds("magnitude").unwrap();
+        let first = ui.debug_bounds("magnitude-sweep-1").unwrap();
+        let second = ui.debug_bounds("magnitude-sweep-2").unwrap();
+        let at = |hz| {
+            gpui::point(
+                plot.left() + plot.size.width * audio_toolkit_plots::frequency_x(hz),
+                plot.center().y,
+            )
+        };
+        // The fake filtered return has taps [0.6, 0.25, -0.1] at each recording's rate.
+        ui.simulate_click(at(10_000.), Default::default());
+        assert!(first.contains(&ui.debug_bounds("trace-reading--2.34 dB").unwrap().center()));
+        assert!(second.contains(&ui.debug_bounds("trace-reading--2.22 dB").unwrap().center()));
+
+        // The 44.1 kHz sweep stops at 19,845 Hz.
+        ui.simulate_click(at(19_900.), Default::default());
+        assert!(first.contains(&ui.debug_bounds("trace-reading-—").unwrap().center()));
+        assert!(second.contains(&ui.debug_bounds("trace-reading--2.20 dB").unwrap().center()));
+    };
+    compare(&mut ui);
+
+    select_project_rate(&cx, &mut ui, "project-rate-option-0");
+    cx.read(|cx| {
+        let view = window.read(cx).unwrap();
+        assert_eq!(view.device_summary().as_ref(), "Fake audio · 48 kHz");
+        for (index, original) in [first, second].iter().enumerate() {
+            let item = view.project.sweep(index);
+            assert!(std::sync::Arc::ptr_eq(&item.recording, original.source()));
+            assert!(std::sync::Arc::ptr_eq(
+                item.measurement().unwrap(),
+                original
+            ));
+        }
+    });
+
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("rate-mismatch-1").is_some());
+        assert!(ui.debug_bounds("rate-mismatch-2").is_some());
+        assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+        assert!(ui.debug_bounds("impulse-sweep-2").is_some());
+        compare(&mut ui);
+    }
+}
+
+#[test]
 fn visibility_controls_keep_both_plots_in_sync_without_moving_the_inspector() {
     for (width, height) in [(1000., 610.), (1440., 900.)] {
         let (cx, window, mut ui) = setup();

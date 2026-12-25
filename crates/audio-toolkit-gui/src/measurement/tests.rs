@@ -52,10 +52,14 @@ fn scroll_project(
 }
 
 fn select_44_1_khz(cx: &TestAppContext, ui: &mut VisualTestContext) {
+    select_project_rate(cx, ui, "project-rate-option-1");
+}
+
+fn select_project_rate(cx: &TestAppContext, ui: &mut VisualTestContext, option: &'static str) {
     click(ui, "audio-device");
     cx.run_until_parked();
     click(ui, "project-rate");
-    click(ui, "project-rate-option-1");
+    click(ui, option);
     ui.simulate_keystrokes("escape");
 }
 

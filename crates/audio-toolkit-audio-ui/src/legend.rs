@@ -21,6 +21,12 @@ pub fn trace_key(color: u32, name: String, reading: Option<String>) -> Div {
         .child(swatch(color, false))
         .child(div().min_w_0().truncate().child(name))
         .when_some(reading, |key, reading| {
-            key.child(div().flex_none().text_color(rgb(color)).child(reading))
+            key.child(
+                div()
+                    .flex_none()
+                    .text_color(rgb(color))
+                    .debug_selector(|| format!("trace-reading-{reading}"))
+                    .child(reading),
+            )
         })
 }
