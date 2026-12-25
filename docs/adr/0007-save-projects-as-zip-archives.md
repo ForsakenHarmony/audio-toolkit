@@ -2,7 +2,7 @@
 
 Use one uncompressed ZIP archive per explicit save. Support ZIP64 for large projects. Write a complete replacement even for a rename.
 
-In the [format comparison](../project-file-comparison.md), renaming one of 64 two-input sweeps took 243 ms for a 553 MiB archive. SQLite took 1.2 ms, but an interrupted transaction could leave the database dependent on a separate rollback journal. The previous ZIP remained safe to copy on its own. We accept the extra write time and space for a second copy during a save. Revisit incremental saves if larger projects or slower disks make explicit saves disruptive.
+In the [macOS comparison](../project-file-comparison.md#full-device-flush-on-macos), saving one rename in a 553 MiB project with 64 two-input sweeps took 250 to 290 ms for ZIP and 14 to 17 ms for SQLite with a full device flush requested. An interrupted SQLite transaction could leave the database dependent on a separate rollback journal. The previous ZIP remained safe to copy on its own. We accept the extra write time and space for a second copy during a save. Revisit incremental saves if larger projects or slower disks make explicit saves disruptive.
 
 ## Version 1
 
@@ -34,4 +34,4 @@ Bound entry counts and sizes before allocation. Check lengths with overflow-safe
 
 Save a fixed project revision. Write a unique sibling temporary file, finish the ZIP directory, flush and sync the file, then atomically replace the destination. Never delete the old file first. Sync the containing directory where supported. Fail safely on filesystems without safe replacement. Cancellation or failure before replacement leaves the destination alone. If durability is uncertain after replacement, report the error and retain recovery data.
 
-[Project storage](https://github.com/ForsakenHarmony/audio-toolkit/issues/79) reports the project, revision and outcome. Only a successful save covers that revision. Later edits stay dirty. [Recovery](https://github.com/ForsakenHarmony/audio-toolkit/issues/82) protects completed recordings before analysis and subsequent edits incrementally in a separate application directory. Clear only the revisions covered by a successful save or intentional discard. A temporary ZIP is disposable.
+[Project storage](https://github.com/ForsakenHarmony/audio-toolkit/issues/79) reports the project, revision and outcome. Only a successful save covers that revision. Later edits stay dirty. [Recovery](https://github.com/ForsakenHarmony/audio-toolkit/issues/82) protects completed recordings before analysis and subsequent edits incrementally in a separate application directory. Copies can share a project identity and revision even after their edits diverge. Track recovery by editing session as well. Clear only the revisions in that session covered by a successful save or intentional discard. A temporary ZIP is disposable.

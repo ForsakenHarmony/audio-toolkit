@@ -4,7 +4,7 @@
 
 ## Results
 
-Times are medians in milliseconds over three runs. Memory columns give the highest process resident set in MiB across those runs, including the interpreter and resident arrays. File size is in MiB after the first save.
+Times are medians in milliseconds over three runs. Memory columns give the highest process resident set in MiB across those runs, including the interpreter and resident arrays. File size is in MiB after the first save. The table uses plain `fsync` with SQLite's `fullfsync` off. These runs did not request a full device flush.
 
 | Sweeps | Inputs | Format | Size | First save | Open | Rename and save | Peak save | Peak open | Peak rename |
 | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -21,7 +21,11 @@ Times are medians in milliseconds over three runs. Memory columns give the highe
 | 64 | 2 | ZIP | 553.36 | 127.3 | 89.3 | 243.4 | 575 | 574 | 575 |
 | 64 | 2 | SQLite | 554.29 | 961.4 | 202.0 | 1.2 | 724 | 664 | 573 |
 
-For 12 two-input sweeps, ZIP with Deflate level 1 reduced the file to 80.27 MiB. The first save took 1,874 ms, open took 215 ms and the rename took 1,906 ms. The repeated playback, clean simulated paths and silent intervals favor compression. Even here, saving 23.5 MiB cost almost two seconds per save.
+For 12 two-input sweeps, ZIP with Deflate level 1 reduced the file to 80.27 MiB. The first save took 1,874 ms, open took 215 ms and the rename took 1,906 ms. ZIP compresses entries independently. The simulated signals include long silent intervals. Even here, saving 23.5 MiB cost almost two seconds per save.
+
+### Full device flush on macOS
+
+I repeated the 64-sweep, two-input case three times with `F_FULLFSYNC` on each staged file and SQLite's `fullfsync=ON`. Median first saves took 229 ms for ZIP and 1,091 ms for SQLite. ZIP renames took 250 to 290 ms with a median of 256 ms. SQLite renames took 14 to 17 ms with a median of 15 ms. For comparison, the three plain `fsync` ZIP renames took 235 to 256 ms. These timings describe one disk and workload.
 
 ## How to repeat the comparison
 
