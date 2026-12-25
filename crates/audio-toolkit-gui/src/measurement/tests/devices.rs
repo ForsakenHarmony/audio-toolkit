@@ -395,7 +395,10 @@ fn rescan_keeps_the_panel_stable_and_only_shows_progress_for_slow_scans() {
     assert!(ui.debug_bounds("device-scan").is_some());
 }
 
-fn start_delayed_rescan(cx: &mut TestAppContext, window: WindowHandle<MeasurementWorkspace>) {
+pub(super) fn start_delayed_rescan(
+    cx: &mut TestAppContext,
+    window: WindowHandle<MeasurementWorkspace>,
+) {
     let delay = cx.executor().timer(std::time::Duration::from_secs(1));
     window
         .update(cx, |view, _, cx| {

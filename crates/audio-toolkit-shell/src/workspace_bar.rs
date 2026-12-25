@@ -256,7 +256,7 @@ pub trait WorkspaceHost: Host {
                 .child(
                     div().min_w_0().truncate().child(
                         self.workspace()
-                            .project()
+                            .project_label()
                             .unwrap_or("No project")
                             .to_owned(),
                     ),

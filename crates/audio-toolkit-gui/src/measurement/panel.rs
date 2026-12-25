@@ -142,13 +142,13 @@ impl MeasurementWorkspace {
         let hardware_ready = !self.audio.scanning_hardware(setup)
             && self.project.hardware_route(&self.audio.hosts).is_some();
         let can_stop = self.project.can_stop();
+        let unavailable = self.project.busy() || super::AudioAccess::in_use(cx);
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else if fake {
-            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(self.project.busy())
+            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(unavailable)
         } else {
-            action_button("capture-sweep", "Capture sweep")
-                .disabled(self.project.busy() || !hardware_ready)
+            action_button("capture-sweep", "Capture sweep").disabled(unavailable || !hardware_ready)
         }
         .on_click(cx.listener(move |this, click: &gpui::ClickEvent, _, cx| {
             // The first click swaps the action under the pointer.

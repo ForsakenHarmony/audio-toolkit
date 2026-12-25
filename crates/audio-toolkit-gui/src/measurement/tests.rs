@@ -4,6 +4,7 @@ mod history;
 mod levels;
 mod recovery;
 mod visibility;
+mod windows;
 
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
@@ -227,7 +228,7 @@ fn choosing_the_current_view_skips_an_undo_step() {
 }
 
 #[test]
-fn project_name_is_optional_and_shared_across_layouts() {
+fn project_name_is_shared_across_layouts() {
     let (cx, window, mut ui) = setup();
     let title = || cx.read(|cx| window.read(cx).unwrap().workspace.title());
 
@@ -236,7 +237,7 @@ fn project_name_is_optional_and_shared_across_layouts() {
     assert!(ui.debug_bounds("Remove layout").is_none());
     click(&mut ui, "New project…");
     ui.simulate_keystrokes("a escape");
-    assert_eq!(title(), "Measurement · Audio Toolkit");
+    assert_eq!(title(), "Untitled 1 · Measurement · Audio Toolkit");
 
     click(&mut ui, "project-menu");
     click(&mut ui, "New project…");

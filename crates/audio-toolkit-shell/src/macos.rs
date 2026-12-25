@@ -1,9 +1,5 @@
 //! Native menu commands shared by Measurement and the comparison demo.
-use crate::{
-    window::{CloseWindow, Quit},
-    workspace_bar::OpenSettings,
-    ResetLayout,
-};
+use crate::{window::Quit, workspace_bar::OpenSettings, ResetLayout};
 use audio_toolkit_ui::edit;
 use gpui::{prelude::*, App, Div, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType};
 use objc2_app_kit::NSApplication;
@@ -32,7 +28,7 @@ pub(super) fn bind_window(root: Div) -> Div {
         .on_action(|_: &FullScreen, window, _| window.toggle_fullscreen())
 }
 
-pub(super) fn install(cx: &mut App, workspace: bool) {
+pub(super) fn install(cx: &mut App, workspace: bool, file: Menu) {
     let mtm = MainThreadMarker::new().expect("GPUI runs on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     cx.on_action(move |_: &About, _| {
@@ -65,7 +61,7 @@ pub(super) fn install(cx: &mut App, workspace: bool) {
         KeyBinding::new("ctrl-cmd-f", FullScreen, None),
         KeyBinding::new("cmd-?", Help, None),
     ]);
-    cx.set_menus(menus(workspace));
+    cx.set_menus(menus(workspace, file));
     if let Some(help) = app
         .mainMenu()
         .and_then(|menu| menu.itemWithTitle(&NSString::from_str("Help")))
@@ -75,7 +71,7 @@ pub(super) fn install(cx: &mut App, workspace: bool) {
     }
 }
 
-fn menus(workspace: bool) -> Vec<Menu> {
+fn menus(workspace: bool, file: Menu) -> Vec<Menu> {
     let mut application = vec![
         MenuItem::action("About Audio Toolkit", About),
         MenuItem::separator(),
@@ -103,7 +99,7 @@ fn menus(workspace: bool) -> Vec<Menu> {
     view.push(MenuItem::action("Toggle Full Screen", FullScreen));
     vec![
         Menu::new("Audio Toolkit").items(application),
-        Menu::new("File").items([MenuItem::action("Close Window", CloseWindow)]),
+        file,
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", edit::Undo, OsAction::Undo),
             MenuItem::os_action("Redo", edit::Redo, OsAction::Redo),
@@ -136,7 +132,7 @@ mod tests {
 
     #[test]
     fn native_menu_routes_workspace_commands_through_the_standard_menus() {
-        let bar = menus(true);
+        let bar = menus(true, Menu::new("File"));
         assert_eq!(
             bar.iter()
                 .map(|menu| menu.name.as_ref())

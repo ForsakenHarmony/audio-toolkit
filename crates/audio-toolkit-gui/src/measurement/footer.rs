@@ -33,9 +33,16 @@ impl MeasurementWorkspace {
                     item.analysis_report(&name)
                 })
         });
-        let show_status = activity.is_some() || cancelled || error.is_some();
+        let owner = super::AudioAccess::other_project(cx);
+        let show_status = owner.is_some() || activity.is_some() || cancelled || error.is_some();
         let center = shell::footer_group()
             .min_w_0()
+            .when_some(owner, |row, name| {
+                row.child(shell::footer_status(
+                    "audio-owner",
+                    format!("{name} is using audio."),
+                ))
+            })
             .when_some(activity, |row, label| {
                 row.child(shell::footer_status("capture-activity", label))
             })

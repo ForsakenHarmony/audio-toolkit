@@ -1,6 +1,7 @@
 use super::{MeasurementWorkspace, View};
+use audio_toolkit_shell::title_menu::{action, Menus};
 use audio_toolkit_shell::{title_menu::AudioSetup, TitleBar, Workspace, WorkspaceHost};
-use gpui::{Context, SharedString};
+use gpui::{Context, Div, Entity, ParentElement, SharedString, Styled};
 
 impl WorkspaceHost for MeasurementWorkspace {
     fn workspace(&self) -> &Workspace<View> {
@@ -17,6 +18,19 @@ impl WorkspaceHost for MeasurementWorkspace {
 
     fn title_mut(&mut self) -> &mut TitleBar {
         &mut self.title
+    }
+
+    fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘N"
+        } else {
+            "Ctrl+N"
+        };
+        list.child(
+            action(menus, "New window", crate::NewWindow)
+                .justify_between()
+                .child(audio_toolkit_shell::keycap(shortcut)),
+        )
     }
 
     fn project_history(&self) -> audio_toolkit_tiling::HistoryState {

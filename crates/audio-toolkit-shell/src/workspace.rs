@@ -16,6 +16,7 @@ pub fn controls_divider(viewport: Viewport, bounds: Rect) -> f32 {
 
 pub struct Workspace<P: Pane> {
     project: Option<String>,
+    placeholder: Option<String>,
     tabs: Vec<Tab<P>>,
     selected: usize,
     next_id: usize,
@@ -64,11 +65,21 @@ impl<P: Pane> Workspace<P> {
         assert!(!tabs.is_empty(), "a workspace needs an initial layout");
         Self {
             project: project.map(str::to_owned),
+            placeholder: None,
             next_id: tabs.len(),
             previous_layout_edit: 0,
             tabs,
             selected: 0,
         }
+    }
+
+    pub fn with_project_placeholder(mut self, name: String) -> Self {
+        self.placeholder = Some(name);
+        self
+    }
+
+    pub fn project_label(&self) -> Option<&str> {
+        self.project().or(self.placeholder.as_deref())
     }
 
     pub fn project(&self) -> Option<&str> {
@@ -100,7 +111,7 @@ impl<P: Pane> Workspace<P> {
     }
 
     pub fn title(&self) -> String {
-        match self.project() {
+        match self.project_label() {
             Some(project) => format!("{project} · {} · Audio Toolkit", self.name()),
             None => format!("{} · Audio Toolkit", self.name()),
         }
