@@ -1,7 +1,8 @@
 use super::MeasurementWorkspace;
-use crate::capture::{Analysis, Row};
+use crate::capture::Analysis;
 use audio_toolkit_analysis::{write_frd, Measurement};
-use gpui::{actions, AppContext, Context, PromptLevel, Window};
+use futures_util::FutureExt;
+use gpui::{actions, App, Context, PromptLevel, Task, Window};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ impl MeasurementWorkspace {
         let &[id] = self.project.selected_ids() else {
             return None;
         };
-        if self.project.busy() || self.cursor() != Row::Sweep(id) {
+        if self.project.busy() {
             return None;
         }
         match &self.project.sweep(id).analysis {
@@ -37,18 +38,36 @@ impl MeasurementWorkspace {
         let filename = format!("Sweep {}.frd", id + 1);
         let directory = std::env::home_dir().unwrap_or_default();
         let destination = cx.prompt_for_new_path(&directory, Some(&filename));
-        cx.spawn_in(window, async move |_, cx| {
-            let result = match destination.await {
-                Ok(Ok(Some(path))) => {
-                    cx.background_spawn(async move {
+        let executor = cx.background_executor().clone();
+        let export = destination
+            .map(move |choice| {
+                match choice {
+                    Ok(Ok(Some(path))) => executor.spawn(async move {
                         save_frd(&path, &name, &measurement)
                             .map_err(|error| format!("{}\n{error}", path.display()))
-                    })
-                    .await
+                    }),
+                    Ok(Ok(None)) | Err(_) => Task::ready(Ok(())),
+                    Ok(Err(error)) => Task::ready(Err(error.to_string())),
                 }
-                Ok(Ok(None)) | Err(_) => return,
-                Ok(Err(error)) => Err(error.to_string()),
-            };
+                .shared()
+            })
+            .shared();
+
+        // The last window may already be gone. Join only accepted writes here
+        // because GPUI limits asynchronous shutdown handlers to 200 ms.
+        let pending = export.clone();
+        let guard = App::on_app_quit(cx, move |cx| {
+            if let Some(write) = pending.clone().now_or_never() {
+                if let Err(error) = cx.foreground_executor().block_on(write) {
+                    eprintln!("Could not export FRD during shutdown\n{error}");
+                }
+            }
+            std::future::ready(())
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            let write = export.await;
+            let result = write.await;
+            drop(guard);
             if let Err(error) = result {
                 let _ = cx
                     .prompt(
@@ -65,12 +84,43 @@ impl MeasurementWorkspace {
 }
 
 fn save_frd(path: &Path, name: &str, measurement: &Measurement) -> io::Result<()> {
-    let mut file = NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    let directory = path.parent().unwrap_or(Path::new("."));
+    #[cfg(unix)]
+    let (mut file, permissions) = export_file(directory, path)?;
+    #[cfg(not(unix))]
+    let mut file = NamedTempFile::new_in(directory)?;
     {
         let mut writer = BufWriter::new(file.as_file_mut());
         write_frd(&mut writer, name, measurement.transfer_function())?;
         writer.flush()?;
     }
+    #[cfg(unix)]
+    if let Some(permissions) = permissions {
+        file.as_file().set_permissions(permissions)?;
+    }
     file.persist(path)?;
     Ok(())
+}
+
+#[cfg(unix)]
+fn export_file(
+    directory: &Path,
+    path: &Path,
+) -> io::Result<(NamedTempFile, Option<std::fs::Permissions>)> {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt;
+
+    match path.metadata() {
+        Ok(metadata) => {
+            let file = NamedTempFile::new_in(directory)?;
+            let mode = metadata.permissions().mode() & 0o777;
+            Ok((file, Some(Permissions::from_mode(mode))))
+        }
+        // Let the umask set the mode just as it would for a new regular file.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => tempfile::Builder::new()
+            .permissions(Permissions::from_mode(0o666))
+            .tempfile_in(directory)
+            .map(|file| (file, None)),
+        Err(error) => Err(error),
+    }
 }

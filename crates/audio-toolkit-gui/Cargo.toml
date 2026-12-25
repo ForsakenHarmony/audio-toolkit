@@ -18,6 +18,7 @@ audio-toolkit-tiling.workspace = true
 audio-toolkit-ui.workspace = true
 audio-toolkit-shell.workspace = true
 audio-toolkit-theme.workspace = true
+futures-util = "0.3"
 gpui.workspace = true
 tempfile = "3"
 

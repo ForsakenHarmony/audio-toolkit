@@ -48,6 +48,7 @@ fn exports_the_selected_sweep_from_both_menus_regardless_of_plot_settings() {
     ui.simulate_keystrokes("end enter");
     click(&mut ui, "sweep-2");
     click(&mut ui, "eye-2");
+    click(&mut ui, "Measurements");
     click(&mut ui, "actions-project");
     click(&mut ui, "Close tile");
     click(&mut ui, "project-menu");
@@ -116,4 +117,57 @@ fn export_requires_one_analyzed_sweep_and_an_idle_workspace() {
     finish_capture(&cx);
     assert!(ui.debug_bounds("analysis-error").is_some());
     unavailable(&mut ui);
+}
+
+#[test]
+fn quitting_immediately_after_choosing_a_destination_finishes_the_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loopback.frd");
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "project-menu");
+    click(&mut ui, "Export selected FRD…");
+
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    // Quit before the executor gets another turn to write the response.
+    cx.quit();
+
+    let response = fs::read_to_string(path).unwrap();
+    assert!(response.starts_with("* Measurement: Sweep 1\n"));
+    assert!(response.lines().last().unwrap().starts_with("19999."));
+}
+
+#[cfg(unix)]
+#[test]
+fn export_respects_the_umask_for_new_files_and_keeps_existing_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.frd");
+    let ordinary = dir.path().join("ordinary");
+    fs::write(&ordinary, "").unwrap();
+    let permissions =
+        |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    let mut export = || {
+        click(&mut ui, "project-menu");
+        click(&mut ui, "Export selected FRD…");
+        cx.simulate_new_path_selection(|_| Some(path.clone()));
+        cx.run_until_parked();
+    };
+
+    export();
+    assert_eq!(permissions(&path), permissions(&ordinary));
+
+    fs::write(&path, "old response").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).unwrap();
+    export();
+
+    assert_eq!(permissions(&path), 0o660);
+    assert!(fs::read_to_string(path)
+        .unwrap()
+        .starts_with("* Measurement: Sweep 1\n"));
 }

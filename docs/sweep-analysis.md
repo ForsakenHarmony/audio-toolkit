@@ -63,6 +63,8 @@ open **Tools → Calculator**, drop the file into **A responses** and select
 **Scale, Delay, Invert A**. Leave scale and delay at zero, clear **Linear input mag.**
 and **Invert**, select **No smoothing** and enable **Show phase**.
 VituixCAD 2.0.130.0 drew identical graphs with and without the three comments.
+After removing the 1,280 Hz row, the graph also matched with and without
+the final `* Omitted bins: 1` comment and headers.
 At 80 Hz, 1 kHz and 10 kHz the graph showed about −6, 0 and +6 dB
 with phases of 0°, −90° and +90° respectively.
 
