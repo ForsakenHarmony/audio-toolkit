@@ -38,10 +38,13 @@ impl MeasurementWorkspace {
         let center = shell::footer_group()
             .min_w_0()
             .when_some(owner, |row, name| {
-                row.child(shell::footer_status(
-                    "audio-owner",
-                    format!("{name} is using audio."),
-                ))
+                let label = format!("Audio in use by {name}");
+                row.child(
+                    shell::footer_status("audio-owner", label.clone())
+                        .max_w(ui(if error.is_some() { 160. } else { 300. }))
+                        .id("owner-tooltip")
+                        .tooltip(audio_toolkit_ui::tooltip("audio-owner", label)),
+                )
             })
             .when_some(activity, |row, label| {
                 row.child(shell::footer_status("capture-activity", label))

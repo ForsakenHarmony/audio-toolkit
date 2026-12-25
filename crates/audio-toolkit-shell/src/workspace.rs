@@ -16,7 +16,7 @@ pub fn controls_divider(viewport: Viewport, bounds: Rect) -> f32 {
 
 pub struct Workspace<P: Pane> {
     project: Option<String>,
-    placeholder: Option<String>,
+    project_label: Option<String>,
     tabs: Vec<Tab<P>>,
     selected: usize,
     next_id: usize,
@@ -65,7 +65,7 @@ impl<P: Pane> Workspace<P> {
         assert!(!tabs.is_empty(), "a workspace needs an initial layout");
         Self {
             project: project.map(str::to_owned),
-            placeholder: None,
+            project_label: None,
             next_id: tabs.len(),
             previous_layout_edit: 0,
             tabs,
@@ -73,13 +73,13 @@ impl<P: Pane> Workspace<P> {
         }
     }
 
-    pub fn with_project_placeholder(mut self, name: String) -> Self {
-        self.placeholder = Some(name);
-        self
+    /// The window can distinguish projects that share the same editable name.
+    pub fn set_project_label(&mut self, label: String) {
+        self.project_label = Some(label);
     }
 
     pub fn project_label(&self) -> Option<&str> {
-        self.project().or(self.placeholder.as_deref())
+        self.project_label.as_deref().or(self.project())
     }
 
     pub fn project(&self) -> Option<&str> {

@@ -20,6 +20,14 @@ impl WorkspaceHost for MeasurementWorkspace {
         &mut self.title
     }
 
+    fn project_renamed(&mut self, cx: &mut Context<Self>) {
+        if let Some(name) = self.workspace.project() {
+            let id = cx.entity_id();
+            let label = cx.global_mut::<crate::ProjectWindows>().label(id, name);
+            self.workspace.set_project_label(label);
+        }
+    }
+
     fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {
         let shortcut = if cfg!(target_os = "macos") {
             "⌘N"

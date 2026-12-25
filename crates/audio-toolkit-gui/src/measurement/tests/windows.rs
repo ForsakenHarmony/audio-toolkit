@@ -134,12 +134,12 @@ fn the_footer_names_the_audio_owner_even_without_a_capture_panel() {
     click(&mut second, "Close tile");
 
     first.simulate_keystrokes("c");
-    assert!(second.debug_bounds("Untitled 1 is using audio.").is_some());
+    assert!(second.debug_bounds("Audio in use by Untitled 1").is_some());
 
     click(&mut first, "project-menu");
     click(&mut first, "New project…");
     first.simulate_keystrokes("l a b enter");
-    assert!(second.debug_bounds("lab is using audio.").is_some());
+    assert!(second.debug_bounds("Audio in use by lab").is_some());
 
     finish_capture(&cx);
     assert!(second.debug_bounds("audio-owner").is_none());
@@ -163,7 +163,7 @@ fn new_window_opens_one_empty_project_and_leaves_the_current_one_intact() {
         second.window_title().unwrap(),
         "Untitled 2 · Measurement · Audio Toolkit"
     );
-    assert!(second.debug_bounds("lab is using audio.").is_some());
+    assert!(second.debug_bounds("Audio in use by lab").is_some());
     assert!(second.debug_bounds("empty-measurement").is_some());
 
     second.simulate_keystrokes(if cfg!(target_os = "macos") {
@@ -176,4 +176,154 @@ fn new_window_opens_one_empty_project_and_leaves_the_current_one_intact() {
     finish_capture(&cx);
     assert!(first.debug_bounds("sweep-1").is_some());
     assert!(second.debug_bounds("sweep-1").is_none());
+}
+
+#[test]
+fn dragging_a_sweep_cannot_move_a_matching_sweep_in_another_project() {
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    for ui in [&mut first, &mut second] {
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut second, "sweep-1");
+    second.simulate_keystrokes("m end enter n e a r enter");
+    click(&mut second, "sweep-1");
+    let target = second.debug_bounds("Measurements").unwrap().center();
+
+    folders::begin_drag(&mut first, "sweep-1");
+    assert!(first.debug_bounds("drop-new-folder").is_some());
+    second.simulate_mouse_move(target, gpui::MouseButton::Left, Default::default());
+    second.simulate_mouse_up(target, gpui::MouseButton::Left, Default::default());
+
+    assert!(first.debug_bounds("drop-new-folder").is_none());
+    assert!(
+        second.debug_bounds("near").unwrap().top() < second.debug_bounds("sweep-1").unwrap().top()
+    );
+}
+
+#[test]
+fn duplicate_names_still_identify_the_project_using_audio() {
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    for ui in [&mut first, &mut second] {
+        click(ui, "project-menu");
+        click(ui, "New project…");
+        ui.simulate_keystrokes("l a b enter");
+    }
+
+    second.simulate_keystrokes("c");
+
+    assert_ne!(first.window_title(), second.window_title());
+    assert!(first.debug_bounds("Audio in use by lab (2)").is_some());
+}
+
+#[test]
+fn closing_during_stream_teardown_holds_audio_until_the_recording_arrives() {
+    let (mut cx, owner, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    let project = owner.root(&mut cx).unwrap();
+    click(&mut first, "capture-sweep");
+
+    crate::capture::on_fake_stream_close(move || {
+        first.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(first.debug_bounds("Finishing").is_some());
+        assert!(!first.simulate_close());
+        second.simulate_keystrokes("c");
+        assert!(second.debug_bounds("Audio in use by Untitled 1").is_some());
+        assert!(second.debug_bounds("stop-sweep").is_none());
+    });
+    finish_capture(&cx);
+
+    assert_eq!(cx.read(|cx| project.read(cx).project.sweeps().len()), 1);
+    assert!(cx.read(|cx| owner.read(cx).is_err()));
+    let mut remaining = VisualTestContext::from_window(cx.windows()[0], &cx);
+    click(&mut remaining, "capture-sweep");
+    assert!(remaining.debug_bounds("stop-sweep").is_some());
+}
+
+#[test]
+fn escape_stops_the_local_sweep_during_a_drag_in_another_project() {
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut second, "capture-sweep");
+    folders::begin_drag(&mut first, "sweep-1");
+
+    second.simulate_keystrokes("escape");
+
+    assert!(second.debug_bounds("Stopping").is_some());
+    assert!(first.debug_bounds("drop-new-folder").is_some());
+    first.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+    finish_capture(&cx);
+    second.simulate_keystrokes("c");
+    assert!(second.debug_bounds("stop-sweep").is_some());
+}
+
+#[test]
+fn hardware_capture_waits_for_a_scan_even_if_its_window_closes() {
+    let (mut cx, owner, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    devices::select_hardware(&cx, &mut second);
+    devices::start_delayed_rescan(&mut cx, owner);
+
+    first.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+    click(&mut second, "capture-sweep");
+    assert!(second.debug_bounds("stop-sweep").is_none());
+
+    finish_capture(&cx);
+    click(&mut second, "capture-sweep");
+    assert!(second.debug_bounds("stop-sweep").is_some());
+}
+
+#[test]
+fn opening_audio_setup_during_hardware_capture_defers_discovery() {
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    devices::select_hardware(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+
+    click(&mut second, "audio-device");
+    click(&mut second, "rescan");
+    click(&mut second, "audio-host");
+    assert!(second.debug_bounds("audio-host-option-1").is_none());
+    second.simulate_keystrokes("escape");
+
+    finish_capture(&cx);
+    click(&mut second, "audio-host");
+    assert!(second.debug_bounds("audio-host-option-1").is_some());
+}
+
+#[test]
+fn a_long_owner_label_leaves_room_for_the_local_capture_error() {
+    let (mut cx, original, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    cx.simulate_window_resize(original.into(), size(px(667.), px(407.)));
+    original
+        .update(&mut cx, |view, _, _| {
+            view.project.next_input = crate::capture::FakeInput::StreamFailure
+        })
+        .unwrap();
+    first.simulate_keystrokes("c");
+    finish_capture(&cx);
+    let error = first.debug_bounds("capture-error").unwrap();
+    click(&mut second, "project-menu");
+    click(&mut second, "New project…");
+    second.simulate_keystrokes(&format!("{}enter", "w ".repeat(40)));
+
+    second.simulate_keystrokes("c");
+
+    let owner = first.debug_bounds("audio-owner").unwrap();
+    let current = first.debug_bounds("capture-error").unwrap();
+    assert!(owner.right() < current.left());
+    assert_eq!(error.size.width, current.size.width);
 }

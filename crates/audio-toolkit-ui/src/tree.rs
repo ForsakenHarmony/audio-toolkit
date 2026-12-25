@@ -278,7 +278,10 @@ impl RenderOnce for SelectionTree {
             }
         });
         let drag_scroll = scroll.clone();
-        let tree = tree.on_drag_move::<TreeDrag>(move |event, window, _| {
+        let tree = tree.on_drag_move::<TreeDrag>(move |event, window, cx| {
+            if !TreeDrag::active_in(window, cx) {
+                return;
+            }
             let bounds = event.bounds;
             let position = event.event.position;
             if !bounds.contains(&position) {

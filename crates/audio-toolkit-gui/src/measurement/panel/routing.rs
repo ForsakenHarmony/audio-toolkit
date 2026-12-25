@@ -48,7 +48,7 @@ impl MeasurementWorkspace {
                 let output = d.output.map(|i| &host.devices[i]);
                 let rate = setup.rate_hz();
                 let status = match (input, output) {
-                    _ if self.audio.scanning_hardware(setup) => {
+                    _ if super::super::AudioAccess::scanning_hardware(setup, cx) => {
                         Some(div().child("Scanning audio devices…"))
                     }
                     (Some(_), Some(_)) => self.route_error("route-unavailable"),

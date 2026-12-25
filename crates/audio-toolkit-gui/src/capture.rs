@@ -15,7 +15,7 @@ use audio_toolkit_measurement::{
 use std::sync::Arc;
 
 #[cfg(test)]
-pub use fake::FakeInput;
+pub use fake::{on_fake_stream_close, FakeInput};
 pub use folders::{FolderId, Row};
 pub use report::Report;
 pub use setup::{Devices, Hardware, Setup};

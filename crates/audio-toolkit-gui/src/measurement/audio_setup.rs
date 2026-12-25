@@ -4,7 +4,7 @@ mod routing;
 #[cfg(test)]
 mod tests;
 
-use super::MeasurementWorkspace;
+use super::{AudioAccess, MeasurementWorkspace};
 use crate::capture::{Devices, Hardware, Setup};
 #[cfg(not(test))]
 use audio_toolkit_cpal::devices::discover;
@@ -29,20 +29,16 @@ pub(super) struct Discovery {
 enum ScanResult {
     #[default]
     Idle,
+    Deferred,
     Complete,
     Failed(String),
 }
 
 struct PendingScan {
-    _task: Task<()>,
     progress_delay: Option<Task<()>>,
 }
 
 impl Discovery {
-    pub(super) fn scanning_hardware(&self, setup: Setup) -> bool {
-        self.pending.is_some() && matches!(setup.devices, Devices::Hardware(_))
-    }
-
     pub(super) fn missing_host_message(&self) -> &'static str {
         match self.result {
             ScanResult::Failed(_) => "Device scan failed. Retry in Audio setup.",
@@ -81,11 +77,23 @@ impl MeasurementWorkspace {
         format!("{name} · {}", Setup::RATES[setup.rate].0).into()
     }
 
+    pub(super) fn audio_access_changed(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.audio.result, ScanResult::Deferred) && AudioAccess::can_scan(cx) {
+            self.audio.result = ScanResult::Idle;
+            self.refresh(discover(), cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn ensure_discovered(&mut self, cx: &mut Context<Self>) {
         self.dropdown = None;
         self.audio.menu = None;
         if matches!(self.audio.result, ScanResult::Idle) {
-            self.refresh(discover(), cx);
+            if AudioAccess::can_scan(cx) {
+                self.refresh(discover(), cx);
+            } else {
+                self.audio.result = ScanResult::Deferred;
+            }
         }
     }
 
@@ -94,11 +102,12 @@ impl MeasurementWorkspace {
         discovery: impl Future<Output = io::Result<Vec<Host>>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        if self.audio.pending.is_some() {
+        if self.audio.pending.is_some() || !AudioAccess::can_scan(cx) {
             return;
         }
         self.audio.menu = None;
         self.project.confirm_pipewire(None);
+        AudioAccess::scan_started(cx);
         let scan = cx.background_spawn(discovery);
 
         // Start immediately, but don't flash a busy state for a fast probe.
@@ -112,8 +121,10 @@ impl MeasurementWorkspace {
                 }
             });
         });
-        let task = cx.spawn(async move |this, cx| {
+        // The driver can keep probing after its window closes.
+        cx.spawn(async move |this, cx| {
             let result = scan.await;
+            cx.update(AudioAccess::scan_finished);
             let _ = this.update(cx, |this, cx| {
                 // Replace the snapshot and invalidate indices in the same frame.
                 this.audio.pending = None;
@@ -150,9 +161,9 @@ impl MeasurementWorkspace {
                 };
                 cx.notify();
             });
-        });
+        })
+        .detach();
         self.audio.pending = Some(PendingScan {
-            _task: task,
             progress_delay: Some(progress_delay),
         });
         cx.notify();
@@ -199,7 +210,7 @@ impl MeasurementWorkspace {
                 button.debug_selector(|| "device-scan".into())
             })
             .w(ui(76.))
-            .disabled(scanning || self.project.busy())
+            .disabled(scanning || self.project.busy() || !AudioAccess::can_scan(cx))
             .on_click(cx.listener(|this, _, _, cx| this.refresh(discover(), cx)));
         AudioSetup {
             fields: self.setup_controls(setup, form, cx),

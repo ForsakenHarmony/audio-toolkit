@@ -139,10 +139,10 @@ impl MeasurementWorkspace {
                 }
             });
 
-        let hardware_ready = !self.audio.scanning_hardware(setup)
+        let hardware_ready = !super::AudioAccess::scanning_hardware(setup, cx)
             && self.project.hardware_route(&self.audio.hosts).is_some();
         let can_stop = self.project.can_stop();
-        let unavailable = self.project.busy() || super::AudioAccess::in_use(cx);
+        let unavailable = self.project.busy() || super::AudioAccess::unavailable(setup, cx);
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else if fake {

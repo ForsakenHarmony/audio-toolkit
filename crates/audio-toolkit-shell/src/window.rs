@@ -142,7 +142,17 @@ pub fn open_window<V: Render + 'static>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    let bounds = Bounds::centered(None, default_window_size(), cx);
+    // GPUI cascades from the active window. macOS can report no main window
+    // even with projects open, so offset the centered fallback as well.
+    let window_bounds = cx.active_window().is_none().then(|| {
+        let mut bounds = Bounds::centered(None, default_window_size(), cx);
+        if let Some(display) = cx.primary_display() {
+            let margin = bounds.origin - display.visible_bounds().origin;
+            let offset = px(25. * cx.windows().len() as f32);
+            bounds.origin += point(offset, offset).min(&margin);
+        }
+        WindowBounds::Windowed(bounds)
+    });
 
     let opening = cx.open_window(
         WindowOptions {
@@ -158,7 +168,7 @@ pub fn open_window<V: Render + 'static>(
             } else {
                 None
             },
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds,
             window_min_size: Some(minimum_window_size()),
             ..Default::default()
         },

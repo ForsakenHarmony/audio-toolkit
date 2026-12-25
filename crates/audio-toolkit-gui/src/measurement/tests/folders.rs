@@ -54,7 +54,7 @@ fn right_click(ui: &mut VisualTestContext, selector: &'static str) {
     ui.simulate_mouse_up(pos, gpui::MouseButton::Right, Default::default());
 }
 
-fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static str) {
+pub(super) fn begin_drag(ui: &mut VisualTestContext, source: &'static str) {
     let start = ui.debug_bounds(source).unwrap().center();
     ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
     ui.simulate_mouse_move(
@@ -62,6 +62,10 @@ fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static st
         gpui::MouseButton::Left,
         Default::default(),
     );
+}
+
+fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static str) {
+    begin_drag(ui, source);
     let end = ui
         .debug_bounds(target)
         .unwrap_or_else(|| panic!("missing {target}"))

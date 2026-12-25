@@ -95,6 +95,8 @@ pub trait WorkspaceHost: Host {
     fn undo_project(&mut self) {}
     fn redo_project(&mut self) {}
 
+    fn project_renamed(&mut self, _cx: &mut Context<Self>) {}
+
     fn project_commands(&self, list: Div, _menus: &Entity<Menus>) -> Div {
         list
     }
@@ -395,8 +397,12 @@ trait BarInteractions: WorkspaceHost {
             if cancel {
                 self.workspace_mut().cancel_rename(edit.target);
             } else {
+                let project = edit.target == Rename::Project;
                 self.workspace_mut()
                     .rename(edit.target, edit.input.read(cx).text());
+                if project {
+                    self.project_renamed(cx);
+                }
             }
             self.layout_changed(window, cx);
         }

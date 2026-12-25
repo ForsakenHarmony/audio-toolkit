@@ -3,7 +3,7 @@ mod fixtures;
 #[cfg(test)]
 pub(super) use fixtures::cable_failure;
 #[cfg(test)]
-pub use fixtures::FakeInput;
+pub use fixtures::{on_fake_stream_close, FakeInput};
 
 use std::{
     sync::Arc,
@@ -105,6 +105,8 @@ impl Job {
             inner: self.backend,
             #[cfg(test)]
             reported: None,
+            #[cfg(test)]
+            _close: None,
             deadline: Instant::now(),
             wait,
             #[cfg(test)]
@@ -118,6 +120,8 @@ struct Paced<T, F> {
     inner: T,
     #[cfg(test)]
     reported: Option<DuplexInfo>,
+    #[cfg(test)]
+    _close: Option<fixtures::StreamClose>,
     deadline: Instant,
     wait: F,
     #[cfg(test)]
@@ -147,6 +151,8 @@ impl<F: Fn(Duration) + Copy> DuplexBackend for Paced<FakeBackend, F> {
                 }),
                 _ => None,
             },
+            #[cfg(test)]
+            _close: Some(fixtures::StreamClose),
             inner,
             deadline: self.deadline,
             wait: self.wait,

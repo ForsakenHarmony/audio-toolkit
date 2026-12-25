@@ -18,7 +18,7 @@ use audio_toolkit_audio_ui::{LevelMeters, CLIPPING_TOOLTIP};
 use audio_toolkit_measurement::Progress;
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
 use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
-use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
+use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag, TreeDrag};
 use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyDownEvent, Window};
 use pane::View;
 
@@ -43,14 +43,22 @@ pub(crate) struct MeasurementWorkspace {
 impl MeasurementWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::init(cx);
+        let id = cx.entity_id();
         let windows = cx.global_mut::<crate::ProjectWindows>();
         windows.count += 1;
-        let name = format!("Untitled {}", windows.count);
-        cx.observe_global::<AudioAccess>(|_, cx| cx.notify())
+        let name = windows.label(id, &format!("Untitled {}", windows.count));
+        cx.on_release(move |_, cx| {
+            cx.global_mut::<crate::ProjectWindows>().labels.remove(&id);
+        })
+        .detach();
+        cx.observe_global::<crate::ProjectWindows>(|_, cx| cx.notify())
+            .detach();
+        cx.default_global::<AudioAccess>();
+        cx.observe_global::<AudioAccess>(Self::audio_access_changed)
             .detach();
 
-        let workspace =
-            Workspace::new(None, [("Measurement", pane::layout())]).with_project_placeholder(name);
+        let mut workspace = Workspace::new(None, [("Measurement", pane::layout())]);
+        workspace.set_project_label(name);
         window.set_window_title(&workspace.title());
         let focus = shell::workspace_focus(window, cx);
 
@@ -75,6 +83,9 @@ impl MeasurementWorkspace {
     }
 
     fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if TreeDrag::active_in(window, cx) {
+            cx.stop_active_drag(window);
+        }
         if self.project.capture_progress().is_none() {
             return true;
         }
@@ -92,12 +103,12 @@ impl MeasurementWorkspace {
                 && !event.keystroke.modifiers.modified()
                 && self.drag.is_none()
                 && !self.tiling().dragging()
-                && !cx.has_active_drag() =>
+                && !TreeDrag::active_in(window, cx) =>
             {
                 self.capture(cx);
             }
             "escape" if !event.is_held => {
-                if cx.stop_active_drag(window) {
+                if TreeDrag::active_in(window, cx) && cx.stop_active_drag(window) {
                     cx.notify();
                 } else if let Some(drag) = self.drag.take() {
                     self.set_level(drag.original());
@@ -124,10 +135,9 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
-        if self.audio.scanning_hardware(self.project.setup()) {
-            return;
-        }
-        let Some(job) = AudioAccess::start(cx, || self.project.start(&self.audio.hosts)) else {
+        let Some(job) = AudioAccess::start(self.project.setup(), cx, || {
+            self.project.start(&self.audio.hosts)
+        }) else {
             return;
         };
         self.meters.update(cx, |meters, cx| meters.reset(cx));
