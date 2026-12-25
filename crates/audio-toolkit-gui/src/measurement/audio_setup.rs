@@ -115,7 +115,7 @@ impl MeasurementWorkspace {
         AudioAccess::scan_started(cx);
         let scan = cx.background_spawn(discovery);
 
-        // Start immediately, but don't flash a busy state for a fast probe.
+        // Disable Rescan immediately, but only show “Scanning…” for slow probes.
         let delay = cx.background_executor().timer(Duration::from_millis(200));
         let progress_delay = cx.spawn(async move |this, cx| {
             delay.await;
@@ -284,13 +284,15 @@ impl MeasurementWorkspace {
         panel = panel.child(settings);
         match &self.audio.result {
             ScanResult::Deferred => {
+                let message = "Waiting to scan audio devices…";
                 return panel.child(
                     div()
                         .id("device-scan-waiting")
                         .debug_selector(|| "device-scan-waiting".into())
                         .role(gpui::Role::Status)
-                        .child("Waiting to scan audio devices…"),
-                )
+                        .aria_label(message)
+                        .child(message),
+                );
             }
             ScanResult::Failed(error) => {
                 return panel.child(

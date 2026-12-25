@@ -34,6 +34,8 @@ impl MeasurementWorkspace {
                 })
         });
         let owner = super::AudioAccess::other_project(cx);
+        // The tile header and title bar already show the active pane and device.
+        let crowded = owner.is_some() && error.is_some() && (cancelled || retry);
         let show_status = owner.is_some() || activity.is_some() || cancelled || error.is_some();
         let center = shell::footer_group()
             .min_w_0()
@@ -115,11 +117,13 @@ impl MeasurementWorkspace {
                     "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
                 ))
             })
-            .child(if fake { "Fake audio" } else { "Hardware" });
+            .when(!crowded, |row| {
+                row.child(if fake { "Fake audio" } else { "Hardware" })
+            });
 
         // Equal side columns center the result until the controls need more room.
         shell::footer()
-            .child(left.flex_1())
+            .when(!crowded, |row| row.child(left.flex_1()))
             .when(show_status, |row| row.child(center))
             .child(right.flex_1())
     }

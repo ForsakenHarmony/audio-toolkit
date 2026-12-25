@@ -24,6 +24,8 @@ Only one window can scan devices at a time. During a scan or a hardware sweep, *
 
 A scan runs on a dedicated thread. You can close its window without waiting for the driver. If the driver stops responding, hardware sweeps and further scans stay blocked in all windows until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep.
 
+If you close the recording window or quit during a sweep, Audio Toolkit waits for the audio stream to close. A driver that stops responding during shutdown can keep the window open and delay Quit.
+
 ## Native PipeWire on Linux
 
 Linux builds link both ALSA and the [PipeWire client library](https://docs.rs/crate/cpal/0.18.2) (0.3.53 or newer). Install the [build dependencies](../README.md#run) and keep both runtime libraries installed. Native discovery needs a running PipeWire server with audio nodes accessible to your user. After starting the server, choose **Rescan**. If discovery fails, you can still choose **ALSA** and inspect direct `hw` devices. Audio Toolkit never switches hosts for you or probes the ALSA `pipewire` plugin.

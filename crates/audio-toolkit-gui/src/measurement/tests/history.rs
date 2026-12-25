@@ -263,7 +263,7 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
 
 #[test]
 fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden() {
-    let (cx, window, mut ui) = setup();
+    let (mut cx, window, mut ui) = setup();
     ui.simulate_accessibility_activation();
     click(&mut ui, "actions-inspector");
     click(&mut ui, "Close tile");
@@ -308,6 +308,20 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     assert!(enlarged.right() < calibration.left());
     assert!(enlarged.size.width > guidance.size.width);
 
+    let other = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
+    let mut second = VisualTestContext::from_window(other.into(), &cx);
+    second.simulate_keystrokes("c");
+
+    let owner = ui.debug_bounds("audio-owner").unwrap();
+    let cancellation = ui.debug_bounds("Sweep cancelled").unwrap();
+    let error = ui.debug_bounds("capture-error").unwrap();
+    assert!(owner.right() < cancellation.left());
+    assert!(cancellation.right() < error.left());
+    assert!(error.right() < ui.debug_bounds("calibration").unwrap().left());
+    assert_eq!(cancellation.size.width, stopped.size.width);
+    assert_eq!(error.size.width, enlarged.size.width);
+
+    finish_capture(&cx);
     cx.simulate_window_resize(window.into(), shell::default_window_size());
     cx.run_until_parked();
     let wide = ui.debug_bounds("capture-error").unwrap();

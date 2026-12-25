@@ -133,6 +133,7 @@ fn the_footer_names_the_audio_owner_even_without_a_capture_panel() {
     let (mut cx, _, mut first) = setup();
     let other = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
     let mut second = VisualTestContext::from_window(other.into(), &cx);
+    second.simulate_accessibility_activation();
     click(&mut second, "actions-capture");
     click(&mut second, "Close tile");
 
@@ -143,6 +144,8 @@ fn the_footer_names_the_audio_owner_even_without_a_capture_panel() {
     click(&mut first, "New project…");
     first.simulate_keystrokes("l a b enter");
     assert!(second.debug_bounds("Audio in use by lab").is_some());
+    let tree = second.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("Audio in use by lab"));
 
     finish_capture(&cx);
     assert!(second.debug_bounds("audio-owner").is_none());
@@ -323,6 +326,7 @@ fn open_setup_while_hardware_is_busy(ui: &mut VisualTestContext) {
 fn initial_discovery_waits_for_another_projects_rescan() {
     let (mut cx, owner, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
+    second.simulate_accessibility_activation();
     devices::start_delayed_rescan(&mut cx, owner);
 
     open_setup_while_hardware_is_busy(&mut second);
@@ -332,6 +336,8 @@ fn initial_discovery_waits_for_another_projects_rescan() {
         "ctrl-w"
     });
     assert!(second.debug_bounds("device-scan-waiting").is_some());
+    let tree = second.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("Waiting to scan audio devices…"));
     click(&mut second, "project-rate");
     finish_capture(&cx);
 
