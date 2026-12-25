@@ -261,6 +261,8 @@ fn duplicate_folder_name_keeps_the_pending_move_open_for_correction() {
     assert!(ui.debug_bounds("project-editor").is_some());
     assert!(ui.debug_bounds("folder-name-error").is_some());
 
+    click(&mut ui, "Measurements");
+    assert!(ui.debug_bounds("folder-name-error").is_some());
     ui.simulate_keystrokes("secondary-a n e a r enter");
     cx.read(|cx| {
         let p = &window.read(cx).unwrap().project;
@@ -287,4 +289,78 @@ fn the_menu_and_space_hide_a_mixed_selection_then_show_all_selected_traces() {
     press_space(&mut ui);
     assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
     assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+}
+
+#[test]
+fn long_names_stay_inside_the_project_tile_while_editing() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("f2");
+    ui.simulate_input(&"w".repeat(56));
+
+    for (width, height) in [(1000., 610.), (1440., 900.)] {
+        cx.simulate_window_resize(window.into(), size(px(width), px(height)));
+        cx.run_until_parked();
+        let tile = ui.debug_bounds("pane-project").unwrap();
+        let editor = ui.debug_bounds("project-editor").unwrap();
+        assert!(
+            editor.right() <= tile.right(),
+            "{editor:?} exceeds {tile:?}"
+        );
+    }
+    ui.simulate_keystrokes("end x enter");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.label(0)),
+        format!("#1 {}x", "w".repeat(56))
+    );
+}
+
+#[test]
+fn collapsing_an_unrelated_folder_preserves_the_group_for_dragging() {
+    let (cx, window, mut ui) = setup();
+    for _ in 0..2 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    right_click(&mut ui, "Measurements");
+    click(&mut ui, "New folder…");
+    ui.simulate_keystrokes("n e a r enter");
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("shift-up");
+
+    click(&mut ui, "near");
+    drag_to(&mut ui, "sweep-1", "near");
+
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert!(p.sweeps().iter().all(|s| p.folder(s.folder).name == "near"));
+    });
+}
+
+#[test]
+fn retry_after_solo_reveals_the_new_trace_and_keyboard_navigation_preserves_visibility() {
+    let (mut cx, window, mut ui) = setup();
+    window
+        .update(&mut cx, |this, _, cx| {
+            this.project.capture_with_analysis_failure();
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "solo");
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("up");
+
+    click(&mut ui, "retry-analysis");
+    cx.run_until_parked();
+    assert!(ui.debug_bounds("magnitude-sweep-1").is_some());
+    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+
+    click(&mut ui, "eye-1");
+    ui.simulate_keystrokes("end home");
+    assert!(ui.debug_bounds("impulse-sweep-1").is_none());
 }

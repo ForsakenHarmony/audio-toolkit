@@ -200,8 +200,24 @@ impl Project {
         &self.selected_ids
     }
 
-    pub fn clear_secondary_selection(&mut self) {
-        self.selected_ids.retain(|i| Some(*i) == self.selection);
+    pub fn collapse_selection(&mut self, folder: FolderId) {
+        // Keep the inspected sweep when the whole selection is collapsed.
+        // Otherwise only visible rows should participate in group commands.
+        let visible: Vec<_> = self
+            .selected_ids
+            .iter()
+            .copied()
+            .filter(|&id| self.sweep(id).folder != folder)
+            .collect();
+        if let Some(&last) = visible.last() {
+            if !self.selection.is_some_and(|id| visible.contains(&id)) {
+                self.selection = Some(last);
+            }
+            self.selected_ids = visible;
+        } else {
+            self.selected_ids.clear();
+            self.selected_ids.extend(self.selection);
+        }
     }
 
     pub fn select_many(&mut self, primary: usize, ids: Vec<usize>) {
@@ -417,6 +433,8 @@ impl Project {
         if !item.can_retry() {
             return None;
         }
+        // Solo may have hidden this recording before it had a trace or eye.
+        item.hidden = false;
         item.analysis = Analysis::Pending;
         let recording = item.recording.clone();
         self.state = State::Analyzing(index);

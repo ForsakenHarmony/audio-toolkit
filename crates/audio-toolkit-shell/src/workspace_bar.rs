@@ -112,19 +112,29 @@ pub trait WorkspaceHost: Host {
     ) -> crate::title_menu::AudioSetup;
 
     /// Finish an inline edit before Settings saves the focus target for dismissal.
+    /// A rejected commit keeps focus in the editor for correction or Escape.
     fn editor_container(
         cx: &mut Context<Self>,
-        commit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Copy + 'static,
+        commit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) -> bool + Copy + 'static,
     ) -> Div {
         let finish = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            commit(this, window, cx);
-            window.focus(this.focus_handle(), cx);
+            if commit(this, window, cx) {
+                window.focus(this.focus_handle(), cx);
+                true
+            } else {
+                window.prevent_default();
+                cx.stop_propagation();
+                false
+            }
         };
         div()
-            .on_mouse_down_out(cx.listener(move |this, _, window, cx| finish(this, window, cx)))
-            .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
+            .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
                 finish(this, window, cx);
-                cx.propagate();
+            }))
+            .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
+                if finish(this, window, cx) {
+                    cx.propagate();
+                }
             }))
     }
 
@@ -137,22 +147,20 @@ pub trait WorkspaceHost: Host {
     ) -> Div {
         let focus = return_focus.clone();
         let editor = input.clone();
-        Self::editor_container(cx, move |this, window, cx| {
-            finish(this, false, window, cx);
-        })
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-            let key = event.keystroke.key.as_str();
-            if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
-                if finish(this, key == "escape", window, cx) {
-                    window.focus(&focus, cx);
+        Self::editor_container(cx, move |this, window, cx| finish(this, false, window, cx))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
+                    if finish(this, key == "escape", window, cx) {
+                        window.focus(&focus, cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if matches!(key, "up" | "down") {
+                    cx.stop_propagation();
                 }
-                window.prevent_default();
-                cx.stop_propagation();
-            } else if matches!(key, "up" | "down") {
-                cx.stop_propagation();
-            }
-        }))
-        .child(input.clone())
+            }))
+            .child(input.clone())
     }
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {

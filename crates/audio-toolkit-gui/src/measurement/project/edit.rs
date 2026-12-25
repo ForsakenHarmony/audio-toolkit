@@ -75,7 +75,6 @@ impl MeasurementWorkspace {
             |this, cancel, _, cx| this.finish_name(cancel, cx),
             cx,
         )
-        .debug_selector(|| "project-editor".into())
         .when_some(edit.error, |row, message| {
             row.child(
                 div()

@@ -419,6 +419,7 @@ impl Render for InlineEditor {
                     .role(gpui::Role::TextInput)
                     .flex_none()
                     .w(width)
+                    .max_w(gpui::relative(1.))
                     .pl(ui(left - 1.))
                     .pr(ui(right - 1.))
                     .h(ui(21.))

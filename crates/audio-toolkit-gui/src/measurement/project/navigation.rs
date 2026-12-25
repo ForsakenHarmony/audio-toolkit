@@ -55,7 +55,7 @@ impl MeasurementWorkspace {
         let opening = self.tree.collapsed.remove(&f);
         if !opening {
             self.tree.collapsed.insert(f);
-            self.project.clear_secondary_selection();
+            self.project.collapse_selection(f);
         }
         self.tree.anchor = None;
         self.tree.folder_focus =
@@ -142,7 +142,7 @@ impl MeasurementWorkspace {
         if let Some(&row) = target {
             match row {
                 Row::Folder(f) => self.tree.folder_focus = Some(f),
-                Row::Sweep(i) => self.pick(i, range, false, matches!(key, "home" | "end")),
+                Row::Sweep(i) => self.pick(i, range, false, false),
             }
             scroll.scroll_to_item(rows.iter().position(|r| *r == row).unwrap());
         }
