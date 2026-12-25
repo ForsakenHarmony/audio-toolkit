@@ -27,7 +27,7 @@ jobs:
       - uses: &rust-cache Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: &save-on-main ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo check --workspace --locked
       - run: cargo build --workspace --locked
@@ -49,6 +49,7 @@ jobs:
         with:
           key: ${{ matrix.part }}
           cache-bin: false
+          save-if: *save-on-main
       - id: image
         if: matrix.part != 'analysis'
         run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"

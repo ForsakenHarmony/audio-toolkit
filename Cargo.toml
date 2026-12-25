@@ -49,7 +49,8 @@ opt-level = 2
 [profile.dev.package.rustfft]
 opt-level = 2
 
-# Sweep tests run the capture loop and instantiate RustFFT's generic code in analysis.
+# Rebuilding these crates for tests costs less than running the capture loop
+# and the FFTs in analysis without optimization. Keep debug builds fast.
 [profile.test.package.audio-toolkit-measurement]
 opt-level = 1
 
