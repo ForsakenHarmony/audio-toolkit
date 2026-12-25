@@ -46,7 +46,7 @@ To try a truncated capture with **Fake audio**, set **Tail** to 5 ms and run ano
 
 Select one analyzed sweep in **Project**. Right-click it or press **Shift+F10** and choose **Export FRD…**. You can also choose **Export selected FRD…** in the project menu, even with the Project tile closed. Choose a destination and keep the `.frd` extension. The suggested name `Sweep.frd` leaves out the sweep number because VituixCAD can read numbers in filenames as measurement angles.
 
-On macOS, check the full path before choosing **Replace**. The save panel can shorten a repeated extension such as `Woofer.frd.frd` to `Woofer.frd`, so the app asks separately before replacing an existing file.
+If the file already exists, check the full path before choosing **Replace**. Audio Toolkit asks for confirmation even if the system save dialog already asked. A file can appear after that dialog closes, and on macOS a repeated extension such as `Woofer.frd.frd` can become `Woofer.frd`.
 
 Only one project can export at a time. Once you confirm the destination, the save finishes even if you close the project window. If a save fails, dismiss the error before exporting again.
 

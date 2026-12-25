@@ -1,20 +1,27 @@
-use crate::{button, menu_surface, scrollable_fields};
+use crate::{button, menu_surface, row, scrollable_fields};
 use audio_toolkit_theme::{root_style, ui, THEME};
 use gpui::{
     div, prelude::*, rgba, App, Context, EventEmitter, FocusHandle, Focusable, PromptButton,
-    PromptResponse, Window,
+    PromptResponse, SharedString, Window,
 };
 
-/// Provide keyboard dismissal for OK alerts on platforms without native prompts.
+/// Provide keyboard support for simple alerts and cancel-first confirmations.
 pub fn install_alerts(cx: &mut App) {
     cx.set_prompt_builder(|level, message, detail, actions, handle, window, cx| {
-        if !matches!(actions, [PromptButton::Ok(label)] if label.as_ref() == "OK") {
+        if !matches!(
+            actions,
+            [PromptButton::Ok(_)] | [PromptButton::Cancel(_), _]
+        ) {
             return gpui::fallback_prompt_renderer(
                 level, message, detail, actions, handle, window, cx,
             );
         }
         let alert = cx.new(|cx| Alert {
             focus: cx.focus_handle(),
+            dismiss: actions[0].label().clone(),
+            confirm: actions
+                .get(1)
+                .map(|action| (action.label().clone(), cx.focus_handle())),
             message: message.to_owned(),
             detail: detail.map(str::to_owned),
         });
@@ -24,6 +31,8 @@ pub fn install_alerts(cx: &mut App) {
 
 struct Alert {
     focus: FocusHandle,
+    dismiss: SharedString,
+    confirm: Option<(SharedString, FocusHandle)>,
     message: String,
     detail: Option<String>,
 }
@@ -46,11 +55,22 @@ impl Render for Alert {
             .p(ui(10.))
             .gap(ui(8.))
             .whitespace_normal()
-            .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.emit(PromptResponse(0));
-                    cx.stop_propagation();
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "escape" => cx.emit(PromptResponse(0)),
+                    "tab" => {
+                        if let Some((_, confirm)) = &this.confirm {
+                            let next = if this.focus.is_focused(window) {
+                                confirm
+                            } else {
+                                &this.focus
+                            };
+                            window.focus(next, cx);
+                        }
+                    }
+                    _ => return,
                 }
+                cx.stop_propagation();
             }))
             .child(
                 div()
@@ -61,11 +81,20 @@ impl Render for Alert {
                 scrollable_fields(div().id("alert-details").max_h(ui(200.)).child(text))
             }))
             .child(
-                button("alert-ok", "OK")
-                    .track_focus(&self.focus)
-                    .w(ui(64.))
-                    .ml_auto()
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PromptResponse(0)))),
+                row()
+                    .justify_end()
+                    .child(
+                        button("alert-dismiss", self.dismiss.clone())
+                            .track_focus(&self.focus)
+                            .min_w(ui(64.))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PromptResponse(0)))),
+                    )
+                    .children(self.confirm.as_ref().map(|(label, focus)| {
+                        button("alert-confirm", label.clone())
+                            .track_focus(focus)
+                            .min_w(ui(64.))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PromptResponse(1))))
+                    })),
             );
         root_style(div())
             .size_full()

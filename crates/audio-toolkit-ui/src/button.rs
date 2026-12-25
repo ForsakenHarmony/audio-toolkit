@@ -3,9 +3,10 @@ use gpui::{div, prelude::*, rgb};
 use gpui_base::Button;
 
 /// A compact action. GPUI Base manages activation, focus and disabled semantics.
-pub fn button(id: &'static str, label: &'static str) -> Button {
+pub fn button(id: &'static str, label: impl Into<gpui::SharedString>) -> Button {
+    let label = label.into();
     Button::new(id)
-        .accessibility_label(label)
+        .accessibility_label(label.clone())
         .debug_selector(move || id.to_owned())
         .h(ui(18.))
         .line_height(ui(THEME.font.body_line))

@@ -7,7 +7,7 @@ pub(super) fn write_file(
     allow_replace: bool,
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<()> {
-    // A native overwrite check only covers a file already at this path.
+    // Even after confirmation, use exclusive creation if the file disappeared.
     let replace = allow_replace && path.symlink_metadata().is_ok();
     let directory = path.parent().unwrap_or(Path::new("."));
     #[cfg(unix)]
@@ -26,24 +26,32 @@ pub(super) fn write_file(
     if replace {
         file.persist(path)?;
     } else if let Err(error) = file.persist_noclobber(path) {
-        if error.error.kind() != io::ErrorKind::Unsupported {
-            return Err(error.error);
-        }
-        // exFAT on macOS lacks exclusive rename and hard links. Copy only
-        // into a file we created, even if the destination appeared mid-save.
-        let mut source = error.file.reopen()?;
-        let mut output = std::fs::File::create_new(path)?;
-        if let Err(error) = io::copy(&mut source, &mut output) {
-            // The destination may have been replaced while the copy ran.
-            #[cfg(unix)]
-            if let (Ok(created), Ok(current)) = (output.metadata(), path.symlink_metadata()) {
-                use std::os::unix::fs::MetadataExt;
-                if (created.dev(), created.ino()) == (current.dev(), current.ino()) {
-                    let _ = std::fs::remove_file(path);
-                }
+        copy_if_unsupported(path, error)?;
+    }
+    Ok(())
+}
+
+fn copy_if_unsupported(path: &Path, error: tempfile::PersistError) -> io::Result<()> {
+    // macOS exFAT reports Unsupported for exclusive rename. Linux shared
+    // folders can report PermissionDenied when tempfile tries a hard link.
+    let kind = error.error.kind();
+    if kind != io::ErrorKind::Unsupported
+        && !(cfg!(unix) && kind == io::ErrorKind::PermissionDenied)
+    {
+        return Err(error.error);
+    }
+    let mut source = error.file.reopen()?;
+    let mut output = std::fs::File::create_new(path)?;
+    if let Err(error) = io::copy(&mut source, &mut output) {
+        // The destination may have been replaced while the copy ran.
+        #[cfg(unix)]
+        if let (Ok(created), Ok(current)) = (output.metadata(), path.symlink_metadata()) {
+            use std::os::unix::fs::MetadataExt;
+            if (created.dev(), created.ino()) == (current.dev(), current.ino()) {
+                let _ = std::fs::remove_file(path);
             }
-            return Err(error);
         }
+        return Err(error);
     }
     Ok(())
 }
@@ -75,6 +83,32 @@ fn export_file(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(unix)]
+    #[test]
+    fn filesystems_without_exclusive_rename_or_links_can_still_create_new_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let fallback = |path: &Path, kind: io::ErrorKind, bytes: &[u8]| {
+            let mut file = NamedTempFile::new_in(dir.path()).unwrap();
+            file.write_all(bytes).unwrap();
+            copy_if_unsupported(
+                path,
+                tempfile::PersistError {
+                    error: kind.into(),
+                    file,
+                },
+            )
+        };
+
+        for kind in [io::ErrorKind::Unsupported, io::ErrorKind::PermissionDenied] {
+            let path = dir.path().join(format!("{kind:?}.frd"));
+            fallback(&path, kind, b"first").unwrap();
+            let conflict = fallback(&path, kind, b"second").unwrap_err();
+
+            assert_eq!(conflict.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(path).unwrap(), b"first");
+        }
+    }
 
     #[test]
     fn a_file_created_during_serialization_survives_the_export() {

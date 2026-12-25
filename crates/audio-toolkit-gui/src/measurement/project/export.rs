@@ -55,9 +55,9 @@ impl MeasurementWorkspace {
                     .unwrap_or(Ok(None))
                     .map_err(|error| error.to_string())
             });
-        // GPUI on macOS can shorten "Woofer.frd.frd" to "Woofer.frd" after
-        // the native panel has checked for an existing file.
-        let save = export.save_after(destination, !cfg!(target_os = "macos"), cx);
+        // GPUI returns only the path. A file can appear after the chooser's
+        // overwrite check, and macOS can shorten a repeated extension.
+        let save = export.save_after(destination, false, cx);
         let owner = window.window_handle();
         App::spawn(cx, async move |cx| {
             let result = match save.await {

@@ -74,7 +74,6 @@ fn failed_export_reports_the_destination_after_its_project_closes() {
     assert!(cx.pending_prompt().is_none());
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn closing_an_unanswered_replacement_releases_export_without_changing_the_file() {
     let dir = tempfile::tempdir().unwrap();
