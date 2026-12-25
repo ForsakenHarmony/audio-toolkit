@@ -99,8 +99,7 @@ fn closing_an_unanswered_replacement_releases_export_without_changing_the_file()
     assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
 }
 
-#[test]
-fn an_unacknowledged_export_error_follows_the_remaining_window() {
+fn projects_with_export_error() -> (TestAppContext, VisualTestContext, VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
     let (cx, _, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
@@ -115,6 +114,52 @@ fn an_unacknowledged_export_error_follows_the_remaining_window() {
     cx.run_until_parked();
     assert!(first.update(|window, _| window.has_active_prompt()));
 
+    second.update(|window, _| window.activate_window());
+    (cx, first, second)
+}
+
+#[test]
+fn transferred_export_error_preserves_an_unfinished_folder_edit() {
+    let (cx, mut first, mut second) = projects_with_export_error();
+    click(&mut second, "sweep-1");
+    second.simulate_keystrokes("m end enter backspace enter");
+    assert!(second.debug_bounds("folder-name-error").is_some());
+
+    first.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(second.update(|window, _| window.has_active_prompt()));
+    second.simulate_keystrokes("escape");
+
+    assert!(!second.update(|window, _| window.has_active_prompt()));
+    assert!(second.debug_bounds("folder-name-error").is_some());
+    second.simulate_keystrokes("n e a r enter");
+    assert!(second.debug_bounds("near").is_some());
+}
+
+#[test]
+fn transferred_export_error_leaves_a_project_name_edit_in_progress() {
+    let (cx, mut first, mut second) = projects_with_export_error();
+    click(&mut second, "project-menu");
+    click(&mut second, "New project…");
+    second.simulate_keystrokes("l a");
+    assert!(second.debug_bounds("name-editor").is_some());
+
+    first.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    click(&mut second, "alert-dismiss");
+
+    assert!(second.debug_bounds("name-editor").is_some());
+    second.simulate_keystrokes("b enter");
+    assert_eq!(
+        second.window_title().unwrap(),
+        "lab · Measurement · Audio Toolkit"
+    );
+}
+
+#[test]
+fn an_unacknowledged_export_error_follows_the_remaining_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cx, mut first, mut second) = projects_with_export_error();
     second.dispatch_action(project::ExportFrd);
     assert!(!cx.did_prompt_for_new_path());
     click(&mut second, "capture-sweep");

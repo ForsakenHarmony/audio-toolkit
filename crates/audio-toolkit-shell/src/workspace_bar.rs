@@ -140,6 +140,21 @@ pub trait WorkspaceHost: Host {
             }))
     }
 
+    /// GPUI restores focus after an in-window prompt. Keep the edit pending
+    /// so validation cannot take focus back from the prompt.
+    fn on_name_blur(
+        focus: &gpui::FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        commit: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> Subscription {
+        cx.on_blur(focus, window, move |this, window, cx| {
+            if !window.has_active_prompt() {
+                commit(this, window, cx);
+            }
+        })
+    }
+
     /// Single-line names commit on blur, Enter or Tab. Escape cancels the edit.
     fn name_input(
         input: &Entity<InlineEditor>,
@@ -363,7 +378,7 @@ trait BarInteractions: WorkspaceHost {
         };
         let input = cx.new(|cx| InlineEditor::new("name-editor", label, name, style, 40, cx));
         let focus = input.read(cx).focus_handle(cx);
-        let blur = cx.on_blur(&focus, window, |this, window, cx| {
+        let blur = Self::on_name_blur(&focus, window, cx, |this, window, cx| {
             this.finish_rename(false, window, cx)
         });
         self.title_mut().editing = Some(Editing {
