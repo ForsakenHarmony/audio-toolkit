@@ -7,13 +7,7 @@ impl MeasurementWorkspace {
         for f in self.project.folders() {
             rows.push(Row::Folder(f.id));
             if !self.tree.collapsed.contains(&f.id) {
-                rows.extend(
-                    self.project
-                        .sweeps()
-                        .iter()
-                        .filter(|s| s.folder == f.id)
-                        .map(|s| Row::Sweep(s.id)),
-                );
+                rows.extend(self.project.sweeps_in(f.id).map(|s| Row::Sweep(s.id)));
             }
         }
         rows

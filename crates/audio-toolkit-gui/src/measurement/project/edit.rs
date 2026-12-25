@@ -49,10 +49,8 @@ impl MeasurementWorkspace {
         };
         let input = cx.new(|cx| InlineEditor::new("project-editor", "Name", &name, style, 64, cx));
         let focus = input.read(cx).focus_handle(cx);
-        let blur = cx.on_blur(&focus, window, |this, _, cx| {
-            if !this.finish_name(false, cx) {
-                this.tree.editing = None;
-            }
+        let blur = cx.on_blur(&focus, window, |this, window, cx| {
+            this.finish_name(false, window, cx);
         });
         self.tree.editing = Some(Editing {
             tile,
@@ -69,12 +67,17 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn name_editor(&self, edit: &Editing, cx: &mut Context<Self>) -> Div {
+        let focus = edit.input.read(cx).focus_handle(cx);
         Self::name_input(
             &edit.input,
             edit.previous.as_ref().unwrap_or(&self.focus),
-            |this, cancel, _, cx| this.finish_name(cancel, cx),
+            Self::finish_name,
             cx,
         )
+        .on_mouse_down(gpui::MouseButton::Right, move |_, window, cx| {
+            window.focus(&focus, cx);
+            cx.stop_propagation();
+        })
         .when_some(edit.error, |row, message| {
             row.child(
                 div()
@@ -85,7 +88,7 @@ impl MeasurementWorkspace {
         })
     }
 
-    fn finish_name(&mut self, cancel: bool, cx: &mut Context<Self>) -> bool {
+    fn finish_name(&mut self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(mut edit) = self.tree.editing.take() else {
             return true;
         };
@@ -105,6 +108,8 @@ impl MeasurementWorkspace {
                 edit.error = None;
             }
             if edit.error.is_some() {
+                // A context click can focus the tree before the editor validates.
+                window.focus(&edit.input.read(cx).focus_handle(cx), cx);
                 self.tree.editing = Some(edit);
                 return false;
             }

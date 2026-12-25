@@ -1,4 +1,4 @@
-use super::{history::Edit, Project};
+use super::{history::Edit, Project, SweepItem};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FolderId(pub usize);
@@ -40,6 +40,10 @@ impl Default for Folders {
 impl Project {
     pub fn folders(&self) -> &[Folder] {
         &self.folders.list
+    }
+
+    pub fn sweeps_in(&self, folder: FolderId) -> impl Iterator<Item = &SweepItem> {
+        self.sweeps.iter().filter(move |s| s.folder == folder)
     }
 
     pub fn folder(&self, id: FolderId) -> &Folder {

@@ -267,6 +267,12 @@ fn duplicate_folder_name_keeps_the_pending_move_open_for_correction() {
 
     click(&mut ui, "Measurements");
     assert!(ui.debug_bounds("folder-name-error").is_some());
+    for target in ["project-editor", "Measurements"] {
+        right_click(&mut ui, target);
+        assert!(ui.debug_bounds("folder-name-error").is_some());
+        assert!(ui.debug_bounds("New folder…").is_none());
+    }
+
     ui.simulate_keystrokes("secondary-a n e a r enter");
     cx.read(|cx| {
         let p = &window.read(cx).unwrap().project;

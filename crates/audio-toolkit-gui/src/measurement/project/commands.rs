@@ -25,13 +25,7 @@ impl MeasurementWorkspace {
     fn group(&self, row: Row) -> Vec<usize> {
         match row {
             Row::Sweep(_) => self.project.selected_ids().to_vec(),
-            Row::Folder(f) => self
-                .project
-                .sweeps()
-                .iter()
-                .filter(|s| s.folder == f)
-                .map(|s| s.id)
-                .collect(),
+            Row::Folder(f) => self.project.sweeps_in(f).map(|s| s.id).collect(),
         }
     }
 
