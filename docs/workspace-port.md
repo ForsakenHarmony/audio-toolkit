@@ -48,7 +48,7 @@ Select one analyzed sweep in **Project**. Right-click it or press **Shift+F10** 
 
 On macOS, check the full path before choosing **Replace**. The save panel can shorten a repeated extension such as `Woofer.frd.frd` to `Woofer.frd`, so the app asks separately before replacing an existing file.
 
-Only one project can export at a time. Once you confirm the destination, the save finishes even if you close the project window.
+Only one project can export at a time. Once you confirm the destination, the save finishes even if you close the project window. If a save fails, dismiss the error before exporting again.
 
 The [FRD file](sweep-analysis.md#frd-export) contains relative gain and phase across the swept band. The generated sweep sets time zero, so the phase includes device and path delay. The gain has no SPL calibration.
 

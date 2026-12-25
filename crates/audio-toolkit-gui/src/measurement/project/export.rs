@@ -3,8 +3,8 @@ mod prompt;
 
 use super::MeasurementWorkspace;
 use crate::{capture::Analysis, ProjectWindows};
-use audio_toolkit_analysis::Measurement;
-use file::save_frd;
+use audio_toolkit_analysis::{write_frd, Measurement};
+use file::write_file;
 use futures_util::FutureExt;
 use gpui::{actions, App, Context, PromptLevel, Task, Window};
 use prompt::{prompt, report_export_error};
@@ -64,10 +64,13 @@ impl MeasurementWorkspace {
                 Ok(Some(path)) => export.confirm_replace(owner, path, cx).await,
                 result => result,
             };
-            cx.update(|cx| cx.global_mut::<ProjectWindows>().exporting_frd = false);
+            drop(export);
+            // GPUI can display only one fallback alert per window. Keep a
+            // second error from replacing one that moved to another project.
             if let Err(error) = result {
                 report_export_error(owner, &error, cx).await;
             }
+            cx.update(|cx| cx.global_mut::<ProjectWindows>().exporting_frd = false);
         })
         .detach();
     }
@@ -125,9 +128,11 @@ impl FrdExport {
                         if !replace && path.symlink_metadata().is_ok_and(|entry| !entry.is_dir()) {
                             return Ok(Some(path));
                         }
-                        save_frd(&path, &export.name, &export.measurement, replace)
-                            .map(|()| None)
-                            .map_err(|error| format!("{}\n{error}", path.display()))
+                        write_file(&path, replace, |writer| {
+                            write_frd(writer, &export.name, export.measurement.transfer_function())
+                        })
+                        .map(|()| None)
+                        .map_err(|error| format!("{}\n{error}", path.display()))
                     }),
                     other => Task::ready(other),
                 }

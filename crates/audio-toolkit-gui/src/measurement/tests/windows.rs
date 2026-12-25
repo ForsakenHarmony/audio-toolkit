@@ -106,20 +106,31 @@ fn an_unacknowledged_export_error_follows_the_remaining_window() {
     let (cx, _, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
     first.update(|_, cx| audio_toolkit_ui::install_alerts(cx));
-    click(&mut first, "capture-sweep");
-    finish_capture(&cx);
+    for ui in [&mut first, &mut second] {
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+    }
     click(&mut first, "project-menu");
     click(&mut first, "Export selected FRD…");
     cx.simulate_new_path_selection(|_| Some(dir.path().to_owned()));
     cx.run_until_parked();
     assert!(first.update(|window, _| window.has_active_prompt()));
 
+    second.dispatch_action(project::ExportFrd);
+    assert!(!cx.did_prompt_for_new_path());
     first.update(|window, _| window.remove_window());
     cx.run_until_parked();
 
     assert!(second.update(|window, _| window.has_active_prompt()));
     second.simulate_keystrokes("escape");
     assert!(!second.update(|window, _| window.has_active_prompt()));
+
+    click(&mut second, "project-menu");
+    click(&mut second, "Export selected FRD…");
+    cx.simulate_new_path_selection(|_| Some(dir.path().to_owned()));
+    cx.run_until_parked();
+    assert!(second.update(|window, _| window.has_active_prompt()));
+    second.simulate_keystrokes("escape");
 }
 
 #[test]

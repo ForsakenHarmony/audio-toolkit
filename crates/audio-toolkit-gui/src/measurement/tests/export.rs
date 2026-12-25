@@ -68,6 +68,13 @@ fn cancel_is_silent_and_a_failed_save_identifies_the_destination() {
     let dir = tempfile::tempdir().unwrap();
     let destination = dir.path().join("blocked.frd");
     fs::create_dir(&destination).unwrap();
+    let entries = || {
+        fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let original = entries();
     let (cx, _, mut ui) = setup();
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
@@ -90,7 +97,7 @@ fn cancel_is_silent_and_a_failed_save_identifies_the_destination() {
     cx.run_until_parked();
     assert!(cx.pending_prompt().is_none());
     assert!(destination.is_dir());
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert_eq!(entries(), original);
 }
 
 #[test]

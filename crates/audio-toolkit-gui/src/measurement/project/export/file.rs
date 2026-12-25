@@ -1,14 +1,14 @@
-use audio_toolkit_analysis::{write_frd, Measurement};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use tempfile::NamedTempFile;
 
-pub(super) fn save_frd(
+pub(super) fn write_file(
     path: &Path,
-    name: &str,
-    measurement: &Measurement,
-    replace: bool,
+    allow_replace: bool,
+    write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<()> {
+    // A native overwrite check only covers a file already at this path.
+    let replace = allow_replace && path.symlink_metadata().is_ok();
     let directory = path.parent().unwrap_or(Path::new("."));
     #[cfg(unix)]
     let (mut file, permissions) = export_file(directory, path)?;
@@ -16,7 +16,7 @@ pub(super) fn save_frd(
     let mut file = NamedTempFile::new_in(directory)?;
     {
         let mut writer = BufWriter::new(file.as_file_mut());
-        write_frd(&mut writer, name, measurement.transfer_function())?;
+        write(&mut writer)?;
         writer.flush()?;
     }
     #[cfg(unix)]
@@ -68,5 +68,25 @@ fn export_file(
             .tempfile_in(directory)
             .map(|file| (file, None)),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_file_created_during_serialization_survives_the_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("woofer.frd");
+
+        let result = write_file(&path, true, |writer| {
+            writer.write_all(b"1000\t0\t0\n")?;
+            fs::write(&path, "other response")
+        });
+
+        assert_eq!(fs::read_to_string(path).unwrap(), "other response");
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
     }
 }
