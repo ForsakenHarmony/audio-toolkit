@@ -629,8 +629,11 @@ dependencies = [
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
  "audio-toolkit-ui",
+ "futures-channel",
+ "futures-util",
  "gpui-fast",
  "gpui-fast-platform",
+ "tempfile",
 ]
 
 [[package]]

@@ -50,7 +50,7 @@ impl WorkspaceHost for AudioToolkitApp {
         Some("Scarlett 4i4 · 48 kHz".into())
     }
 
-    fn project_commands(&self, list: Div, menus: &Entity<Menus>) -> Div {
+    fn project_commands(&self, list: Div, menus: &Entity<Menus>, _cx: &gpui::App) -> Div {
         menus::project_commands(list, menus)
     }
 

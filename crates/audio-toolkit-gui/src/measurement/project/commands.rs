@@ -7,6 +7,7 @@ use gpui::{Pixels, Point, Window};
 enum Command {
     Visibility(Row),
     Solo,
+    Export,
     Rename(Row),
     New,
     Group,
@@ -79,7 +80,15 @@ impl MeasurementWorkspace {
                 if self.project.can_solo() {
                     items.push(MenuItem::new("Solo", Solo));
                 }
-                items.push(MenuItem::new("Move to…", Choose).shortcut("M"));
+                if self.export_selection(cx).is_some() {
+                    items.push(MenuItem::new("Export FRD…", Export).separator_before());
+                }
+                let move_to = MenuItem::new("Move to…", Choose).shortcut("M");
+                items.push(if items.is_empty() {
+                    move_to
+                } else {
+                    move_to.separator_before()
+                });
                 let one = self.project.selected_ids().len() == 1;
                 if one {
                     items.push(rename(row));
@@ -177,6 +186,7 @@ impl MeasurementWorkspace {
                 match action.unwrap_or(Cancel) {
                     Visibility(row) => this.toggle_group(row),
                     Solo => this.project.solo(),
+                    Export => this.export_frd(&ExportFrd, window, cx),
                     Rename(row) => this.begin_name(tile, Some(row), vec![], window, cx),
                     New => this.begin_name(tile, None, vec![], window, cx),
                     Group => this.group_in_folder(tile, window, cx),

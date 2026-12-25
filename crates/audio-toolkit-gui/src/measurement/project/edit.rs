@@ -49,7 +49,7 @@ impl MeasurementWorkspace {
         };
         let input = cx.new(|cx| InlineEditor::new("project-editor", "Name", &name, style, 64, cx));
         let focus = input.read(cx).focus_handle(cx);
-        let blur = cx.on_blur(&focus, window, |this, window, cx| {
+        let blur = Self::on_name_blur(&focus, window, cx, |this, window, cx| {
             this.finish_name(false, window, cx);
         });
         self.tree.editing = Some(Editing {

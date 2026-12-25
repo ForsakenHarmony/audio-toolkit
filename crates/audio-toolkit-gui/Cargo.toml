@@ -18,7 +18,10 @@ audio-toolkit-tiling.workspace = true
 audio-toolkit-ui.workspace = true
 audio-toolkit-shell.workspace = true
 audio-toolkit-theme.workspace = true
+futures-channel = "0.3"
+futures-util = "0.3"
 gpui.workspace = true
+tempfile = "3"
 
 [dev-dependencies]
 gpui_platform = { workspace = true, features = ["test-support"] }

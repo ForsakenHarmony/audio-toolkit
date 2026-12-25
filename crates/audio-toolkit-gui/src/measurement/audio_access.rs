@@ -56,6 +56,26 @@ impl AudioAccess {
         access.hardware_capture = false;
     }
 
+    /// Keep Stop and Escape available until this window's sweep has ended.
+    pub(super) async fn wait_for_capture(window: gpui::AnyWindowHandle, cx: &mut gpui::AsyncApp) {
+        while let Some((changed, subscription)) = cx.update(|cx| {
+            let owner = cx.global::<Self>().owner?;
+            let id = window
+                .read::<MeasurementWorkspace, _, _>(cx, |view, _| view.entity_id())
+                .ok()?;
+            if owner != id {
+                return None;
+            }
+            let (signal, changed) = futures_channel::oneshot::channel::<()>();
+            let mut signal = Some(signal);
+            let subscription = cx.observe_global::<Self>(move |_| drop(signal.take()));
+            Some((changed, subscription))
+        }) {
+            let _ = changed.await;
+            drop(subscription);
+        }
+    }
+
     pub(super) fn other_project(cx: &Context<MeasurementWorkspace>) -> Option<String> {
         let owner = cx.global::<Self>().owner?;
         if owner == cx.entity_id() {

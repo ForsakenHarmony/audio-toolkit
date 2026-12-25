@@ -35,6 +35,39 @@ The weakest in-band playback bins measured −36.3 to −36.4 dB across the
 four tested rates. All passed the excitation threshold. No denominator
 floor, taper or peak normalization changes the stored ratio.
 
+## FRD export
+
+The exporter uses the original frequency grid of the [measured transfer function](#measured-transfer-function).
+Plot zoom, visibility, smoothing, display units and phase wrapping settings have no effect.
+Each UTF-8 line ends with LF. Lines starting with `*` identify the measurement,
+timing reference and units. Data rows contain three tab-separated values with
+a decimal point and six digits after it.
+
+| Column | Value |
+| --- | --- |
+| Frequency in Hz | Original positive frequency of the bin |
+| Relative gain in dB | 20 log₁₀ of the magnitude of Y / X. Unity gain is 0 dB. |
+| Phase in degrees | Argument of Y / X between −180° and +180°. A delay of 1 ms gives −90° at 250 Hz. |
+
+The generated sweep sets time zero. Phase retains the uncalibrated path delay.
+Treat levels as relative even if the receiving tool labels its axis SPL.
+
+The exporter omits bins with weak or absent excitation, undefined phase
+or any nonfinite value. It leaves gaps in the frequency grid and reports
+the number of omitted bins in a final comment. Other tools may draw a line
+across a gap. If no rows remain, export fails and preserves any existing file.
+
+To check the [fixture](../crates/audio-toolkit-analysis/tests/fixtures/relative.frd)
+in [VituixCAD](https://kimmosaunisto.net/Software/VituixCAD/VituixCAD_help_30.html),
+open **Tools → Calculator**, drop the file into **A responses** and select
+**Scale, Delay, Invert A**. Leave scale and delay at zero, clear **Linear input mag.**
+and **Invert**, select **No smoothing** and enable **Show phase**.
+VituixCAD 2.0.130.0 drew identical graphs with and without the three comments.
+After removing the 1,280 Hz row, the graph also matched with and without
+the final `* Omitted bins: 1` comment and headers.
+At 80 Hz, 1 kHz and 10 kHz the graph showed about −6, 0 and +6 dB
+with phases of 0°, −90° and +90° respectively.
+
 ## Derived impulse
 
 Use the impulse to inspect arrivals. Transforming this trace back to the

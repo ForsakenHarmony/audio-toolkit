@@ -97,7 +97,7 @@ pub trait WorkspaceHost: Host {
 
     fn project_renamed(&mut self, _cx: &mut Context<Self>) {}
 
-    fn project_commands(&self, list: Div, _menus: &Entity<Menus>) -> Div {
+    fn project_commands(&self, list: Div, _menus: &Entity<Menus>, _cx: &gpui::App) -> Div {
         list
     }
 
@@ -138,6 +138,21 @@ pub trait WorkspaceHost: Host {
                     cx.propagate();
                 }
             }))
+    }
+
+    /// GPUI restores focus after an in-window prompt. Keep the edit pending
+    /// so validation cannot take focus back from the prompt.
+    fn on_name_blur(
+        focus: &gpui::FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        commit: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> Subscription {
+        cx.on_blur(focus, window, move |this, window, cx| {
+            if !window.has_active_prompt() {
+                commit(this, window, cx);
+            }
+        })
     }
 
     /// Single-line names commit on blur, Enter or Tab. Escape cancels the edit.
@@ -314,7 +329,9 @@ pub trait WorkspaceHost: Host {
                     / audio_toolkit_theme::interface_scale(window),
                 &menus,
                 |menu| match menu {
-                    Menu::Project => crate::title_menu::project(self, &menus).into_any_element(),
+                    Menu::Project => {
+                        crate::title_menu::project(self, &menus, cx).into_any_element()
+                    }
                     Menu::Settings | Menu::AudioSettings => {
                         crate::title_menu::dialog(self, menu, window, cx).into_any_element()
                     }
@@ -361,7 +378,7 @@ trait BarInteractions: WorkspaceHost {
         };
         let input = cx.new(|cx| InlineEditor::new("name-editor", label, name, style, 40, cx));
         let focus = input.read(cx).focus_handle(cx);
-        let blur = cx.on_blur(&focus, window, |this, window, cx| {
+        let blur = Self::on_name_blur(&focus, window, cx, |this, window, cx| {
             this.finish_rename(false, window, cx)
         });
         self.title_mut().editing = Some(Editing {

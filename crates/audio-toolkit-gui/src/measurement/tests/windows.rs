@@ -11,6 +11,178 @@ fn second_window(cx: &TestAppContext, first: &mut VisualTestContext) -> VisualTe
     VisualTestContext::from_window(other, cx)
 }
 
+fn close_window(ui: &mut VisualTestContext) {
+    ui.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+}
+
+#[test]
+fn projects_share_one_export_even_if_the_owner_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first.frd");
+    let (cx, owner, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut second, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+
+    click(&mut second, "project-menu");
+    assert!(second.debug_bounds("Export selected FRD…").is_none());
+    second.simulate_keystrokes("escape");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    close_window(&mut first);
+    cx.run_until_parked();
+
+    assert!(cx.read(|cx| owner.read(cx).is_err()));
+    assert!(std::fs::read_to_string(path)
+        .unwrap()
+        .starts_with("* Measurement: Sweep 1\n"));
+    click(&mut second, "project-menu");
+    click(&mut second, "Export selected FRD…");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+}
+
+#[test]
+fn failed_export_reports_the_destination_after_its_project_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocked = dir.path().join("blocked.frd");
+    std::fs::create_dir(&blocked).unwrap();
+    let (cx, _, mut first) = setup();
+    let _second = second_window(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+
+    cx.simulate_new_path_selection(|_| Some(blocked.clone()));
+    close_window(&mut first);
+
+    assert_eq!(cx.windows().len(), 1);
+    let (message, detail) = cx.pending_prompt().unwrap();
+    assert_eq!(message, "Could not export FRD");
+    assert!(detail.contains("blocked.frd"), "{detail}");
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    assert!(cx.pending_prompt().is_none());
+}
+
+#[test]
+fn closing_an_unanswered_replacement_releases_export_without_changing_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("woofer.frd");
+    std::fs::write(&path, "original").unwrap();
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    for ui in [&mut first, &mut second] {
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(cx.pending_prompt().unwrap().0, "Replace the existing file?");
+
+    close_window(&mut first);
+    click(&mut second, "project-menu");
+
+    assert_eq!(cx.windows().len(), 1);
+    assert!(second.debug_bounds("Export selected FRD…").is_some());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+}
+
+fn projects_with_export_error() -> (TestAppContext, VisualTestContext, VisualTestContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    first.update(|_, cx| audio_toolkit_ui::install_alerts(cx));
+    for ui in [&mut first, &mut second] {
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+    cx.simulate_new_path_selection(|_| Some(dir.path().to_owned()));
+    cx.run_until_parked();
+    assert!(first.update(|window, _| window.has_active_prompt()));
+
+    second.update(|window, _| window.activate_window());
+    (cx, first, second)
+}
+
+#[test]
+fn transferred_export_error_preserves_an_unfinished_folder_edit() {
+    let (cx, mut first, mut second) = projects_with_export_error();
+    click(&mut second, "sweep-1");
+    second.simulate_keystrokes("m end enter backspace enter");
+    assert!(second.debug_bounds("folder-name-error").is_some());
+
+    first.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(second.update(|window, _| window.has_active_prompt()));
+    second.simulate_keystrokes("escape");
+
+    assert!(!second.update(|window, _| window.has_active_prompt()));
+    assert!(second.debug_bounds("folder-name-error").is_some());
+    second.simulate_keystrokes("n e a r enter");
+    assert!(second.debug_bounds("near").is_some());
+}
+
+#[test]
+fn transferred_export_error_leaves_a_project_name_edit_in_progress() {
+    let (cx, mut first, mut second) = projects_with_export_error();
+    click(&mut second, "project-menu");
+    click(&mut second, "New project…");
+    second.simulate_keystrokes("l a");
+    assert!(second.debug_bounds("name-editor").is_some());
+
+    first.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    click(&mut second, "alert-dismiss");
+
+    assert!(second.debug_bounds("name-editor").is_some());
+    second.simulate_keystrokes("b enter");
+    assert_eq!(
+        second.window_title().unwrap(),
+        "lab · Measurement · Audio Toolkit"
+    );
+}
+
+#[test]
+fn an_unacknowledged_export_error_follows_the_remaining_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cx, mut first, mut second) = projects_with_export_error();
+    second.dispatch_action(project::ExportFrd);
+    assert!(!cx.did_prompt_for_new_path());
+    click(&mut second, "capture-sweep");
+    first.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+
+    second.simulate_keystrokes("escape");
+    assert!(second.debug_bounds("Stopping").is_some());
+    assert!(!second.update(|window, _| window.has_active_prompt()));
+    finish_capture(&cx);
+
+    assert!(second.update(|window, _| window.has_active_prompt()));
+    second.simulate_keystrokes("escape");
+    assert!(!second.update(|window, _| window.has_active_prompt()));
+
+    click(&mut second, "project-menu");
+    click(&mut second, "Export selected FRD…");
+    cx.simulate_new_path_selection(|_| Some(dir.path().to_owned()));
+    cx.run_until_parked();
+    assert!(second.update(|window, _| window.has_active_prompt()));
+    second.simulate_keystrokes("escape");
+}
+
 #[test]
 fn only_the_project_that_started_a_sweep_can_stop_it() {
     let (cx, _, mut first) = setup();
@@ -42,11 +214,7 @@ fn closing_the_owner_waits_for_cleanup_and_preserves_the_other_project() {
     finish_capture(&cx);
 
     click(&mut first, "capture-sweep");
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     second.simulate_keystrokes("c");
 
     assert!(first.debug_bounds("stop-sweep").is_none());
@@ -277,11 +445,7 @@ fn escape_stops_the_local_sweep_during_a_drag_in_another_project() {
 
     assert!(second.debug_bounds("Stopping").is_some());
     assert!(first.debug_bounds("drop-new-folder").is_some());
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     finish_capture(&cx);
     second.simulate_keystrokes("c");
     assert!(second.debug_bounds("stop-sweep").is_some());
@@ -316,11 +480,7 @@ fn hardware_capture_waits_for_a_scan_even_if_its_window_closes() {
     devices::select_hardware(&cx, &mut second);
     devices::start_delayed_rescan(&mut cx, owner);
 
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     click(&mut second, "capture-sweep");
     assert!(second.debug_bounds("stop-sweep").is_none());
 
@@ -346,11 +506,7 @@ fn initial_discovery_waits_for_another_projects_rescan() {
     devices::start_delayed_rescan(&mut cx, owner);
 
     open_setup_while_hardware_is_busy(&mut second);
-    first.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
+    close_window(&mut first);
     assert!(second.debug_bounds("device-scan-waiting").is_some());
     let tree = second.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(tree.contains("Waiting to scan audio devices…"));

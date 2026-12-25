@@ -251,7 +251,7 @@ pub fn action(menus: &Entity<Menus>, label: &'static str, action: impl Action) -
     })
 }
 
-pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -> Div {
+pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>, cx: &App) -> Div {
     use crate::workspace_bar::{RemoveLayout, RenameProject};
 
     let workspace = host.workspace();
@@ -275,7 +275,7 @@ pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -
     } else {
         disabled_command("Undo layout change")
     };
-    host.project_commands(list, menus)
+    host.project_commands(list, menus, cx)
         .child(divider())
         .child(undo)
         .child(action(menus, "Reset layout", crate::ResetLayout))

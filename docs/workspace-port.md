@@ -42,6 +42,16 @@ If analysis fails, select the sweep in **Project**. Click its miniature waveform
 
 To try a truncated capture with **Fake audio**, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
 
+#### Export a frequency response
+
+Select one analyzed sweep in **Project**. Right-click it or press **Shift+F10** and choose **Export FRD…**. You can also choose **Export selected FRD…** in the project menu, even with the Project tile closed. Choose a destination and keep the `.frd` extension. The suggested name `Sweep.frd` leaves out the sweep number because VituixCAD can read numbers in filenames as measurement angles.
+
+If the file already exists, check the full path before choosing **Replace**. Audio Toolkit asks for confirmation even if the system save dialog already asked. A file can appear after that dialog closes, and on macOS a repeated extension such as `Woofer.frd.frd` can become `Woofer.frd`.
+
+Only one project can export at a time. Once you confirm the destination, the save finishes even if you close the project window. If a save fails, dismiss the error before exporting again. During a sweep, replacement and error dialogs in that window wait until capture ends so you can still press **Esc** or click **Stop**.
+
+The [FRD file](sweep-analysis.md#frd-export) contains relative gain and phase across the swept band. The generated sweep sets time zero, so the phase includes device and path delay. The gain has no SPL calibration.
+
 ### Comparison demo
 
 Run `cargo run -p audio-toolkit-demo` to open the native Compare workspace. The [HTML workspace](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts and Iris theme.

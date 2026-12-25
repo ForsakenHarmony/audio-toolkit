@@ -3,6 +3,7 @@
 //! The application owns the current values. Controls report user actions through
 //! GPUI listeners, so this crate has no dependency on the workspace or demo data.
 
+mod alert;
 mod button;
 mod details;
 mod dropdown;
@@ -25,6 +26,7 @@ mod tooltip_label;
 mod tree;
 mod visibility;
 
+pub use alert::install_alerts;
 pub use button::{action_button, button, shortcut_button};
 pub use details::{details_header, details_row, details_table};
 pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};

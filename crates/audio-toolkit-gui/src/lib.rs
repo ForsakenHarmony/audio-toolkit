@@ -16,6 +16,7 @@ gpui::actions!(measurement, [NewWindow]);
 #[derive(Default)]
 struct ProjectWindows {
     count: usize,
+    exporting_frd: bool,
     labels: std::collections::HashMap<gpui::EntityId, String>,
 }
 
@@ -52,6 +53,8 @@ fn init(cx: &mut App) {
 }
 
 pub fn open_main_window(cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    audio_toolkit_ui::install_alerts(cx);
     init(cx);
     shell::init_workspace(cx, vec![MenuItem::action("New Window", NewWindow)]);
     shell::open_window(cx, MeasurementWorkspace::new);
