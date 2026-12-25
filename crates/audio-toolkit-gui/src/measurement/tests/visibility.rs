@@ -52,7 +52,7 @@ fn mixed_rate_sweeps_keep_their_own_cursor_readings_after_a_project_rate_change(
         assert_eq!(view.device_summary().as_ref(), "Fake audio · 48 kHz");
         for (index, original) in [first, second].iter().enumerate() {
             let item = view.project.sweep(index);
-            assert!(std::sync::Arc::ptr_eq(&item.recording, original.source()));
+            assert!(std::sync::Arc::ptr_eq(item.recording, original.source()));
             assert!(std::sync::Arc::ptr_eq(
                 item.measurement().unwrap(),
                 original

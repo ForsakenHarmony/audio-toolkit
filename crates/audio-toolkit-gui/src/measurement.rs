@@ -12,7 +12,7 @@ mod traces;
 #[cfg(all(test, debug_assertions))]
 mod tests;
 
-use crate::capture::{analyze, capture_status, Project, Setup};
+use crate::capture::{capture_status, Project, Setup};
 use audio_access::AudioAccess;
 use audio_toolkit_audio_ui::{LevelMeters, CLIPPING_TOOLTIP};
 use audio_toolkit_measurement::Progress;
@@ -167,14 +167,14 @@ impl MeasurementWorkspace {
             let _ = this.update(cx, |this, cx| {
                 // The worker can finish between frames, including a hit in the last block.
                 this.update_levels(cx);
-                let recording = this.project.captured(result);
+                let analysis = this.project.captured(result);
                 if let Some(window) = this.closing.take() {
                     let _ = window.update(cx, |_, window, _| window.remove_window());
                     return;
                 }
-                if let Some(recording) = recording {
+                if let Some(analysis) = analysis {
                     this.reveal_selection();
-                    Self::run_analysis(recording, cx);
+                    Self::run_analysis(analysis, cx);
                 }
                 cx.notify();
             });
@@ -205,18 +205,15 @@ impl MeasurementWorkspace {
     }
 
     fn retry_analysis(&mut self, cx: &mut Context<Self>) {
-        if let Some(recording) = self.project.retry() {
+        if let Some(analysis) = self.project.retry() {
             self.dismiss_menu();
-            Self::run_analysis(recording, cx);
+            Self::run_analysis(analysis, cx);
             cx.notify();
         }
     }
 
-    fn run_analysis(
-        recording: std::sync::Arc<audio_toolkit_measurement::SweepRecording>,
-        cx: &mut Context<Self>,
-    ) {
-        let analysis = cx.background_spawn(async move { analyze(&recording) });
+    fn run_analysis(job: audio_toolkit_project::AnalysisJob, cx: &mut Context<Self>) {
+        let analysis = cx.background_spawn(async move { job.run() });
         cx.spawn(async move |this, cx| {
             let result = analysis.await;
             let _ = this.update(cx, |this, cx| {

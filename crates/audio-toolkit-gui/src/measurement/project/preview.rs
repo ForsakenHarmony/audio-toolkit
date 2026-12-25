@@ -11,6 +11,7 @@ pub(super) struct RecordingPreview<F: Fn(&bool, &mut Window, &mut App) + 'static
     pub index: usize,
     pub name: String,
     pub disabled: bool,
+    pub channel: u16,
     pub recording: Arc<SweepRecording>,
     pub message: String,
     pub width: f32,
@@ -18,7 +19,7 @@ pub(super) struct RecordingPreview<F: Fn(&bool, &mut Window, &mut App) + 'static
 
 impl<F: Fn(&bool, &mut Window, &mut App) + 'static> RenderOnce for RecordingPreview<F> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let input = &self.recording.inputs()[0];
+        let input = self.recording.input(self.channel).unwrap();
         let waveform = window.use_keyed_state(("waveform", self.index), cx, |_, _| {
             Waveform::new(&input.samples)
         });

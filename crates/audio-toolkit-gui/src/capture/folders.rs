@@ -1,4 +1,4 @@
-use super::{history::Edit, Project, SweepItem};
+use super::{history::Edit, MeasurementId, Project, SweepRow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FolderId(pub usize);
@@ -40,7 +40,7 @@ impl Project {
         &self.folders.list
     }
 
-    pub fn sweeps_in(&self, folder: FolderId) -> impl Iterator<Item = &SweepItem> {
+    pub fn sweeps_in(&self, folder: FolderId) -> impl Iterator<Item = &SweepRow> {
         self.sweeps.iter().filter(move |s| s.folder == folder)
     }
 
@@ -50,7 +50,7 @@ impl Project {
 
     pub fn label(&self, id: usize) -> String {
         let n = id + 1;
-        match &self.sweep(id).name {
+        match self.sweep(id).name {
             Some(name) => format!("#{n} {name}"),
             None => format!("Sweep {n}"),
         }
@@ -101,7 +101,10 @@ impl Project {
             }
             Row::Sweep(id) => {
                 if self.sweep(id).name.as_deref() != Some(name) {
-                    let old = self.sweep_mut(id).name.replace(name.into());
+                    let old = self
+                        .data
+                        .rename(MeasurementId(id), Some(name.into()))
+                        .unwrap();
                     self.history.record(Edit::Name(id, old));
                 }
             }
