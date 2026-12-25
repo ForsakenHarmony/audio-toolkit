@@ -85,7 +85,7 @@ Reuse the existing `.cargo/config.toml` settings; do not remove the custom `rust
 
 ## Pull Requests
 
-PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task. List the verification commands you ran.
+PRs should explain the user-visible change, note tradeoffs, and link the relevant issue or task.
 
 For now, GitHub has limited macOS runner capacity. Don't hold up a PR while the optional `workspace (macos-latest)` job waits for a runner. If GitHub cancels it because no runner was available, skip the rerun and treat the cancellation as non-blocking. Investigate other cancellations and failures as usual.
 
