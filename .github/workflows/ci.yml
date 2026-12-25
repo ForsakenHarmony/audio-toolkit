@@ -42,13 +42,19 @@ jobs:
         part: [checks, tests, gui, project, analysis]
     steps:
       - uses: actions/checkout@v7
-      - name: Restore and build Cargo artifacts in memory on larger runners
+      - name: Keep the Cargo registry and build artifacts in memory on larger runners
         if: runner.environment == 'github-hosted'
         run: |
-          # tmpfs can use half the runner's RAM. Leave smaller machines on disk.
+          # Share one tmpfs so the registry and build together use at most half the RAM.
           if (( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) >= 12 * 1024 * 1024 )); then
-            mkdir target
-            sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0755" tmpfs target
+            scratch=$(mktemp -d)
+            registry="${CARGO_HOME:-$HOME/.cargo}/registry"
+            sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$scratch"
+            mkdir "$scratch/target" "$scratch/registry" target
+            mkdir -p "$registry"
+            sudo mount --bind "$scratch/target" target
+            sudo mount --bind "$scratch/registry" "$registry"
+            df -h target "$registry"
           fi
       # Restore Rust artifacts while the runner fetches and installs Ubuntu packages.
       - uses: *rust-cache
