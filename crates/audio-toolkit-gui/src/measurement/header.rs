@@ -106,7 +106,7 @@ impl MeasurementWorkspace {
             let name = if compact {
                 format!("#{}", index + 1)
             } else {
-                super::project::sweep_name(index)
+                self.project.label(index)
             };
             let reading = values.then(|| {
                 if pane == View::Magnitude {
@@ -116,6 +116,13 @@ impl MeasurementWorkspace {
                 }
             });
             let key = trace_key(color, name, reading)
+                .max_w(ui(if values {
+                    135.
+                } else if compact {
+                    48.
+                } else {
+                    78.
+                }))
                 .debug_selector(move || format!("{}-sweep-{}", pane.key(), index + 1))
                 .when(count == 1, |key| key.min_w(ui(48.)));
             if count == 1 {

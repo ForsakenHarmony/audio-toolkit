@@ -1,4 +1,4 @@
-use super::{sweep_name, waveform::Waveform};
+use super::waveform::Waveform;
 use audio_toolkit_measurement::SweepRecording;
 use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{preview_popover, row};
@@ -9,6 +9,7 @@ use std::sync::Arc;
 pub(super) struct RecordingPreview<F: Fn(&bool, &mut Window, &mut App) + 'static> {
     pub on_open_change: F,
     pub index: usize,
+    pub name: String,
     pub disabled: bool,
     pub recording: Arc<SweepRecording>,
     pub message: String,
@@ -23,11 +24,7 @@ impl<F: Fn(&bool, &mut Window, &mut App) + 'static> RenderOnce for RecordingPrev
         });
         let waveform = waveform.read(cx).clone();
         let seconds = input.samples.len() as f64 / self.recording.streams().input.rate_hz as f64;
-        let title = format!(
-            "{} · Input {}",
-            sweep_name(self.index),
-            input.channel.index + 1
-        );
+        let title = format!("{} · Input {}", self.name, input.channel.index + 1);
         let preview = div()
             .debug_selector(|| "recording-preview".into())
             .flex()

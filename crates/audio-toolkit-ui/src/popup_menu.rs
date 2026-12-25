@@ -93,7 +93,7 @@ pub fn menu_trigger<T: 'static>(
 }
 
 pub struct MenuItem<A> {
-    label: &'static str,
+    label: gpui::SharedString,
     action: A,
     icon: Option<&'static [u8]>,
     separator: bool,
@@ -101,13 +101,14 @@ pub struct MenuItem<A> {
 }
 
 impl<A> MenuItem<A> {
-    pub fn new(label: &'static str, action: A) -> Self {
+    pub fn new(label: impl Into<gpui::SharedString>, action: A) -> Self {
+        let label = label.into();
         Self {
-            label,
+            label: label.clone(),
             action,
             icon: None,
             separator: false,
-            selector: label.into(),
+            selector: label.to_string(),
         }
     }
 
@@ -140,6 +141,7 @@ pub struct PopupMenu<A> {
     spec: MenuSpec<A>,
     focus: FocusHandle,
     finish: Finish<A>,
+    scroll: gpui::ScrollHandle,
 }
 
 impl<A: Copy + 'static> PopupMenu<A> {
@@ -157,6 +159,7 @@ impl<A: Copy + 'static> PopupMenu<A> {
             spec,
             focus: cx.focus_handle(),
             finish: Box::new(finish),
+            scroll: gpui::ScrollHandle::new(),
         }
     }
 
@@ -177,6 +180,7 @@ impl<A: Copy + 'static> PopupMenu<A> {
                     return;
                 };
                 self.spec.highlighted = Some(index);
+                self.scroll.scroll_to_item(index);
                 cx.notify();
             }
         }
@@ -198,6 +202,9 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
             .role(Role::Menu)
             .aria_label(self.spec.label)
             .w(ui(self.spec.width))
+            .max_h(ui(320.))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .track_focus(&self.focus)
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -211,10 +218,10 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                 let selector = item.selector.clone();
                 let action = item.action;
                 let row = menu_row()
-                    .id(item.label)
+                    .id(("action", index))
                     .debug_selector(move || selector)
                     .role(Role::MenuItem)
-                    .aria_label(item.label)
+                    .aria_label(item.label.clone())
                     .when(self.spec.highlighted == Some(index), |s| {
                         s.aria_active_descendant().bg(rgb(THEME.colors.selected()))
                     })
@@ -228,11 +235,12 @@ impl<A: Copy + 'static> Render for PopupMenu<A> {
                                 .text_color(rgb(THEME.colors.muted)),
                         )
                     })
-                    .child(item.label)
+                    .child(div().min_w_0().truncate().child(item.label.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         (this.finish)(&Some(action), window, cx);
                     }));
                 div()
+                    .flex_none()
                     .when(item.separator, |s| {
                         s.child(div().my(ui(3.)).h(ui(1.)).bg(rgb(THEME.colors.border)))
                     })

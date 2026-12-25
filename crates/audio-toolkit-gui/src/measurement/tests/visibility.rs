@@ -197,9 +197,11 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     assert!(tile.contains(&ui.debug_bounds("eye-4").unwrap().center()));
     press_space(&mut ui);
     assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+    // Space on the tree toggles the new selection. Tab reaches its eye.
+    assert!(ui.debug_bounds("impulse-sweep-4").is_none());
     ui.simulate_keystrokes("tab");
     press_space(&mut ui);
-    assert!(ui.debug_bounds("impulse-sweep-4").is_none());
+    assert!(ui.debug_bounds("impulse-sweep-4").is_some());
 }
 
 #[test]

@@ -37,6 +37,7 @@ impl MeasurementWorkspace {
             })
             .child(RecordingPreview {
                 index,
+                name: self.project.label(index),
                 disabled: self.project.can_stop(),
                 // Popover consumes the mouse-down normally handled by the tile frame.
                 on_open_change: cx.listener(move |this, open: &bool, _, cx| {

@@ -19,7 +19,7 @@ impl MeasurementWorkspace {
                 .whitespace_normal()
                 .into_any_element();
         };
-        let item = &self.project.sweeps()[index];
+        let item = self.project.sweep(index);
         let recording = &item.recording;
         let playback = recording.playback();
         let input = item.input();

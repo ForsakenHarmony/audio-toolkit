@@ -1,0 +1,195 @@
+use super::*;
+
+#[test]
+fn keyboard_groups_renames_hides_and_restores_sweeps_in_both_project_tiles() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    select_44_1_khz(&cx, &mut ui);
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "actions-project");
+    click(&mut ui, "Duplicate to right");
+
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("f2 a x i s enter");
+    ui.simulate_keystrokes("shift-up m end enter");
+    assert!(ui.debug_bounds("project-editor").is_some());
+    ui.simulate_keystrokes("l e f t enter");
+
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert_eq!(p.label(1), "#2 axis");
+        assert_eq!(p.folders().len(), 2);
+        assert!(p.sweeps().iter().all(|s| s.folder == p.folders()[1].id));
+    });
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("shift-up");
+    press_space(&mut ui);
+    assert!(ui.debug_bounds("magnitude").is_none());
+    assert!(ui.debug_bounds("48,000 Hz").is_some());
+
+    ui.simulate_keystrokes("backspace");
+    assert!(ui.debug_bounds("sweep-1").is_none());
+    assert!(ui.debug_bounds("sweep-2").is_none());
+    ui.dispatch_action(shell::Undo);
+    assert!(ui.debug_bounds("sweep-1").is_some());
+    assert!(ui.debug_bounds("sweep-2").is_some());
+    assert!(ui.debug_bounds("magnitude").is_none());
+    ui.dispatch_action(shell::Redo);
+    assert!(ui.debug_bounds("sweep-1").is_none());
+}
+
+fn right_click(ui: &mut VisualTestContext, selector: &'static str) {
+    let pos = ui.debug_bounds(selector).unwrap().center();
+    ui.simulate_mouse_down(pos, gpui::MouseButton::Right, Default::default());
+    ui.simulate_mouse_up(pos, gpui::MouseButton::Right, Default::default());
+}
+
+fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static str) {
+    let start = ui.debug_bounds(source).unwrap().center();
+    ui.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_move(
+        start + gpui::point(px(10.), px(0.)),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    let end = ui
+        .debug_bounds(target)
+        .unwrap_or_else(|| panic!("missing {target}"))
+        .center();
+    ui.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+    ui.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+}
+
+#[test]
+fn dragging_from_a_row_then_moving_from_the_menu_preserves_retry_and_capture_routing() {
+    let (mut cx, window, mut ui) = setup();
+    let original = window
+        .update(&mut cx, |this, _, cx| {
+            cx.notify();
+            this.project.capture_with_analysis_failure()
+        })
+        .unwrap();
+    cx.run_until_parked();
+    select_44_1_khz(&cx, &mut ui);
+    assert!(ui.debug_bounds("drop-new-folder").is_none());
+
+    drag_to(&mut ui, "sweep-1", "drop-new-folder");
+    assert!(ui.debug_bounds("project-editor").is_some());
+    ui.simulate_keystrokes("n e a r enter");
+    assert!(ui.debug_bounds("near").is_some());
+    assert!(ui.debug_bounds("drop-new-folder").is_none());
+    right_click(&mut ui, "sweep-1");
+    click(&mut ui, "Move to…");
+    click(&mut ui, "move-folder-0");
+    assert!(ui.debug_bounds("sweep-1").unwrap().top() < ui.debug_bounds("near").unwrap().top());
+
+    click(&mut ui, "capture-folder");
+    click(&mut ui, "capture-folder-option-1");
+    click(&mut ui, "near");
+    click(&mut ui, "sweep-1");
+    click(&mut ui, "capture-sweep");
+    assert!(ui.debug_bounds("capture-folder").is_none());
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("sweep-2").is_some());
+    assert!(ui.debug_bounds("sweep-2").unwrap().top() > ui.debug_bounds("near").unwrap().top());
+
+    drag_to(&mut ui, "sweep-1", "near");
+    assert!(ui.debug_bounds("rate-mismatch-1").is_some());
+    click(&mut ui, "retry-analysis");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert_eq!(p.sweep(0).folder, p.sweep(1).folder);
+        assert!(std::sync::Arc::ptr_eq(
+            &original,
+            p.measurement().unwrap().source()
+        ));
+        assert_eq!(p.sweep(1).recording.config().rate_hz, 44100);
+    });
+    right_click(&mut ui, "near");
+    click(&mut ui, "Remove folder…");
+    click(&mut ui, "Remove and keep sweeps in Measurements");
+    assert!(ui.debug_bounds("near").is_none());
+    assert!(ui.debug_bounds("sweep-1").is_some());
+    assert!(ui.debug_bounds("sweep-2").is_some());
+    ui.dispatch_action(shell::Undo);
+    assert!(ui.debug_bounds("near").is_some());
+}
+
+#[test]
+fn deleting_the_last_sweep_keeps_keyboard_undo_available() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("delete");
+    assert!(ui.debug_bounds("sweep-1").is_none());
+
+    ui.simulate_keystrokes("secondary-z");
+    assert!(ui.debug_bounds("sweep-1").is_some());
+}
+
+#[test]
+fn a_new_folder_can_be_named_before_capture_and_renamed_by_keyboard() {
+    let (cx, window, mut ui) = setup();
+    right_click(&mut ui, "pane-project");
+    click(&mut ui, "New folder…");
+    ui.simulate_keystrokes("f a r enter");
+    right_click(&mut ui, "far");
+    click(&mut ui, "Capture here");
+    ui.simulate_keystrokes("f2 s e a t enter");
+    assert!(ui.debug_bounds("seat").is_some());
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert_eq!(p.folder(p.selected().unwrap().folder).name, "seat");
+    });
+}
+
+#[test]
+fn dragging_multiple_rows_keeps_the_selection_together_and_escape_cancels() {
+    let (cx, window, mut ui) = setup();
+    for _ in 0..2 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("secondary-a");
+    drag_to(&mut ui, "sweep-2", "drop-new-folder");
+    ui.simulate_keystrokes("escape");
+    assert!(ui.debug_bounds("capture-folder").is_none());
+    drag_to(&mut ui, "sweep-1", "drop-new-folder");
+    ui.simulate_keystrokes("s i d e enter");
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert_eq!(p.selected_ids(), &[0, 1]);
+        assert!(p.sweeps().iter().all(|s| p.folder(s.folder).name == "side"));
+    });
+}
+
+#[test]
+fn undo_follows_project_and_layout_edits_and_a_new_edit_discards_redo() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    let full = ui.debug_bounds("pane-magnitude").unwrap().size;
+    click(&mut ui, "actions-magnitude");
+    click(&mut ui, "Duplicate to right");
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("delete");
+
+    ui.dispatch_action(shell::Undo);
+    assert!(ui.debug_bounds("sweep-1").is_some());
+    assert_ne!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
+    ui.dispatch_action(shell::Undo);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
+
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("f2 a enter");
+    ui.dispatch_action(shell::Redo);
+    assert_eq!(ui.debug_bounds("pane-magnitude").unwrap().size, full);
+    assert!(ui.debug_bounds("sweep-1").is_some());
+}

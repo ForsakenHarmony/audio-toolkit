@@ -15,12 +15,31 @@ impl OpenMenu {
         window: &mut Window,
         cx: &mut Context<H>,
     ) -> Self {
+        Self::with_window(
+            trigger,
+            spec,
+            move |this: &mut H, choice, _, cx| {
+                if let Some(action) = choice {
+                    run(this, action, cx);
+                }
+            },
+            window,
+            cx,
+        )
+    }
+
+    /// The caller can restore focus or open the next menu while handling dismissal.
+    pub fn with_window<H: Host, A: Copy + 'static>(
+        trigger: MenuTrigger,
+        spec: MenuSpec<A>,
+        run: impl Fn(&mut H, Option<A>, &mut Window, &mut Context<H>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<H>,
+    ) -> Self {
         let finish = cx.listener(move |this, choice: &Option<A>, window, cx| {
             this.dismiss_menu();
             window.focus(this.focus_handle(), cx);
-            if let Some(action) = *choice {
-                run(this, action, cx);
-            }
+            run(this, *choice, window, cx);
             cx.notify();
         });
         let view = cx.new(|cx| PopupMenu::new(spec, finish, cx));

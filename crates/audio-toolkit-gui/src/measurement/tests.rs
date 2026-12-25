@@ -1,4 +1,5 @@
 mod devices;
+mod folders;
 mod history;
 mod levels;
 mod recovery;

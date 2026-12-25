@@ -264,7 +264,13 @@ pub(super) fn project(host: &impl crate::WorkspaceHost, menus: &Entity<Menus>) -
         .flex()
         .flex_col()
         .child(action(menus, name, RenameProject));
-    let undo = if workspace.tiling().can_undo() {
+    let undo = if host.project_undo_next() {
+        if host.project_editable() {
+            action(menus, "Undo project change", crate::Undo)
+        } else {
+            disabled_command("Undo project change")
+        }
+    } else if workspace.tiling().can_undo() {
         action(menus, "Undo layout change", crate::Undo)
     } else {
         disabled_command("Undo layout change")

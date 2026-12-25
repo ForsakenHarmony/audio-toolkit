@@ -23,13 +23,13 @@ impl MeasurementWorkspace {
             .project
             .selected()
             .filter(|_| !self.project.busy() && capture_error.is_none());
-        let retry = (!project_visible || self.measurements_collapsed)
+        let retry = (!project_visible || self.selected_collapsed())
             && fallback.is_some_and(|item| item.can_retry());
         let error = capture_error.cloned().or_else(|| {
             fallback
                 .filter(|_| !inspector_visible || retry)
                 .and_then(|item| {
-                    let name = super::project::sweep_name(self.project.selection()?);
+                    let name = self.project.label(item.id);
                     item.analysis_report(&name)
                 })
         });
