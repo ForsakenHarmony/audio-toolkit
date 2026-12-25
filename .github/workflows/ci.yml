@@ -63,7 +63,7 @@ jobs:
         run: bash scripts/ci-linux-deps.sh
       - wait: rust_cache
       - name: Check headless dependencies
-        if: matrix.part == 'checks'
+        if: matrix.part == 'analysis'
         shell: bash
         run: |
           offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis)
@@ -107,8 +107,9 @@ jobs:
           ]
           EOF
           cargo test --locked -p audio-toolkit-cpal --test devices alsa_discovery_and_pipewire_rescan -- --ignored --exact
-      - if: matrix.part == 'analysis'
-        run: cargo test --locked -p audio-toolkit-analysis
+      - name: Test analysis, measurement and units
+        if: matrix.part == 'analysis'
+        run: cargo test --locked -p audio-toolkit-analysis -p audio-toolkit-measurement -p audio-toolkit-units
       - name: Test the GUI and application
         if: matrix.part == 'gui' || matrix.part == 'project'
         run: |
@@ -121,8 +122,12 @@ jobs:
             filters+=("measurement::tests::${module}::")
           done
           cargo test --locked -p audio-toolkit-gui -p audio-toolkit -- "${filters[@]}"
-      - if: matrix.part == 'tests'
-        run: cargo test --workspace --locked --exclude audio-toolkit-analysis --exclude audio-toolkit-gui --exclude audio-toolkit
+      - name: Test the remaining workspace crates
+        if: matrix.part == 'tests'
+        run: >-
+          cargo test --workspace --locked
+          --exclude audio-toolkit-analysis --exclude audio-toolkit-measurement --exclude audio-toolkit-units
+          --exclude audio-toolkit-gui --exclude audio-toolkit
 
   # Branch protection requires this check for the entire Linux matrix.
   linux-result:
