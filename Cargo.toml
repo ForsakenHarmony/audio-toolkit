@@ -48,3 +48,10 @@ opt-level = 2
 
 [profile.dev.package.rustfft]
 opt-level = 2
+
+# Sweep tests run the capture loop and instantiate RustFFT's generic code in analysis.
+[profile.test.package.audio-toolkit-measurement]
+opt-level = 1
+
+[profile.test.package.audio-toolkit-analysis]
+opt-level = 1
