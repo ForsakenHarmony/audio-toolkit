@@ -15,7 +15,7 @@ impl MeasurementWorkspace {
         let &[id] = self.project.selected_ids() else {
             return None;
         };
-        if self.project.busy() {
+        if self.project.busy() || self.exporting_frd {
             return None;
         }
         match &self.project.sweep(id).analysis {
@@ -37,6 +37,9 @@ impl MeasurementWorkspace {
         let name = self.project.label(id);
         let filename = format!("Sweep {}.frd", id + 1);
         let directory = std::env::home_dir().unwrap_or_default();
+        self.exporting_frd = true;
+        cx.notify();
+
         let destination = cx.prompt_for_new_path(&directory, Some(&filename));
         let executor = cx.background_executor().clone();
         let export = destination
@@ -64,10 +67,14 @@ impl MeasurementWorkspace {
             }
             std::future::ready(())
         });
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let write = export.await;
             let result = write.await;
             drop(guard);
+            let _ = this.update(cx, |this, cx| {
+                this.exporting_frd = false;
+                cx.notify();
+            });
             if let Err(error) = result {
                 let _ = cx
                     .prompt(

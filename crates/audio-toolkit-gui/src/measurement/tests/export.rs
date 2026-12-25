@@ -23,7 +23,10 @@ fn exports_the_selected_sweep_from_both_menus_regardless_of_plot_settings() {
     click(&mut ui, "Export FRD…");
     click(&mut ui, "sweep-1");
     cx.simulate_new_path_selection(|_| Some(path.clone()));
+    // Request another export before the executor runs the first write.
+    ui.dispatch_action(project::ExportFrd);
     cx.run_until_parked();
+    assert!(!cx.did_prompt_for_new_path());
 
     let original = fs::read_to_string(&path).unwrap();
     assert!(original.starts_with("* Measurement: #2 axis\n"));
@@ -117,6 +120,20 @@ fn export_requires_one_analyzed_sweep_and_an_idle_workspace() {
     finish_capture(&cx);
     assert!(ui.debug_bounds("analysis-error").is_some());
     unavailable(&mut ui);
+}
+
+#[test]
+fn quitting_does_not_wait_for_an_unanswered_save_dialog() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "project-menu");
+    click(&mut ui, "Export selected FRD…");
+    assert!(cx.did_prompt_for_new_path());
+
+    cx.quit();
+
+    assert!(cx.read(|cx| window.read(cx).is_err()));
 }
 
 #[test]
