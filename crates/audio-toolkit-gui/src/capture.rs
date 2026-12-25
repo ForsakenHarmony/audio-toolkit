@@ -179,6 +179,10 @@ enum State {
 }
 
 impl Project {
+    pub fn is_empty(&self) -> bool {
+        self.sweeps.is_empty() && self.folders().len() == 1
+    }
+
     pub fn sweeps(&self) -> &[SweepItem] {
         &self.sweeps
     }
@@ -265,10 +269,28 @@ impl Project {
         }
     }
 
+    /// None when the group has no traces. Mixed groups hide on the next toggle.
+    pub fn group_visibility(&self, ids: &[usize]) -> Option<bool> {
+        ids.iter()
+            .map(|&id| self.sweep(id))
+            .filter(|item| item.measurement().is_some())
+            .map(|item| !item.hidden)
+            .reduce(|a, b| a || b)
+    }
+
+    pub fn toggle_group(&mut self, ids: &[usize]) {
+        if let Some(hide) = self.group_visibility(ids) {
+            for &id in ids {
+                let item = self.sweep_mut(id);
+                if item.measurement().is_some() {
+                    item.hidden = hide;
+                }
+            }
+        }
+    }
+
     pub fn can_solo(&self) -> bool {
-        self.selected_ids
-            .iter()
-            .any(|&id| self.sweep(id).measurement().is_some())
+        self.group_visibility(&self.selected_ids).is_some()
     }
 
     pub fn solo(&mut self) {

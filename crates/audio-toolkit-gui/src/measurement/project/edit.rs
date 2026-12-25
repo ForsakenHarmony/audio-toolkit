@@ -10,7 +10,7 @@ pub(in crate::measurement) struct Editing {
     input: Entity<InlineEditor>,
     previous: Option<FocusHandle>,
     original: String,
-    error: Option<&'static str>,
+    pub(super) error: Option<&'static str>,
     _blur: Subscription,
 }
 

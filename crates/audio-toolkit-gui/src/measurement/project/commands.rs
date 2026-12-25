@@ -35,21 +35,8 @@ impl MeasurementWorkspace {
         }
     }
 
-    fn any_visible(&self, ids: &[usize]) -> bool {
-        ids.iter().any(|&i| {
-            let s = self.project.sweep(i);
-            s.measurement().is_some() && !s.hidden
-        })
-    }
-
     pub(super) fn toggle_group(&mut self, row: Row) {
-        let group = self.group(row);
-        let hide = self.any_visible(&group);
-        for id in group {
-            if self.project.sweep(id).hidden != hide {
-                self.project.toggle_visibility(id);
-            }
-        }
+        self.project.toggle_group(&self.group(row));
     }
 
     pub(super) fn move_group(&mut self, folder: FolderId) {
@@ -84,12 +71,8 @@ impl MeasurementWorkspace {
                 }
                 Row::Folder(f) => self.tree.folder_focus = Some(f),
             }
-            let ids = self.group(row);
-            if ids
-                .iter()
-                .any(|&i| self.project.sweep(i).measurement().is_some())
-            {
-                let label = if self.any_visible(&ids) {
+            if let Some(visible) = self.project.group_visibility(&self.group(row)) {
+                let label = if visible {
                     "Hide traces"
                 } else {
                     "Show traces"

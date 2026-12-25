@@ -180,6 +180,8 @@ impl MeasurementWorkspace {
                 }
             }
             _ if mods.control || mods.platform || mods.alt => return,
+            "f10" if mods.shift => self.context_menu(tile, Some(row), pos, window, cx),
+            _ if self.project.is_empty() => return,
             "up" | "down" | "home" | "end" => self.navigate(key, mods.shift, scroll),
             "left" if !self.tree.collapsed.contains(&folder) => self.toggle_folder(folder),
             "right" if self.tree.collapsed.contains(&folder) => self.toggle_folder(folder),
@@ -192,7 +194,6 @@ impl MeasurementWorkspace {
             "m" if editable && matches!(row, Row::Sweep(_)) => {
                 self.move_menu(tile, pos, window, cx)
             }
-            "f10" if mods.shift => self.context_menu(tile, Some(row), pos, window, cx),
             "delete" | "backspace" if editable && !event.is_held => match row {
                 Row::Sweep(_) => self.delete_sweeps(),
                 Row::Folder(f) if f != FolderId::DEFAULT => {

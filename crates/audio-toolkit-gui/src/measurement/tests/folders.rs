@@ -220,24 +220,28 @@ fn switching_layouts_cannot_replay_a_discarded_sweep_deletion() {
     assert!(ui.debug_bounds("sweep-1").is_some());
 }
 
-#[test]
-fn capture_reveals_a_sweep_even_when_it_replaces_the_focused_folders_row() {
-    let (mut cx, window, mut ui) = setup();
+fn fill_project(cx: &mut TestAppContext, window: WindowHandle<MeasurementWorkspace>) {
     window
-        .update(&mut cx, |this, _, cx| {
+        .update(cx, |this, _, cx| {
             for i in 0..10 {
                 this.project
-                    .create_folder(&format!("Folder {i}"), &[])
+                    .create_folder(&format!("seat{i}"), &[])
                     .unwrap();
             }
             cx.notify();
         })
         .unwrap();
     cx.run_until_parked();
-    click(&mut ui, "Folder 0");
-    let row = ui.debug_bounds("Folder 0").unwrap();
+}
+
+#[test]
+fn capture_reveals_a_sweep_even_when_it_replaces_the_focused_folders_row() {
+    let (mut cx, window, mut ui) = setup();
+    fill_project(&mut cx, window);
+    click(&mut ui, "seat0");
+    let row = ui.debug_bounds("seat0").unwrap();
     scroll_project(&cx, &mut ui, row.center(), -200.);
-    assert!(ui.debug_bounds("Folder 0").unwrap().top() < row.top());
+    assert!(ui.debug_bounds("seat0").unwrap().top() < row.top());
 
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
@@ -363,4 +367,38 @@ fn retry_after_solo_reveals_the_new_trace_and_keyboard_navigation_preserves_visi
     click(&mut ui, "eye-1");
     ui.simulate_keystrokes("end home");
     assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+}
+
+#[test]
+fn keyboard_can_create_the_first_folder_before_capture() {
+    let (_cx, _, mut ui) = setup();
+    for _ in 0..40 {
+        ui.simulate_keystrokes("tab shift-f10");
+        if ui.debug_bounds("New folder…").is_some() {
+            break;
+        }
+    }
+    assert!(ui.debug_bounds("New folder…").is_some());
+
+    ui.simulate_keystrokes("enter n e a r enter");
+
+    assert!(ui.debug_bounds("near").is_some());
+}
+
+#[test]
+fn keyboard_move_keeps_duplicate_name_feedback_in_view() {
+    let (mut cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    fill_project(&mut cx, window);
+    click(&mut ui, "sweep-1");
+
+    ui.simulate_keystrokes("m end enter s e a t 0 enter");
+
+    let error = ui.debug_bounds("folder-name-error").unwrap();
+    assert!(error.bottom() <= ui.debug_bounds("solo").unwrap().top());
+    assert!(
+        ui.debug_bounds("project-editor").unwrap().top()
+            >= ui.debug_bounds("peak-heading").unwrap().bottom()
+    );
 }

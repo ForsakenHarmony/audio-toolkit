@@ -42,19 +42,21 @@ impl MeasurementWorkspace {
         let sweeps = self.project.sweeps();
         let order = self.rows();
         let cursor = self.cursor();
-        let detail = matches!(cursor, Row::Sweep(i) if matches!(self.project.sweep(i).analysis, Analysis::Failed(_)));
+        let edit = self.tree.editing.as_ref().filter(|e| e.tile == tile);
+        let detail = edit.is_some_and(|e| e.error.is_some())
+            || matches!(cursor, Row::Sweep(i) if matches!(self.project.sweep(i).analysis, Analysis::Failed(_)));
         let mut selection = order
             .iter()
             .position(|row| *row == cursor)
             .map(|pos| (pos, detail));
-        let edit = self.tree.editing.as_ref().filter(|e| e.tile == tile);
-        let empty = sweeps.is_empty() && order.len() == 1 && edit.is_none();
-        let tree = if empty {
-            div()
+        let empty = self.project.is_empty() && edit.is_none();
+        let rows = if empty {
+            selection = None;
+            let placeholder = div()
                 .p(ui(7.))
                 .text_color(rgb(THEME.colors.muted))
-                .child("No sweeps yet")
-                .into_any_element()
+                .child("No sweeps yet");
+            vec![("empty-project".into(), placeholder)]
         } else {
             let mut rows: Vec<_> = order
                 .iter()
@@ -110,23 +112,23 @@ impl MeasurementWorkspace {
                 })
                 .collect();
             if let Some(e) = edit.filter(|e| e.row.is_none()) {
-                selection = Some((rows.len(), false));
+                selection = Some((rows.len(), e.error.is_some()));
                 rows.push(("new-folder".into(), self.name_editor(e, cx)));
             }
-            let view = cx.entity();
-            selection_tree(
-                "Project items",
-                rect.h - if headings { 18. } else { 0. },
-                selection,
-                rows,
-                move |event, scroll, window, cx| {
-                    view.update(cx, |this, cx| {
-                        this.tree_key(tile, event, scroll, window, cx)
-                    })
-                },
-            )
-            .into_any_element()
+            rows
         };
+        let view = cx.entity();
+        let tree = selection_tree(
+            "Project items",
+            rect.h - if headings { 18. } else { 0. },
+            selection,
+            rows,
+            move |event, scroll, window, cx| {
+                view.update(cx, |this, cx| {
+                    this.tree_key(tile, event, scroll, window, cx)
+                })
+            },
+        );
         div()
             .on_mouse_down(
                 gpui::MouseButton::Right,
