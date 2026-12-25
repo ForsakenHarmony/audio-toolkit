@@ -1,13 +1,16 @@
+mod file;
+mod prompt;
+
 use super::MeasurementWorkspace;
 use crate::{capture::Analysis, ProjectWindows};
-use audio_toolkit_analysis::{write_frd, Measurement};
+use audio_toolkit_analysis::Measurement;
+use file::save_frd;
 use futures_util::FutureExt;
 use gpui::{actions, App, Context, PromptLevel, Task, Window};
+use prompt::{prompt, report_export_error};
 use std::future::Future;
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use tempfile::NamedTempFile;
 
 actions!(measurement, [ExportFrd]);
 
@@ -88,15 +91,16 @@ impl FrdExport {
         let detail = path.display().to_string();
         let save = owner
             .update(cx, |_, window, cx| {
-                let confirmation = window.prompt(
+                let confirmation = prompt(
+                    window,
+                    cx,
                     PromptLevel::Warning,
                     "Replace the existing file?",
-                    Some(&detail),
+                    &detail,
                     &["Cancel", "Replace"],
-                    cx,
                 );
                 self.save_after(
-                    confirmation.map(move |answer| Ok((answer == Ok(1)).then_some(path))),
+                    confirmation.map(move |answer| Ok((answer == Some(1)).then_some(path))),
                     true,
                     cx,
                 )
@@ -148,73 +152,5 @@ impl FrdExport {
             drop(guard);
             result
         }
-    }
-}
-
-async fn report_export_error(owner: gpui::AnyWindowHandle, error: &str, cx: &mut gpui::AsyncApp) {
-    // The exporting project may have closed while another window stayed open.
-    let others = cx.update(|cx| cx.active_window().into_iter().chain(cx.windows()));
-    for handle in std::iter::once(owner).chain(others) {
-        let prompt = handle.update(cx, |_, window, cx| {
-            window.prompt(
-                PromptLevel::Critical,
-                "Could not export FRD",
-                Some(error),
-                &["OK"],
-                cx,
-            )
-        });
-        if let Ok(answer) = prompt {
-            // Dropping the receiver cancels the native dialog on Windows.
-            let _ = answer.await;
-            return;
-        }
-    }
-    eprintln!("Could not export FRD\n{error}");
-}
-
-fn save_frd(path: &Path, name: &str, measurement: &Measurement, replace: bool) -> io::Result<()> {
-    let directory = path.parent().unwrap_or(Path::new("."));
-    #[cfg(unix)]
-    let (mut file, permissions) = export_file(directory, path)?;
-    #[cfg(not(unix))]
-    let mut file = NamedTempFile::new_in(directory)?;
-    {
-        let mut writer = BufWriter::new(file.as_file_mut());
-        write_frd(&mut writer, name, measurement.transfer_function())?;
-        writer.flush()?;
-    }
-    #[cfg(unix)]
-    if let Some(permissions) = permissions {
-        file.as_file().set_permissions(permissions)?;
-    }
-    if replace {
-        file.persist(path)?;
-    } else {
-        file.persist_noclobber(path)?;
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn export_file(
-    directory: &Path,
-    path: &Path,
-) -> io::Result<(NamedTempFile, Option<std::fs::Permissions>)> {
-    use std::fs::Permissions;
-    use std::os::unix::fs::PermissionsExt;
-
-    match path.metadata() {
-        Ok(metadata) => {
-            let file = NamedTempFile::new_in(directory)?;
-            let mode = metadata.permissions().mode() & 0o777;
-            Ok((file, Some(Permissions::from_mode(mode))))
-        }
-        // Let the umask set the mode just as it would for a new regular file.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => tempfile::Builder::new()
-            .permissions(Permissions::from_mode(0o666))
-            .tempfile_in(directory)
-            .map(|file| (file, None)),
-        Err(error) => Err(error),
     }
 }

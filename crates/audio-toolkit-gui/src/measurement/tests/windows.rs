@@ -74,6 +74,54 @@ fn failed_export_reports_the_destination_after_its_project_closes() {
     assert!(cx.pending_prompt().is_none());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn closing_an_unanswered_replacement_releases_export_without_changing_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("woofer.frd");
+    std::fs::write(&path, "original").unwrap();
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    for ui in [&mut first, &mut second] {
+        click(ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(cx.pending_prompt().unwrap().0, "Replace the existing file?");
+
+    close_window(&mut first);
+    click(&mut second, "project-menu");
+
+    assert_eq!(cx.windows().len(), 1);
+    assert!(second.debug_bounds("Export selected FRD…").is_some());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+}
+
+#[test]
+fn an_unacknowledged_export_error_follows_the_remaining_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cx, _, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    first.update(|_, cx| audio_toolkit_ui::install_alerts(cx));
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut first, "project-menu");
+    click(&mut first, "Export selected FRD…");
+    cx.simulate_new_path_selection(|_| Some(dir.path().to_owned()));
+    cx.run_until_parked();
+    assert!(first.update(|window, _| window.has_active_prompt()));
+
+    first.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+
+    assert!(second.update(|window, _| window.has_active_prompt()));
+    second.simulate_keystrokes("escape");
+    assert!(!second.update(|window, _| window.has_active_prompt()));
+}
+
 #[test]
 fn only_the_project_that_started_a_sweep_can_stop_it() {
     let (cx, _, mut first) = setup();
