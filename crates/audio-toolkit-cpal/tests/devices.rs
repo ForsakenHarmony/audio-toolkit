@@ -459,6 +459,7 @@ fn an_identified_pipewire_sink_with_unavailable_formats_is_only_listed_for_outpu
         device.alsa = None;
     }
     let sink = &mut host.devices[1];
+    sink.input = Err(ErrorKind::UnsupportedConfig.into());
     sink.output = Err(ErrorKind::UnsupportedConfig.into());
 
     assert!(sink.has_output());
