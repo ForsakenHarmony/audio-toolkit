@@ -395,7 +395,10 @@ fn rescan_keeps_the_panel_stable_and_only_shows_progress_for_slow_scans() {
     assert!(ui.debug_bounds("device-scan").is_some());
 }
 
-fn start_delayed_rescan(cx: &mut TestAppContext, window: WindowHandle<MeasurementWorkspace>) {
+pub(super) fn start_delayed_rescan(
+    cx: &mut TestAppContext,
+    window: WindowHandle<MeasurementWorkspace>,
+) {
     let delay = cx.executor().timer(std::time::Duration::from_secs(1));
     window
         .update(cx, |view, _, cx| {
@@ -408,6 +411,21 @@ fn start_delayed_rescan(cx: &mut TestAppContext, window: WindowHandle<Measuremen
             );
         })
         .unwrap();
+}
+
+#[test]
+fn reopening_audio_setup_during_initial_discovery_shows_only_the_active_scan() {
+    let (mut cx, window, mut ui) = setup();
+    start_delayed_rescan(&mut cx, window);
+    click(&mut ui, "audio-device");
+    ui.simulate_keystrokes("escape");
+
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    click(&mut ui, "audio-device");
+
+    assert!(ui.debug_bounds("device-scan").is_some());
+    assert!(ui.debug_bounds("device-scan-waiting").is_none());
 }
 
 #[test]
@@ -663,6 +681,21 @@ fn a_rescan_blocks_capture_on_the_old_device_list() {
     );
 }
 
+pub(super) fn select_pipewire(ui: &mut VisualTestContext) {
+    for id in [
+        "audio-host",
+        "audio-host-option-3",
+        "project-rate",
+        "project-rate-option-1",
+        "input-device",
+        "input-device-option-1",
+        "output-device",
+        "output-device-option-1",
+    ] {
+        click(ui, id);
+    }
+}
+
 #[test]
 fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
     for (width, height) in [(1000., 610.), (1440., 900.)] {
@@ -671,18 +704,7 @@ fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
         cx.run_until_parked();
         click(&mut ui, "audio-device");
         cx.run_until_parked();
-        for id in [
-            "audio-host",
-            "audio-host-option-3",
-            "project-rate",
-            "project-rate-option-1",
-            "input-device",
-            "input-device-option-1",
-            "output-device",
-            "output-device-option-1",
-        ] {
-            click(&mut ui, id);
-        }
+        select_pipewire(&mut ui);
         click(&mut ui, "project-rate");
         click(&mut ui, "project-rate-option-2");
         assert!(ui.debug_bounds("confirm-pipewire").is_none());
@@ -826,18 +848,7 @@ fn settings_keeps_pipewire_confirmation_and_done_reachable_at_maximum_zoom() {
     }
     cx.run_until_parked();
 
-    for id in [
-        "audio-host",
-        "audio-host-option-3",
-        "project-rate",
-        "project-rate-option-1",
-        "input-device",
-        "input-device-option-1",
-        "output-device",
-        "output-device-option-1",
-    ] {
-        click(&mut ui, id);
-    }
+    select_pipewire(&mut ui);
     let dialog = ui.debug_bounds("settings-dialog").unwrap();
     let done = ui.debug_bounds("settings-done").unwrap();
     assert!(dialog.bottom() <= shell::minimum_window_size().height);

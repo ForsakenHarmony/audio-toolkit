@@ -41,10 +41,13 @@ pub fn status(label: impl IntoElement) -> Div {
 }
 
 pub fn footer_status(id: &'static str, label: String) -> Div {
-    div().flex_none().debug_selector(move || id.into()).child(
+    div().min_w_0().debug_selector(move || id.into()).child(
         status(label.clone())
             .id(id)
             .role(gpui::Role::Status)
+            .aria_label(label.clone())
+            .min_w_0()
+            .truncate()
             .debug_selector(move || label),
     )
 }

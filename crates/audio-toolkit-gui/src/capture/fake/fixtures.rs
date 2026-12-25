@@ -117,3 +117,22 @@ pub(in crate::capture) fn cable_failure(
         },
     }
 }
+
+// GPUI's deterministic executor runs the fake stream on the test thread.
+thread_local! {
+    static ON_CLOSE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn on_fake_stream_close(check: impl FnOnce() + 'static) {
+    ON_CLOSE.set(Some(Box::new(check)));
+}
+
+pub(super) struct StreamClose;
+
+impl Drop for StreamClose {
+    fn drop(&mut self) {
+        if let Some(check) = ON_CLOSE.take() {
+            check();
+        }
+    }
+}

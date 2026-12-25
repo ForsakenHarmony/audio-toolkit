@@ -9,6 +9,7 @@ use gpui::{div, prelude::*, Context, Div};
 impl MeasurementWorkspace {
     pub(super) fn footer(
         &self,
+        width: f32,
         inspector_visible: bool,
         project_visible: bool,
         activity: Option<String>,
@@ -33,9 +34,21 @@ impl MeasurementWorkspace {
                     item.analysis_report(&name)
                 })
         });
-        let show_status = activity.is_some() || cancelled || error.is_some();
+        let owner = super::AudioAccess::other_project(cx);
+        // The tile header and title bar already show the active pane and device.
+        let crowded = width < 850. && owner.is_some() && error.is_some();
+        let show_status = owner.is_some() || activity.is_some() || cancelled || error.is_some();
         let center = shell::footer_group()
             .min_w_0()
+            .when_some(owner, |row, name| {
+                let label = format!("Audio in use by {name}");
+                row.child(
+                    shell::footer_status("audio-owner", label.clone())
+                        .max_w(ui(if error.is_some() { 160. } else { 300. }))
+                        .id("owner-tooltip")
+                        .tooltip(audio_toolkit_ui::tooltip("audio-owner", label)),
+                )
+            })
             .when_some(activity, |row, label| {
                 row.child(shell::footer_status("capture-activity", label))
             })
@@ -105,11 +118,13 @@ impl MeasurementWorkspace {
                     "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
                 ))
             })
-            .child(if fake { "Fake audio" } else { "Hardware" });
+            .when(!crowded, |row| {
+                row.child(if fake { "Fake audio" } else { "Hardware" })
+            });
 
         // Equal side columns center the result until the controls need more room.
         shell::footer()
-            .child(left.flex_1())
+            .when(!crowded, |row| row.child(left.flex_1()))
             .when(show_status, |row| row.child(center))
             .child(right.flex_1())
     }

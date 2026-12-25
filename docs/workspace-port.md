@@ -4,7 +4,7 @@
 
 ### Shared layout controls
 
-Measurement and the comparison demo share these controls. Names and layouts last until you quit. Use the project menu for layout commands. On macOS, **Edit → Undo**, **Edit → Redo** and **View → Reset Layout** act on the current layout. While you edit a name or delay, Undo and Redo apply to that field until you finish editing.
+Measurement and the comparison demo share these controls. Names and layouts last until you close the window. Use the project menu for layout commands. On macOS, **Edit → Undo**, **Edit → Redo** and **View → Reset Layout** act on the current layout. While you edit a name or delay, Undo and Redo apply to that field until you finish editing.
 
 Open **Settings** with the gear, **⌘,** on macOS or **Ctrl+,** on Windows and Linux. On macOS you can also choose **Audio Toolkit → Settings…**. The device name still opens **Audio setup** directly.
 
@@ -18,7 +18,11 @@ Open **Settings** with the gear, **⌘,** on macOS or **Ctrl+,** on Windows and 
 
 ### Measurement
 
-Run `cargo run` from the repository root. Measurement opens with **Project** and **Inspector** on the left, empty Magnitude and Impulse plots in the center and **Capture** on the right. Choose **No project → New project…** to name the project.
+Run `cargo run` from the repository root. Measurement opens with **Project** and **Inspector** on the left, empty Magnitude and Impulse plots in the center and **Capture** on the right. Choose **Untitled 1 → New project…** to name the current project.
+
+To work on a separate project, choose **New window** in the project menu or press **Cmd+N** on macOS or **Ctrl+N** on Windows and Linux. On macOS you can also choose **File → New Window**. Each window starts with an empty, numbered project. **Cmd+W** on macOS or **Ctrl+W** on Windows and Linux closes the current window and discards its unsaved work. Closing the last window quits the app.
+
+Only one project can run a sweep at a time, including with fake audio. You can inspect earlier recordings in other windows while a sweep runs. Their status bars name the project using audio, even when the Capture tile is hidden.
 
 Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Keep **Fake audio** selected to try a sweep without playing sound. On Linux, check the [experimental PipeWire route](audio-devices.md#native-pipewire-on-linux) before enabling playback.
 

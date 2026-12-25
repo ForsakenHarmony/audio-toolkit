@@ -36,7 +36,14 @@ pub(super) struct ProjectTree {
 }
 
 impl MeasurementWorkspace {
-    pub(super) fn project_tree(&self, tile: TileId, rect: Rect, cx: &mut Context<Self>) -> Div {
+    pub(super) fn project_tree(
+        &self,
+        tile: TileId,
+        rect: Rect,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let dragging = audio_toolkit_ui::TreeDrag::active_in(window, cx);
         let compact = rect.w < 230.;
         let headings = rect.h >= 100.;
         let sweeps = self.project.sweeps();
@@ -147,7 +154,7 @@ impl MeasurementWorkspace {
                 )
             })
             .child(tree)
-            .when(cx.has_active_drag(), |s| {
+            .when(dragging, |s| {
                 s.child(
                     self.drop_target(
                         tree_actions()
@@ -159,7 +166,7 @@ impl MeasurementWorkspace {
                     ),
                 )
             })
-            .when(!cx.has_active_drag() && !sweeps.is_empty(), |s| {
+            .when(!dragging && !sweeps.is_empty(), |s| {
                 s.child(
                     tree_actions()
                         .child(

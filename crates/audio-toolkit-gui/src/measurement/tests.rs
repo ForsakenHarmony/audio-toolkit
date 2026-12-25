@@ -4,6 +4,7 @@ mod history;
 mod levels;
 mod recovery;
 mod visibility;
+mod windows;
 
 use super::*;
 use audio_toolkit_tiling::{Layout, Preset, GUTTER};
@@ -26,6 +27,17 @@ fn click(ui: &mut VisualTestContext, selector: &'static str) {
         .unwrap_or_else(|| panic!("missing {selector}"))
         .center();
     ui.simulate_click(point, Default::default());
+}
+
+fn set_maximum_zoom(ui: &mut VisualTestContext) {
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(ui, id);
+    }
 }
 
 fn press_space(ui: &mut VisualTestContext) {
@@ -227,7 +239,7 @@ fn choosing_the_current_view_skips_an_undo_step() {
 }
 
 #[test]
-fn project_name_is_optional_and_shared_across_layouts() {
+fn project_name_is_shared_across_layouts() {
     let (cx, window, mut ui) = setup();
     let title = || cx.read(|cx| window.read(cx).unwrap().workspace.title());
 
@@ -236,7 +248,7 @@ fn project_name_is_optional_and_shared_across_layouts() {
     assert!(ui.debug_bounds("Remove layout").is_none());
     click(&mut ui, "New project…");
     ui.simulate_keystrokes("a escape");
-    assert_eq!(title(), "Measurement · Audio Toolkit");
+    assert_eq!(title(), "Untitled 1 · Measurement · Audio Toolkit");
 
     click(&mut ui, "project-menu");
     click(&mut ui, "New project…");
@@ -931,14 +943,7 @@ fn copy_project_to(ui: &mut VisualTestContext, target: &'static str) {
 #[test]
 fn zoomed_docking_preserves_room_for_both_plots() {
     let (cx, window, mut ui) = setup();
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    set_maximum_zoom(&mut ui);
     for _ in 0..2 {
         copy_project_to(&mut ui, "dock-Outer(Left)");
         let impulse = ui.debug_bounds("pane-impulse").unwrap();
@@ -1056,14 +1061,7 @@ fn resizing_keeps_the_regular_plot_minimum_when_both_panes_fit() {
 fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
     let (cx, window, mut ui) = setup();
     drag_controls(&mut ui, -5.);
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    set_maximum_zoom(&mut ui);
 
     let capture = ui.debug_bounds("pane-capture").unwrap();
     assert!(capture.size.width >= px(204. * 1.5) - px(1.), "{capture:?}");
@@ -1092,14 +1090,7 @@ fn docking_on_controls_uses_the_new_split_minimum_after_zoom() {
     copy_project_to(&mut ui, "divider-Controls");
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < px(350.));
 
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    set_maximum_zoom(&mut ui);
     cx.simulate_window_resize(window.into(), size(px(1200.), px(900.)));
     cx.run_until_parked();
 

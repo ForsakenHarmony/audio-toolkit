@@ -150,7 +150,7 @@ impl MeasurementWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tree.editing.is_some() || cx.has_active_drag() {
+        if self.tree.editing.is_some() || audio_toolkit_ui::TreeDrag::active_in(window, cx) {
             return;
         }
         let key = event.keystroke.key.as_str();

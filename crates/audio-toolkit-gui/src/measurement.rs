@@ -1,3 +1,4 @@
+mod audio_access;
 mod audio_setup;
 mod footer;
 mod header;
@@ -12,16 +13,19 @@ mod traces;
 mod tests;
 
 use crate::capture::{analyze, capture_status, Project, Setup};
+use audio_access::AudioAccess;
 use audio_toolkit_audio_ui::{LevelMeters, CLIPPING_TOOLTIP};
 use audio_toolkit_measurement::Progress;
 use audio_toolkit_shell::{self as shell, TitleBar, Workspace, WorkspaceHost};
 use audio_toolkit_tiling::{surface, Host, OpenMenu, TileId, Viewport};
-use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag};
+use audio_toolkit_ui::{Linear, OpenDropdown, SliderDrag, TreeDrag};
 use gpui::{div, prelude::*, Context, Entity, FocusHandle, KeyDownEvent, Window};
 use pane::View;
 
 pub(crate) struct MeasurementWorkspace {
     focus: FocusHandle,
+    close: shell::CloseHandler,
+    closing: Option<gpui::AnyWindowHandle>,
     workspace: Workspace<View>,
     title: TitleBar,
     menu: Option<OpenMenu>,
@@ -38,15 +42,31 @@ pub(crate) struct MeasurementWorkspace {
 
 impl MeasurementWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        audio_toolkit_theme::load_fonts(cx);
-        audio_toolkit_ui::init(cx);
-        let workspace = Workspace::new(None, [("Measurement", pane::layout())]);
+        crate::init(cx);
+        let id = cx.entity_id();
+        let windows = cx.global_mut::<crate::ProjectWindows>();
+        windows.count += 1;
+        let name = windows.label(id, &format!("Untitled {}", windows.count));
+        cx.on_release(move |_, cx| {
+            cx.global_mut::<crate::ProjectWindows>().labels.remove(&id);
+        })
+        .detach();
+        cx.observe_global::<crate::ProjectWindows>(|_, cx| cx.notify())
+            .detach();
+        cx.default_global::<AudioAccess>();
+        cx.observe_global::<AudioAccess>(Self::audio_access_changed)
+            .detach();
+
+        let mut workspace = Workspace::new(None, [("Measurement", pane::layout())]);
+        workspace.set_project_label(name);
         window.set_window_title(&workspace.title());
         let focus = shell::workspace_focus(window, cx);
 
         let project = Project::default();
         Self {
             focus,
+            close: shell::CloseHandler::new(window, cx, Self::should_close),
+            closing: None,
             workspace,
             title: TitleBar::new(cx),
             menu: None,
@@ -62,6 +82,18 @@ impl MeasurementWorkspace {
         }
     }
 
+    fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if TreeDrag::active_in(window, cx) {
+            cx.stop_active_drag(window);
+        }
+        if self.project.capture_progress().is_none() {
+            return true;
+        }
+        self.closing = Some(window.window_handle());
+        self.stop_sweep(cx);
+        false
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "c" if matches!(
@@ -71,12 +103,12 @@ impl MeasurementWorkspace {
                 && !event.keystroke.modifiers.modified()
                 && self.drag.is_none()
                 && !self.tiling().dragging()
-                && !cx.has_active_drag() =>
+                && !TreeDrag::active_in(window, cx) =>
             {
                 self.capture(cx);
             }
             "escape" if !event.is_held => {
-                if cx.stop_active_drag(window) {
+                if TreeDrag::active_in(window, cx) && cx.stop_active_drag(window) {
                     cx.notify();
                 } else if let Some(drag) = self.drag.take() {
                     self.set_level(drag.original());
@@ -103,10 +135,9 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
-        if self.audio.scanning_hardware(self.project.setup()) {
-            return;
-        }
-        let Some(job) = self.project.start(&self.audio.hosts) else {
+        let Some(job) = AudioAccess::start(self.project.setup(), cx, || {
+            self.project.start(&self.audio.hosts)
+        }) else {
             return;
         };
         self.meters.update(cx, |meters, cx| meters.reset(cx));
@@ -131,10 +162,17 @@ impl MeasurementWorkspace {
         });
         cx.spawn(async move |this, cx| {
             let result = capture.await;
+            // The project may have closed while its stream was stopping.
+            cx.update(AudioAccess::release);
             let _ = this.update(cx, |this, cx| {
                 // The worker can finish between frames, including a hit in the last block.
                 this.update_levels(cx);
-                if let Some(recording) = this.project.captured(result) {
+                let recording = this.project.captured(result);
+                if let Some(window) = this.closing.take() {
+                    let _ = window.update(cx, |_, window, _| window.remove_window());
+                    return;
+                }
+                if let Some(recording) = recording {
                     this.reveal_selection();
                     Self::run_analysis(recording, cx);
                 }
@@ -214,7 +252,7 @@ impl Render for MeasurementWorkspace {
             .project
             .busy()
             .then(|| progress.map_or_else(|| self.project.status(), capture_status));
-        let root = shell::root(div());
+        let root = self.close.root(div());
         let root = if let Some(drag) = self.drag.clone() {
             drag.track(root, cx, Self::set_level, |this| this.drag = None)
         } else {
@@ -249,6 +287,12 @@ impl Render for MeasurementWorkspace {
             )
             .child(self.titlebar(true, window, cx))
             .child(tiles)
-            .child(self.footer(inspector_visible, project_visible, activity, cx))
+            .child(self.footer(
+                viewport.width,
+                inspector_visible,
+                project_visible,
+                activity,
+                cx,
+            ))
     }
 }

@@ -139,16 +139,15 @@ impl MeasurementWorkspace {
                 }
             });
 
-        let hardware_ready = !self.audio.scanning_hardware(setup)
-            && self.project.hardware_route(&self.audio.hosts).is_some();
+        let route_ready = self.project.hardware_route(&self.audio.hosts).is_some();
         let can_stop = self.project.can_stop();
+        let unavailable = self.project.busy() || super::AudioAccess::unavailable(setup, cx);
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else if fake {
-            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(self.project.busy())
+            shortcut_button("capture-sweep", "Capture sweep", "C").disabled(unavailable)
         } else {
-            action_button("capture-sweep", "Capture sweep")
-                .disabled(self.project.busy() || !hardware_ready)
+            action_button("capture-sweep", "Capture sweep").disabled(unavailable || !route_ready)
         }
         .on_click(cx.listener(move |this, click: &gpui::ClickEvent, _, cx| {
             // The first click swaps the action under the pointer.
@@ -177,11 +176,17 @@ impl MeasurementWorkspace {
                 )
             })
             .when(pipewire, |body| {
-                body.child(caption_row().mt(ui(form.gap)).child(if hardware_ready {
+                let label = if route_ready {
                     "Experimental · PipeWire"
                 } else {
                     "Confirm in Audio setup"
-                }))
+                };
+                body.child(
+                    caption_row()
+                        .mt(ui(form.gap))
+                        .debug_selector(move || label.into())
+                        .child(label),
+                )
             })
     }
 }

@@ -20,7 +20,11 @@ Use **Rescan** after connecting or removing hardware. The current list stays vis
 
 If a direct ALSA device is busy during discovery, you can still select it in **Audio setup**. The affected direction has no channels until Audio Toolkit can read its formats. Stop other audio using the device, choose **Rescan**, then select the device again. If PipeWire manages the interface, you can also try the [native PipeWire host](#native-pipewire-on-linux).
 
-Discovery runs on a dedicated thread. The workspace receives device metadata only. If a driver stops responding, **Rescan** stays disabled until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep. Closing the workspace does not wait for the driver.
+Only one window can scan devices at a time. During a scan or a hardware sweep, **Rescan** is disabled in every window. If you open **Audio setup** for the first time in another window, its scan starts automatically when the hardware is free.
+
+A scan runs on a dedicated thread. You can close its window without waiting for the driver. If the driver stops responding, hardware sweeps and further scans stay blocked in all windows until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep.
+
+When you close the recording window during a sweep, Audio Toolkit waits for the audio stream to close. On macOS, choosing **Quit Audio Toolkit** in the application menu or pressing **Cmd+Q** also waits for the stream. An unresponsive driver can delay these actions. System shutdown can bypass this cleanup.
 
 ## Native PipeWire on Linux
 
