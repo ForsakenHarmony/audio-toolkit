@@ -453,6 +453,34 @@ fn pipewire_pair() -> Host {
 }
 
 #[test]
+fn pipewire_can_pair_a_card_only_sink_with_an_explicit_source_on_that_card() {
+    use audio_toolkit_cpal::devices::{DeviceDirection, PipeWireNode};
+    let mut host = pipewire_pair();
+    let sink = |address| PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", address);
+    host.devices[1].pipewire = sink("hw:2");
+
+    let route = host.route("source", "sink", 48_000, CHANNELS).unwrap();
+    assert_eq!(route.config.output_device, "sink");
+
+    host.devices[1].pipewire = sink("hw:2,0");
+    assert_ne!(
+        route,
+        host.route("source", "sink", 48_000, CHANNELS).unwrap()
+    );
+    host.devices[1].pipewire = sink("hw:3");
+    assert_eq!(
+        host.route("source", "sink", 48_000, CHANNELS),
+        Err(RouteError::DifferentInterfaces)
+    );
+
+    for invalid in [
+        "hw:", "hw:,0", "hw:2,", "hw:02", "hw:2,01", "hw:2,0,1", "front:2",
+    ] {
+        assert!(sink(invalid).is_none(), "{invalid}");
+    }
+}
+
+#[test]
 fn an_identified_pipewire_sink_with_unavailable_formats_is_only_listed_for_output() {
     let mut host = pipewire_pair();
     for device in &mut host.devices {

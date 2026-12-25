@@ -36,7 +36,7 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
     let mut source = device("USB capture", layouts.clone(), vec![]);
     source.pipewire = PipeWireNode::new(DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0");
     let mut sink = device("USB playback", vec![], layouts);
-    sink.pipewire = PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,0");
+    sink.pipewire = PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2");
     let mut analog = device("hw:CARD=1,DEV=0", vec![layout(2, 48_000)], vec![]);
     analog.name = "Analog".into();
     analog.alsa = Some(Default::default());

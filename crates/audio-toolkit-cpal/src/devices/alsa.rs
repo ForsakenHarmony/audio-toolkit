@@ -3,7 +3,7 @@
 use super::alsa_pcm;
 use std::{collections::HashMap, path::Path};
 
-const CARDS: &str = "/proc/asound";
+pub(super) const CARDS: &str = "/proc/asound";
 const NODES: &str = "/dev/snd";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +23,26 @@ pub(crate) fn card_dir(card: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+// Only symbolic IDs are links. A literal directory name like "card2"
+// is not evidence that ALSA registered an ID with that name.
+pub(super) fn named_index(cards: &Path, id: &str) -> Option<u32> {
+    let entry = cards.join(card_dir(id)?);
+    if !entry.is_symlink() {
+        return None;
+    }
+    registered_index(&entry)
+}
+
+fn registered_index(entry: &Path) -> Option<u32> {
+    let target = entry.canonicalize().ok()?;
+    target
+        .file_name()?
+        .to_str()?
+        .strip_prefix("card")?
+        .parse()
+        .ok()
 }
 
 // CPAL caches names during enumeration, before we query layouts. Keep
@@ -77,14 +97,7 @@ impl AlsaConnection {
     fn read(cards: &Path, nodes: &Path, card: &str) -> Option<Self> {
         use std::{fs, os::unix::fs::MetadataExt};
 
-        // Named entries in /proc/asound point to cardN.
-        let path = cards.join(card_dir(card)?).canonicalize().ok()?;
-        let index = path
-            .file_name()?
-            .to_str()?
-            .strip_prefix("card")?
-            .parse::<u32>()
-            .ok()?;
+        let index = registered_index(&cards.join(card_dir(card)?))?;
         let node = fs::metadata(nodes.join(format!("controlC{index}"))).ok()?;
         Some(Self {
             inode: node.ino(),

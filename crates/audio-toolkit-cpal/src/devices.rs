@@ -52,7 +52,7 @@ impl Device {
             // PipeWire identifies a physical node's role independently of its
             // reported formats. A busy ALSA PCM also identifies a direction,
             // but other open errors can mean the direction does not exist.
-            Err(error) => match self.pipewire {
+            Err(error) => match &self.pipewire {
                 Some(node) => node.allows(role),
                 None => self.alsa.is_some() && error.kind() == ErrorKind::DeviceBusy,
             },
@@ -68,7 +68,7 @@ impl Device {
         let pipewire = PipeWireNode::identify(id, description);
         // Keep monitor channels and software nodes out of device pickers.
         let (input, output) = if id.host().name() == "PipeWire" {
-            let allowed = |role| pipewire.is_some_and(|node| node.allows(role));
+            let allowed = |role| pipewire.as_ref().is_some_and(|node| node.allows(role));
             (
                 if allowed(pipewire::Role::Source) {
                     input
@@ -85,7 +85,6 @@ impl Device {
             (input, output)
         };
         Self {
-            pipewire,
             id: id.id().to_owned(),
             name: description.name().to_owned(),
             interface: description.interface_type(),
@@ -93,8 +92,11 @@ impl Device {
             alsa: if id.host().name() == "ALSA" {
                 AlsaConnection::identify(id.id())
             } else {
-                pipewire.and_then(|node| AlsaConnection::for_card(&node.card()))
+                pipewire
+                    .as_ref()
+                    .and_then(|node| AlsaConnection::for_card(&node.card_index.to_string()))
             },
+            pipewire,
             input,
             output,
         }

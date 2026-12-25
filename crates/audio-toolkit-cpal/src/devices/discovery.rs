@@ -72,8 +72,8 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
     });
 
     let device = Device::from_description(&id, &description, input, output);
-    if connections.is_some_and(|before| match device.pipewire {
-        Some(node) => !before.matches_card(&node.card(), device.alsa),
+    if connections.is_some_and(|before| match &device.pipewire {
+        Some(node) => !before.matches_card(&node.card_id, device.alsa),
         None => !before.matches(&device.id, device.alsa),
     }) {
         return Err(format!(
