@@ -31,6 +31,14 @@ Moving an idea into the roadmap requires a user outcome, known prerequisites, an
 - ASIO and JACK backends
 - Network audio through Dante or AES67
 
+## Venue planning
+
+- Venue and system layout
+- Speaker placement, angle and splay
+- Coverage and interference maps
+- Reflection analysis
+- Microphone position estimation from delay
+
 ## Design modules
 
 - Enclosure modeling for sealed, ported, and bandpass systems
