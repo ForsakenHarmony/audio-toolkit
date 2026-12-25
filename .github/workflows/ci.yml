@@ -17,37 +17,89 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: &rust-cache Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - name: Check headless dependencies
-        if: runner.os == 'Linux'
+      - run: cargo fmt --all -- --check
+      - run: cargo check --workspace --locked
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, tests, gui, project, analysis]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Keep the Cargo registry and build artifacts in memory on larger runners
+        if: runner.environment == 'github-hosted'
+        run: |
+          # Share one tmpfs so the registry and build together use at most half the RAM.
+          if (( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) >= 12 * 1024 * 1024 )); then
+            scratch=$(mktemp -d)
+            registry="${CARGO_HOME:-$HOME/.cargo}/registry"
+            sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$scratch"
+            mkdir "$scratch/target" "$scratch/registry" target
+            mkdir -p "$registry"
+            sudo mount --bind "$scratch/target" target
+            sudo mount --bind "$scratch/registry" "$registry"
+            df -h target "$registry"
+          fi
+      # Restore Rust artifacts while the runner fetches and installs Ubuntu packages.
+      - uses: *rust-cache
+        id: rust_cache
+        background: true
+        with:
+          key: ${{ matrix.part == 'project' && 'gui' || matrix.part }}
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part != 'project' }}
+      - id: image
+        if: matrix.part != 'analysis'
+        run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        if: matrix.part != 'analysis'
+        with:
+          path: ${{ runner.temp }}/apt/*.deb
+          key: apt-${{ steps.image.outputs.version }}-${{ hashFiles('scripts/ci-linux-deps.sh') }}
+      - name: Install Linux dependencies
+        if: matrix.part != 'analysis'
+        run: bash scripts/ci-linux-deps.sh
+      - wait: rust_cache
+      - name: Check formatting and headless dependencies
+        if: matrix.part == 'analysis'
         shell: bash
         run: |
+          cargo fmt --all -- --check
           offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis)
           capture=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-cpal)
           if grep -E '^(cpal|gpui|gpui-fast) ' <<< "$offline" || grep -E '^(rustfft|gpui|gpui-fast) ' <<< "$capture"; then
             exit 1
           fi
-      - name: Install Linux audio, window and font dependencies
-        if: runner.os == 'Linux'
+      - name: Check and build the workspace
+        if: matrix.part == 'checks'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libpipewire-0.3-dev pipewire libclang-dev libfontconfig1-dev libwayland-dev libxkbcommon-x11-dev
-      - run: cargo fmt --all -- --check
-      - run: cargo check --workspace --locked
-      - run: cargo build --workspace --locked
-      - run: cargo test --workspace --locked
+          cargo check --workspace --locked
+          cargo build --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test the remaining workspace crates
+        if: matrix.part == 'tests'
+        run: >-
+          cargo test --workspace --locked
+          --exclude audio-toolkit-analysis --exclude audio-toolkit-measurement --exclude audio-toolkit-units
+          --exclude audio-toolkit-gui --exclude audio-toolkit
       - name: Discover ALSA and rescan after PipeWire starts
-        if: runner.os == 'Linux'
+        if: matrix.part == 'tests'
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           export PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR"
@@ -74,5 +126,27 @@ jobs:
             } }
           ]
           EOF
-          cargo test --locked -p audio-toolkit-cpal --test devices alsa_discovery_and_pipewire_rescan -- --ignored --exact
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+          # Keep workspace features so Cargo can reuse the devices test binary.
+          cargo test --workspace --locked --test devices alsa_discovery_and_pipewire_rescan -- --ignored --exact
+      - name: Test analysis, measurement and units
+        if: matrix.part == 'analysis'
+        run: cargo test --locked -p audio-toolkit-analysis -p audio-toolkit-measurement -p audio-toolkit-units
+      - name: Test the GUI and application
+        if: matrix.part == 'gui' || matrix.part == 'project'
+        run: |
+          # Only the GUI job needs to build the application and examples.
+          modules=(measurement::tests::{folders,history,visibility}::)
+          if [[ "${{ matrix.part }}" == project ]]; then
+            cargo test --locked -p audio-toolkit-gui --lib -- "${modules[@]}"
+          else
+            cargo test --locked -p audio-toolkit-gui -p audio-toolkit -- "${modules[@]/#/--skip=}"
+          fi
+
+  # Branch protection requires this check for the entire Linux matrix.
+  linux-result:
+    name: workspace (ubuntu-latest)
+    needs: linux
+    if: always()
+    runs-on: ubuntu-slim
+    steps:
+      - run: test "${{ needs.linux.result }}" = success

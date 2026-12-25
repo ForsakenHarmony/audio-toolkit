@@ -48,3 +48,11 @@ opt-level = 2
 
 [profile.dev.package.rustfft]
 opt-level = 2
+
+# Rebuilding these crates for tests costs less than running the capture loop
+# and the FFTs in analysis without optimization. Keep debug builds fast.
+[profile.test.package.audio-toolkit-measurement]
+opt-level = 1
+
+[profile.test.package.audio-toolkit-analysis]
+opt-level = 1
