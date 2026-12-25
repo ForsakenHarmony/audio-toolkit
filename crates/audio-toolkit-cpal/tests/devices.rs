@@ -556,7 +556,7 @@ fn experimental_pipewire_requires_a_source_and_sink_on_one_direct_card() {
 }
 
 #[test]
-fn alsa_requires_a_known_connection_for_both_directions() {
+fn alsa_requires_a_known_card_registration_for_both_directions() {
     let input = "hw:CARD=1,DEV=0";
     let output = "hw:CARD=1,DEV=2";
     let mut host = split("ALSA", input, output);

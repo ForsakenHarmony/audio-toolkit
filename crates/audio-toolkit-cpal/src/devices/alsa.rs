@@ -1,13 +1,13 @@
-//! ALSA can reuse a card index or symbolic ID after hotplug. Remember the
-//! control node created for this registration, without keeping any handles.
 use super::alsa_pcm;
 use std::{collections::HashMap, path::Path};
 
 pub(super) const CARDS: &str = "/proc/asound";
 const NODES: &str = "/dev/snd";
 
+/// ALSA can reuse a card ID after hotplug. We compare the control node's
+/// inode and change time to detect replacement without opening the device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AlsaConnection {
+pub struct AlsaCardRegistration {
     pub(crate) inode: u64,
     changed: (i64, i64),
 }
@@ -47,29 +47,29 @@ fn registered_index(entry: &Path) -> Option<u32> {
 
 // CPAL caches names during enumeration, before we query layouts. Keep
 // the numeric and symbolic entries as they were before that first lookup.
-pub(super) struct Connections(HashMap<String, AlsaConnection>);
+pub(super) struct CardRegistrations(HashMap<String, AlsaCardRegistration>);
 
-impl Connections {
+impl CardRegistrations {
     pub(super) fn before_scan() -> Self {
         Self::read(Path::new(CARDS), Path::new(NODES))
     }
 
     fn read(cards: &Path, nodes: &Path) -> Self {
-        let mut connections = HashMap::new();
+        let mut registrations = HashMap::new();
         if let Ok(entries) = cards.read_dir() {
             for entry in entries.flatten() {
                 let Ok(name) = entry.file_name().into_string() else {
                     continue;
                 };
-                if let Some(connection) = AlsaConnection::read(cards, nodes, &name) {
-                    connections.insert(name, connection);
+                if let Some(registration) = AlsaCardRegistration::read(cards, nodes, &name) {
+                    registrations.insert(name, registration);
                 }
             }
         }
-        Self(connections)
+        Self(registrations)
     }
 
-    pub(super) fn matches(&self, id: &str, current: Option<AlsaConnection>) -> bool {
+    pub(super) fn matches(&self, id: &str, current: Option<AlsaCardRegistration>) -> bool {
         let Ok((card, _)) = alsa_pcm(id) else {
             // Indirect plugins remain listed but cannot form a route.
             return true;
@@ -77,13 +77,13 @@ impl Connections {
         self.matches_card(card, current)
     }
 
-    pub(super) fn matches_card(&self, card: &str, current: Option<AlsaConnection>) -> bool {
+    pub(super) fn matches_card(&self, card: &str, current: Option<AlsaCardRegistration>) -> bool {
         let before = card_dir(card).and_then(|name| self.0.get(&name).copied());
         before == current
     }
 }
 
-impl AlsaConnection {
+impl AlsaCardRegistration {
     pub(crate) fn identify(id: &str) -> Option<Self> {
         let (card, _) = alsa_pcm(id).ok()?;
         Self::for_card(card)
@@ -123,10 +123,10 @@ mod tests {
         fs::create_dir(root.join("card1")).unwrap();
         symlink("card1", root.join("USB")).unwrap();
         let node = root.join("controlC1");
-        let read = |card| AlsaConnection::read(root, root, card);
+        let read = |card| AlsaCardRegistration::read(root, root, card);
         assert_eq!(read("USB"), None);
         fs::write(&node, []).unwrap();
-        let before = Connections::read(root, root);
+        let before = CardRegistrations::read(root, root);
         let first = read("1").unwrap();
         let ids = ["hw:CARD=1,DEV=0", "hw:CARD=USB,DEV=2"];
         assert_eq!(read("USB"), Some(first));
@@ -137,7 +137,7 @@ mod tests {
         fs::rename(&node, root.join("old")).unwrap();
         fs::write(&node, []).unwrap();
 
-        let rescan = Connections::read(root, root);
+        let rescan = CardRegistrations::read(root, root);
         let replacement = read("1").unwrap();
         assert_ne!(replacement, first);
         assert_eq!(read("USB"), Some(replacement));

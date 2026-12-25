@@ -6,7 +6,7 @@ mod discovery;
 mod pipewire;
 mod wasapi;
 pub(crate) use alsa::card_dir;
-pub use alsa::AlsaConnection;
+pub use alsa::AlsaCardRegistration;
 pub use discovery::discover;
 pub(crate) use discovery::{host_ids, input_layouts, output_layouts};
 pub use pipewire::PipeWireNode;
@@ -30,7 +30,7 @@ pub struct Device {
     pub interface: InterfaceType,
     pub pipewire: Option<PipeWireNode>,
     pub wasapi: Option<WasapiEndpoint>,
-    pub alsa: Option<AlsaConnection>,
+    pub alsa: Option<AlsaCardRegistration>,
     pub input: Capabilities,
     pub output: Capabilities,
 }
@@ -90,11 +90,11 @@ impl Device {
             interface: description.interface_type(),
             wasapi: wasapi::identify(id, description.direction()),
             alsa: if id.host().name() == "ALSA" {
-                AlsaConnection::identify(id.id())
+                AlsaCardRegistration::identify(id.id())
             } else {
                 pipewire
                     .as_ref()
-                    .and_then(|node| AlsaConnection::for_card(&node.card_index.to_string()))
+                    .and_then(|node| AlsaCardRegistration::for_card(&node.card_index.to_string()))
             },
             pipewire,
             input,
@@ -114,7 +114,7 @@ pub struct Host {
 pub struct Route {
     pipewire: Option<pipewire::Pair>,
     wasapi: Option<wasapi::Interface>,
-    pub(crate) alsa: Option<AlsaConnection>,
+    pub(crate) alsa: Option<AlsaCardRegistration>,
     pub config: DuplexConfig,
     pub channels: RequiredChannels,
     pub input: SupportedStreamConfig,
