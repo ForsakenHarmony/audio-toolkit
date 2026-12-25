@@ -126,15 +126,13 @@ jobs:
       - name: Test the GUI and application
         if: matrix.part == 'gui' || matrix.part == 'project'
         run: |
-          # The project tests capture multiple sweeps. Run the rest in parallel.
-          filters=()
-          for module in folders history; do
-            if [[ "${{ matrix.part }}" == gui ]]; then
-              filters+=(--skip)
-            fi
-            filters+=("measurement::tests::${module}::")
-          done
-          cargo test --locked -p audio-toolkit-gui -p audio-toolkit -- "${filters[@]}"
+          # Only the GUI job needs to build the application and examples.
+          modules=(measurement::tests::{folders,history,visibility}::)
+          if [[ "${{ matrix.part }}" == project ]]; then
+            cargo test --locked -p audio-toolkit-gui --lib -- "${modules[@]}"
+          else
+            cargo test --locked -p audio-toolkit-gui -p audio-toolkit -- "${modules[@]/#/--skip=}"
+          fi
 
   # Branch protection requires this check for the entire Linux matrix.
   linux-result:
