@@ -269,6 +269,28 @@ fn escape_stops_the_local_sweep_during_a_drag_in_another_project() {
 }
 
 #[test]
+fn another_projects_scan_preserves_pipewire_confirmation() {
+    let (mut cx, owner, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    click(&mut second, "audio-device");
+    cx.run_until_parked();
+    devices::select_pipewire(&mut second);
+    click(&mut second, "confirm-pipewire");
+    second.simulate_keystrokes("escape");
+    assert!(second.debug_bounds("Experimental · PipeWire").is_some());
+
+    devices::start_delayed_rescan(&mut cx, owner);
+    cx.run_until_parked();
+    click(&mut second, "capture-sweep");
+    assert!(second.debug_bounds("stop-sweep").is_none());
+    assert!(second.debug_bounds("Experimental · PipeWire").is_some());
+
+    finish_capture(&cx);
+    click(&mut second, "capture-sweep");
+    assert!(second.debug_bounds("stop-sweep").is_some());
+}
+
+#[test]
 fn hardware_capture_waits_for_a_scan_even_if_its_window_closes() {
     let (mut cx, owner, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
@@ -291,6 +313,7 @@ fn hardware_capture_waits_for_a_scan_even_if_its_window_closes() {
 fn open_setup_while_hardware_is_busy(ui: &mut VisualTestContext) {
     click(ui, "audio-device");
     click(ui, "rescan");
+    assert!(ui.debug_bounds("device-scan-waiting").is_some());
     click(ui, "audio-host");
     assert!(ui.debug_bounds("audio-host-option-1").is_none());
     ui.simulate_keystrokes("escape");
@@ -303,10 +326,23 @@ fn initial_discovery_waits_for_another_projects_rescan() {
     devices::start_delayed_rescan(&mut cx, owner);
 
     open_setup_while_hardware_is_busy(&mut second);
+    first.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+    assert!(second.debug_bounds("device-scan-waiting").is_some());
+    click(&mut second, "project-rate");
     finish_capture(&cx);
 
+    assert!(second.debug_bounds("device-scan-waiting").is_none());
+    click(&mut second, "project-rate-option-1");
     click(&mut second, "audio-host");
     assert!(second.debug_bounds("audio-host-option-1").is_some());
+    second.simulate_keystrokes("escape escape");
+    click(&mut second, "capture-sweep");
+    finish_capture(&cx);
+    assert!(second.debug_bounds("44,100 Hz").is_some());
 }
 
 #[test]

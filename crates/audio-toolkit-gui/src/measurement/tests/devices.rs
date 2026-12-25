@@ -666,6 +666,21 @@ fn a_rescan_blocks_capture_on_the_old_device_list() {
     );
 }
 
+pub(super) fn select_pipewire(ui: &mut VisualTestContext) {
+    for id in [
+        "audio-host",
+        "audio-host-option-3",
+        "project-rate",
+        "project-rate-option-1",
+        "input-device",
+        "input-device-option-1",
+        "output-device",
+        "output-device-option-1",
+    ] {
+        click(ui, id);
+    }
+}
+
 #[test]
 fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
     for (width, height) in [(1000., 610.), (1440., 900.)] {
@@ -674,18 +689,7 @@ fn pipewire_confirmation_applies_only_to_the_chosen_settings() {
         cx.run_until_parked();
         click(&mut ui, "audio-device");
         cx.run_until_parked();
-        for id in [
-            "audio-host",
-            "audio-host-option-3",
-            "project-rate",
-            "project-rate-option-1",
-            "input-device",
-            "input-device-option-1",
-            "output-device",
-            "output-device-option-1",
-        ] {
-            click(&mut ui, id);
-        }
+        select_pipewire(&mut ui);
         click(&mut ui, "project-rate");
         click(&mut ui, "project-rate-option-2");
         assert!(ui.debug_bounds("confirm-pipewire").is_none());
@@ -829,18 +833,7 @@ fn settings_keeps_pipewire_confirmation_and_done_reachable_at_maximum_zoom() {
     }
     cx.run_until_parked();
 
-    for id in [
-        "audio-host",
-        "audio-host-option-3",
-        "project-rate",
-        "project-rate-option-1",
-        "input-device",
-        "input-device-option-1",
-        "output-device",
-        "output-device-option-1",
-    ] {
-        click(&mut ui, id);
-    }
+    select_pipewire(&mut ui);
     let dialog = ui.debug_bounds("settings-dialog").unwrap();
     let done = ui.debug_bounds("settings-done").unwrap();
     assert!(dialog.bottom() <= shell::minimum_window_size().height);

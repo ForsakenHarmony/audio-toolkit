@@ -39,6 +39,11 @@ struct PendingScan {
 }
 
 impl Discovery {
+    fn close_hardware_picker(&mut self) {
+        self.menu
+            .take_if(|menu| !matches!(menu.id(), "project-rate" | "device"));
+    }
+
     pub(super) fn missing_host_message(&self) -> &'static str {
         match self.result {
             ScanResult::Failed(_) => "Device scan failed. Retry in Audio setup.",
@@ -105,7 +110,7 @@ impl MeasurementWorkspace {
         if self.audio.pending.is_some() || !AudioAccess::can_scan(cx) {
             return;
         }
-        self.audio.menu = None;
+        self.audio.close_hardware_picker();
         self.project.confirm_pipewire(None);
         AudioAccess::scan_started(cx);
         let scan = cx.background_spawn(discovery);
@@ -145,9 +150,7 @@ impl MeasurementWorkspace {
                     this.dropdown
                         .take_if(|(_, menu)| matches!(menu.id(), "input" | "output"));
                 }
-                this.audio
-                    .menu
-                    .take_if(|menu| !matches!(menu.id(), "project-rate" | "device"));
+                this.audio.close_hardware_picker();
 
                 this.audio.result = match result {
                     Ok(hosts) => {
@@ -280,6 +283,15 @@ impl MeasurementWorkspace {
         }
         panel = panel.child(settings);
         match &self.audio.result {
+            ScanResult::Deferred => {
+                return panel.child(
+                    div()
+                        .id("device-scan-waiting")
+                        .debug_selector(|| "device-scan-waiting".into())
+                        .role(gpui::Role::Status)
+                        .child("Waiting to scan audio devices…"),
+                )
+            }
             ScanResult::Failed(error) => {
                 return panel.child(
                     div()
