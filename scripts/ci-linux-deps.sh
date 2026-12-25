@@ -20,5 +20,10 @@ fi
 
 if (( ${#debs[@]} )); then
     # APT can prefer a mirror even when given the same version as a local file.
-    sudo dpkg --install "${debs[@]}"
+    options=()
+    if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+        # A crashed hosted VM is discarded, so unpacking can skip per-file syncs.
+        options+=(--force-unsafe-io)
+    fi
+    sudo dpkg "${options[@]}" --install "${debs[@]}"
 fi
