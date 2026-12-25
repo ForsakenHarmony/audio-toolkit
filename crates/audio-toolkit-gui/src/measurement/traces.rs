@@ -113,6 +113,31 @@ mod tests {
     use audio_toolkit_analysis::TransferEstimate::{Measured, NoExcitation, WeakExcitation};
 
     #[test]
+    fn cursor_uses_the_nearest_native_bin_only_inside_each_response() {
+        let bin = |hz, gain: f64| TransferPoint {
+            hz,
+            estimate: Measured(gain.into()),
+        };
+        let a = [bin(100., 1.), bin(102., 0.1)];
+        let b = [bin(101., 0.01), bin(104., 1.)];
+
+        let unity = Some(0.);
+        let low = a[1].magnitude_db();
+        let lower = b[0].magnitude_db();
+        for (hz, first, second) in [
+            (100., unity, None),
+            (101.75, low, lower),
+            (102., low, lower),
+            (102.25, None, lower),
+            (104., None, unity),
+            (104.25, None, None),
+        ] {
+            assert_eq!(magnitude_at(&a, hz), first, "first response at {hz} Hz");
+            assert_eq!(magnitude_at(&b, hz), second, "second response at {hz} Hz");
+        }
+    }
+
+    #[test]
     fn magnitude_leaves_gaps_for_unreliable_bins_and_silence() {
         let bin = |hz, estimate| TransferPoint { hz, estimate };
         let points = [

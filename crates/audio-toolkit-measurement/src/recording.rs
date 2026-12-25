@@ -42,6 +42,37 @@ pub enum RecordingError {
     },
 }
 
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error(
+    "This operation requires matching sample rates. {first} was recorded at {first_hz} Hz and {second} at {second_hz} Hz."
+)]
+pub struct SampleRateMismatch {
+    pub first: String,
+    pub first_hz: u32,
+    pub second: String,
+    pub second_hz: u32,
+}
+
+/// Check rates before combining sample buffers. Comparing responses on their
+/// own frequency grids does not require this check.
+pub fn require_matching_sample_rates(
+    (first, a): (&str, &SweepRecording),
+    (second, b): (&str, &SweepRecording),
+) -> Result<(), SampleRateMismatch> {
+    let first_hz = a.streams().input.rate_hz;
+    let second_hz = b.streams().input.rate_hz;
+    if first_hz == second_hz {
+        return Ok(());
+    }
+
+    Err(SampleRateMismatch {
+        first: first.into(),
+        first_hz,
+        second: second.into(),
+        second_hz,
+    })
+}
+
 /// Completed acquisition, independent of the backend and of any analysis.
 #[derive(Debug)]
 pub struct SweepRecording {
