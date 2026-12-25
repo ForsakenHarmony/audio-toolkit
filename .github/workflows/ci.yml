@@ -39,31 +39,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, tests, sweeps]
+        part: [checks, tests, gui, analysis]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        id: rust
+      # Use the runner's stable Rust and cache only the dependencies each job builds.
+      - uses: *rust-cache
+        id: rust_cache
         background: true
         with:
-          components: rustfmt, clippy
+          key: ${{ matrix.part }}
+          cache-bin: false
       - id: image
+        if: matrix.part != 'analysis'
         run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
+        if: matrix.part != 'analysis'
         with:
           path: ${{ runner.temp }}/apt/*.deb
           key: apt-${{ steps.image.outputs.version }}-${{ hashFiles('scripts/ci-linux-deps.sh') }}
       - name: Install Linux dependencies
-        id: packages
-        background: true
+        if: matrix.part != 'analysis'
         run: bash scripts/ci-linux-deps.sh
-      - wait: rust
-      - uses: *rust-cache
-        id: rust_cache
-        with:
-          shared-key: workspace
-          cache-bin: false
-          save-if: ${{ github.event_name == 'push' && matrix.part == 'checks' }}
+      - wait: rust_cache
       - name: Check headless dependencies
         if: matrix.part == 'checks'
         shell: bash
@@ -73,7 +70,6 @@ jobs:
           if grep -E '^(cpal|gpui|gpui-fast) ' <<< "$offline" || grep -E '^(rustfft|gpui|gpui-fast) ' <<< "$capture"; then
             exit 1
           fi
-      - wait: packages
       - name: Check and build the workspace
         if: matrix.part == 'checks'
         run: |
@@ -110,19 +106,18 @@ jobs:
           ]
           EOF
           cargo test --locked -p audio-toolkit-cpal --test devices alsa_discovery_and_pipewire_rescan -- --ignored --exact
-      - name: Populate the shared cache with test dependencies
-        if: matrix.part == 'checks' && github.event_name == 'push' && steps.rust_cache.outputs.cache-hit != 'true'
-        run: cargo test --workspace --locked --no-run
-      - if: matrix.part == 'sweeps'
-        run: cargo test --locked -p audio-toolkit-gui -p audio-toolkit-analysis
+      - if: matrix.part == 'analysis'
+        run: cargo test --locked -p audio-toolkit-analysis
+      - if: matrix.part == 'gui'
+        run: cargo test --locked -p audio-toolkit-gui -p audio-toolkit
       - if: matrix.part == 'tests'
-        run: cargo test --workspace --locked --exclude audio-toolkit-gui --exclude audio-toolkit-analysis
+        run: cargo test --workspace --locked --exclude audio-toolkit-analysis --exclude audio-toolkit-gui --exclude audio-toolkit
 
   # Branch protection requires this check for the entire Linux matrix.
   linux-result:
     name: workspace (ubuntu-latest)
     needs: linux
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - run: test "${{ needs.linux.result }}" = success
