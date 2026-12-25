@@ -80,6 +80,21 @@ pub trait WorkspaceHost: Host {
         None
     }
 
+    /// Global project edits share shortcuts with the active layout's local history.
+    fn project_history(&self) -> audio_toolkit_tiling::HistoryState {
+        Default::default()
+    }
+    fn project_editable(&self) -> bool {
+        true
+    }
+
+    fn project_undo_next(&self) -> bool {
+        self.project_history().undo > self.tiling().history().undo
+    }
+
+    fn undo_project(&mut self) {}
+    fn redo_project(&mut self) {}
+
     fn project_commands(&self, list: Div, _menus: &Entity<Menus>) -> Div {
         list
     }
@@ -97,20 +112,55 @@ pub trait WorkspaceHost: Host {
     ) -> crate::title_menu::AudioSetup;
 
     /// Finish an inline edit before Settings saves the focus target for dismissal.
+    /// A rejected commit keeps focus in the editor for correction or Escape.
     fn editor_container(
         cx: &mut Context<Self>,
-        commit: fn(&mut Self, &mut Window, &mut Context<Self>),
+        commit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) -> bool + Copy + 'static,
     ) -> Div {
         let finish = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            commit(this, window, cx);
-            window.focus(this.focus_handle(), cx);
+            if commit(this, window, cx) {
+                window.focus(this.focus_handle(), cx);
+                true
+            } else {
+                window.prevent_default();
+                cx.stop_propagation();
+                false
+            }
         };
         div()
-            .on_mouse_down_out(cx.listener(move |this, _, window, cx| finish(this, window, cx)))
-            .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
+            .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
                 finish(this, window, cx);
-                cx.propagate();
             }))
+            .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
+                if finish(this, window, cx) {
+                    cx.propagate();
+                }
+            }))
+    }
+
+    /// Single-line names commit on blur, Enter or Tab. Escape cancels the edit.
+    fn name_input(
+        input: &Entity<InlineEditor>,
+        return_focus: &gpui::FocusHandle,
+        finish: fn(&mut Self, bool, &mut Window, &mut Context<Self>) -> bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let focus = return_focus.clone();
+        let editor = input.clone();
+        Self::editor_container(cx, move |this, window, cx| finish(this, false, window, cx))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
+                    if finish(this, key == "escape", window, cx) {
+                        window.focus(&focus, cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if matches!(key, "up" | "down") {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(input.clone())
     }
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
@@ -144,17 +194,41 @@ pub trait WorkspaceHost: Host {
         if self.title().menus.read(cx).settings_open() {
             return root;
         }
-        root.when(self.tiling().can_redo(), |root| {
-            root.on_action(cx.listener(|this, _: &crate::Redo, _, cx| {
+        let project = self.project_history();
+        let layout = self.tiling().history();
+        let project_redo = project.redo_after(self.workspace().last_layout_edit());
+        let layout_redo = layout.redo_after(project.last_edit);
+        let redo_project = project_redo > layout_redo;
+        let undo_project = self.project_undo_next();
+        let can_redo = if redo_project {
+            self.project_editable()
+        } else {
+            layout_redo.is_some()
+        };
+        let can_undo = if undo_project {
+            self.project_editable()
+        } else {
+            layout.undo.is_some()
+        };
+        root.when(can_redo, |root| {
+            root.on_action(cx.listener(move |this, _: &crate::Redo, _, cx| {
                 this.clear_tile_interactions();
-                this.tiling_mut().redo();
+                if redo_project {
+                    this.redo_project();
+                } else {
+                    this.tiling_mut().redo();
+                }
                 cx.notify();
             }))
         })
-        .when(self.tiling().can_undo(), |root| {
-            root.on_action(cx.listener(|this, _: &crate::Undo, _, cx| {
+        .when(can_undo, |root| {
+            root.on_action(cx.listener(move |this, _: &crate::Undo, _, cx| {
                 this.clear_tile_interactions();
-                this.tiling_mut().undo();
+                if undo_project {
+                    this.undo_project();
+                } else {
+                    this.tiling_mut().undo();
+                }
                 cx.notify();
             }))
         })
@@ -299,30 +373,21 @@ trait BarInteractions: WorkspaceHost {
 
     fn name_field(&self, edit: &Editing, cx: &mut Context<Self>) -> impl IntoElement {
         let project = edit.target == Rename::Project;
-        Self::editor_container(cx, |this, window, cx| this.finish_rename(false, window, cx))
-            .flex_none()
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
-                if matches!(key, "enter" | "escape" | "tab")
-                    && this
-                        .title()
-                        .editing
-                        .as_ref()
-                        .is_some_and(|e| !e.input.read(cx).composing())
-                {
-                    this.finish_rename(key == "escape", window, cx);
-                    window.focus(
-                        if project {
-                            this.focus_handle()
-                        } else {
-                            &this.title().tabs_focus
-                        },
-                        cx,
-                    );
-                    cx.stop_propagation();
-                }
-            }))
-            .child(edit.input.clone())
+        let focus = if project {
+            self.focus_handle()
+        } else {
+            &self.title().tabs_focus
+        };
+        Self::name_input(
+            &edit.input,
+            focus,
+            |this, cancel, window, cx| {
+                this.finish_rename(cancel, window, cx);
+                true
+            },
+            cx,
+        )
+        .flex_none()
     }
 
     fn finish_rename(&mut self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {

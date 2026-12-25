@@ -170,10 +170,12 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     assert!(ui.debug_bounds("magnitude-sweep-1").is_none());
     assert!(ui.debug_bounds("impulse-sweep-2").is_some());
 
-    // Arrow navigation moves focus back to the row being inspected.
+    // Home selects the hidden sweep without changing its visibility.
     ui.simulate_keystrokes("home");
-    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
+    assert!(ui.debug_bounds("impulse-sweep-1").is_none());
     ui.simulate_keystrokes("tab");
+    press_space(&mut ui);
+    assert!(ui.debug_bounds("impulse-sweep-1").is_some());
     press_space(&mut ui);
     assert!(ui.debug_bounds("impulse-sweep-1").is_none());
     assert!(ui.debug_bounds("impulse-sweep-2").is_some());
@@ -197,9 +199,11 @@ fn tab_reveals_offscreen_eyes_without_selecting_their_recordings() {
     assert!(tile.contains(&ui.debug_bounds("eye-4").unwrap().center()));
     press_space(&mut ui);
     assert!(ui.debug_bounds("impulse-sweep-1").is_none());
+    // Space on the tree toggles the new selection. Tab reaches its eye.
+    assert!(ui.debug_bounds("impulse-sweep-4").is_none());
     ui.simulate_keystrokes("tab");
     press_space(&mut ui);
-    assert!(ui.debug_bounds("impulse-sweep-4").is_none());
+    assert!(ui.debug_bounds("impulse-sweep-4").is_some());
 }
 
 #[test]

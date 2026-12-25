@@ -238,3 +238,83 @@ fn visibility_does_not_change_the_inspected_recording() {
     project.solo();
     assert_eq!(visible(&project), [1]);
 }
+
+#[test]
+fn moving_and_renaming_sweeps_preserves_both_rates_and_retry_sources() {
+    let mut p = Project::default();
+    let result = p.start(&[]).unwrap().run(|_| {});
+    let original = p.captured(result).unwrap();
+    p.analyzed(analyze(&original));
+    let measurement = p.measurement().unwrap().clone();
+    p.edit_setup(|s| s.rate = 1);
+    let failed = p.capture_with_analysis_failure();
+    let color = p.selected().unwrap().color;
+
+    let folder = p.create_folder("Left", &[0, 1]).unwrap();
+    p.rename(Row::Sweep(0), "On axis");
+    p.rename(Row::Sweep(1), "On axis");
+    p.rename(Row::Folder(folder), "Left speaker");
+    p.move_to(&[1], FolderId::DEFAULT);
+
+    assert_eq!(p.label(0), "#1 On axis");
+    assert_eq!(p.label(1), "#2 On axis");
+    assert_eq!(p.sweep(0).folder, folder);
+    assert_eq!(p.selection(), Some(1));
+    assert_eq!(p.sweep(1).color, color);
+    assert!(p.sweep(1).input().reached_full_scale);
+    assert_eq!(failed.config().rate_hz, 44100);
+    assert_eq!(original.config().rate_hz, 48000);
+    assert!(Arc::ptr_eq(&measurement, p.sweep(0).measurement().unwrap()));
+    let retry = p.retry().unwrap();
+    assert!(Arc::ptr_eq(&failed, &retry));
+    p.analyzed(analyze(&retry));
+    assert!(Arc::ptr_eq(&failed, p.measurement().unwrap().source()));
+}
+
+#[test]
+fn deleting_and_restoring_a_selection_keeps_later_captures_and_retry_results() {
+    let mut p = Project::default();
+    let first = p.capture_with_analysis_failure();
+    let f = p.create_folder("Left", &[0]).unwrap();
+    let second = p.capture_with_analysis_failure();
+    p.select_many(1, vec![0, 1]);
+
+    p.delete_selection(None);
+    assert!(p.sweeps().is_empty());
+    let third = p.capture_with_analysis_failure();
+    assert_eq!(p.label(2), "Sweep 3");
+    assert_eq!(p.sweep(2).folder, FolderId::DEFAULT);
+
+    p.undo();
+    assert_eq!(p.selection(), Some(1));
+    assert_ne!(p.sweep(0).color, p.sweep(2).color);
+    assert!(Arc::ptr_eq(&p.sweep(0).recording, &first));
+    assert!(Arc::ptr_eq(&p.retry().unwrap(), &second));
+    p.analyzed(analyze(&second));
+    p.redo();
+    assert_eq!(p.sweeps().len(), 1);
+    assert!(Arc::ptr_eq(&p.selected().unwrap().recording, &third));
+
+    p.undo();
+    assert!(Arc::ptr_eq(p.measurement().unwrap().source(), &second));
+    p.remove_folder(f);
+    assert!(p.sweeps().iter().all(|s| s.folder == FolderId::DEFAULT));
+    p.undo();
+    assert_eq!(p.sweep(0).folder, f);
+    assert_eq!(p.sweep(1).folder, FolderId::DEFAULT);
+    assert_eq!(p.sweep(2).folder, FolderId::DEFAULT);
+}
+
+#[test]
+fn capturing_after_undoing_folder_removal_keeps_new_sweeps_in_measurements() {
+    let mut project = Project::default();
+    project.capture_with_analysis_failure();
+    let left = project.create_folder("Left", &[0]).unwrap();
+    project.remove_folder(left);
+    project.undo();
+
+    project.capture_with_analysis_failure();
+
+    assert_eq!(project.sweep(0).folder, left);
+    assert_eq!(project.selected().unwrap().folder, FolderId::DEFAULT);
+}

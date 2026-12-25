@@ -53,7 +53,11 @@ impl AudioToolkitApp {
         let Some(edit) = &self.delay_edit else {
             return self.delay_part(tile, 0, cx).into_any_element();
         };
-        Self::editor_container(cx, |this, _, cx| this.finish_delay(false, cx))
+        let field = Self::editor_container(cx, |this, _, cx| {
+            this.finish_delay(false, cx);
+            true
+        });
+        field
             .flex_1()
             .min_w_0()
             .h_full()

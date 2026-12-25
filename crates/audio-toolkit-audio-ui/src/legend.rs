@@ -19,7 +19,7 @@ pub fn trace_key(color: u32, name: String, reading: Option<String>) -> Div {
         .text_size(ui(THEME.font.compact))
         .whitespace_nowrap()
         .child(swatch(color, false))
-        .child(div().flex_none().child(name))
+        .child(div().min_w_0().truncate().child(name))
         .when_some(reading, |key, reading| {
             key.child(div().flex_none().text_color(rgb(color)).child(reading))
         })

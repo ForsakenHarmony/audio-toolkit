@@ -1,11 +1,11 @@
 use crate::{divider::Resize, dock_overlay::DockDrag, Layout, Pane, TileId};
+use crate::{EditHistory, HistoryState};
 
 /// One independently resettable layout, including its undo history and pointer interactions.
 pub struct Tiling<P: Pane> {
     pub(crate) layout: Layout<P>,
     initial: Layout<P>,
-    undo: Vec<UndoStep<P>>,
-    redo: Vec<UndoStep<P>>,
+    history: EditHistory<UndoStep<P>>,
     pub(crate) docking: Option<DockDrag<P>>,
     pub(crate) resize: Option<Resize>,
 }
@@ -20,8 +20,7 @@ impl<P: Pane> Tiling<P> {
         Self {
             initial: layout.clone(),
             layout,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: Default::default(),
             docking: None,
             resize: None,
         }
@@ -62,14 +61,6 @@ impl<P: Pane> Tiling<P> {
         active
     }
 
-    fn record(&mut self, step: UndoStep<P>) {
-        self.redo.clear();
-        if self.undo.len() == 40 {
-            self.undo.remove(0);
-        }
-        self.undo.push(step);
-    }
-
     /// Edit a candidate layout. Return true to commit it as one undo step,
     /// or false to discard it and leave any in-progress drag untouched.
     pub fn edit_layout(&mut self, edit: impl FnOnce(&mut Layout<P>) -> bool) {
@@ -88,7 +79,7 @@ impl<P: Pane> Tiling<P> {
 
     pub(crate) fn remember(&mut self, mut previous: Layout<P>) {
         previous.maximized = None;
-        self.record(UndoStep::Layout(previous));
+        self.history.record(UndoStep::Layout(previous));
     }
 
     /// Setting changes are independent of docking, focus and maximization.
@@ -100,7 +91,7 @@ impl<P: Pane> Tiling<P> {
         change(&mut next);
         if next != tile.settings {
             self.cancel_drag();
-            self.record(UndoStep::Settings(id, tile.settings));
+            self.history.record(UndoStep::Settings(id, tile.settings));
             self.layout.edit_tile(id, |tile| tile.settings = next);
         }
     }
@@ -111,28 +102,32 @@ impl<P: Pane> Tiling<P> {
         }
     }
 
+    pub fn history(&self) -> HistoryState {
+        self.history.state()
+    }
+
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.history().undo.is_some()
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.history().redo.is_some()
     }
 
     pub fn undo(&mut self) {
         self.cancel_drag();
-        if let Some(mut step) = self.undo.pop() {
+        self.history.undo(|mut step| {
             step.swap(&mut self.layout);
-            self.redo.push(step);
-        }
+            step
+        });
     }
 
     pub fn redo(&mut self) {
         self.cancel_drag();
-        if let Some(mut step) = self.redo.pop() {
+        self.history.redo(|mut step| {
             step.swap(&mut self.layout);
-            self.undo.push(step);
-        }
+            step
+        });
     }
 
     pub fn reset(&mut self) {

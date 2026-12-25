@@ -1,8 +1,10 @@
 //! Compact project tree rows. The caller supplies the columns and selection policy.
+mod drag;
+
 use audio_toolkit_theme::{ui, THEME};
+pub use drag::{draggable_tree_item, tree_drop_target, TreeDrag};
 use gpui::{
-    div, prelude::*, rgb, App, Context, Div, ElementId, KeyDownEvent, ScrollHandle, Stateful,
-    Window,
+    div, prelude::*, rgb, App, Div, ElementId, KeyDownEvent, ScrollHandle, Stateful, Window,
 };
 
 pub const TREE_GUTTER: f32 = 3.;
@@ -77,6 +79,7 @@ pub fn tree_folder(
     id: impl Into<ElementId>,
     name: impl Into<gpui::SharedString>,
     expanded: bool,
+    active: bool,
 ) -> Stateful<Div> {
     let name = name.into();
     crate::row()
@@ -84,6 +87,9 @@ pub fn tree_folder(
         .role(gpui::Role::TreeItem)
         .aria_label(name.clone())
         .aria_expanded(expanded)
+        .when(active, |s| {
+            s.aria_active_descendant().bg(rgb(THEME.colors.selected()))
+        })
         .cursor_pointer()
         .hover(|s| s.bg(rgb(THEME.colors.hover)))
         .px(ui(4.))
@@ -107,82 +113,63 @@ pub fn tree_branch(content: Div) -> Div {
         .pl(ui(1.))
 }
 
-/// The selection pairs the row index with whether its detail row is visible.
-/// When details appear, scroll them into view along with the selected item.
-/// A collapsed group has no rows.
-pub fn selection_tree<T: 'static>(
+/// Rows are already flattened in display order. Their stable keys retain focus
+/// when items move. The caller owns navigation between branches and leaves.
+pub fn selection_tree(
     label: &'static str,
     height: f32,
     selection: Option<(usize, bool)>,
-    rows: Option<Vec<Div>>,
-    select: impl Fn(&mut T, usize, &mut Context<T>) + 'static,
-    toggle: impl Fn(&mut T, &mut Context<T>) + Copy + 'static,
-    cx: &mut Context<T>,
+    rows: Vec<(ElementId, Div)>,
+    key: impl Fn(&KeyDownEvent, &ScrollHandle, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let expanded = rows.is_some();
-    let selected = selection.map(|(i, _)| i);
-    let rows = rows.unwrap_or_default();
-    let folder = tree_folder("folder", label, expanded)
-        .when(!expanded, |folder| folder.aria_active_descendant())
-        .debug_selector(move || label.into())
-        .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)));
-    let tree = div()
-        .id(label)
-        .role(gpui::Role::Tree)
-        .aria_label(label)
-        .flex_1()
-        .min_h_0()
-        .child(folder)
-        .pr(ui(TREE_GUTTER))
-        .focus_visible(|s| s.bg(rgb(THEME.colors.selected())))
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-            let key = event.keystroke.key.as_str();
-            if (expanded && key == "left") || (!expanded && matches!(key, "right" | "enter")) {
-                toggle(this, cx);
-                cx.stop_propagation();
-                window.prevent_default();
-            }
-        }));
     SelectionTree {
-        tree,
+        tree: div()
+            .id(label)
+            .role(gpui::Role::Tree)
+            .aria_label(label)
+            .flex_1()
+            .min_h_0()
+            .pr(ui(TREE_GUTTER))
+            .focus_visible(|s| s.bg(rgb(THEME.colors.selected()))),
         rows,
-        select: Box::new(cx.listener(move |this, index: &usize, _, cx| select(this, *index, cx))),
+        key: Box::new(key),
         viewport: TreeViewport {
-            // The folder is the first scroll child.
-            selected: if expanded {
-                selected.map(|i| i + 1)
-            } else {
-                Some(0)
-            },
+            selected_key: None,
+            selected: selection.map(|(i, _)| i),
             height,
-            has_detail: expanded && selection.is_some_and(|(_, detail)| detail),
+            has_detail: selection.is_some_and(|(_, detail)| detail),
             focused: None,
         },
     }
 }
 
-type SelectRow = Box<dyn Fn(&usize, &mut Window, &mut App)>;
+type TreeKey = Box<dyn Fn(&KeyDownEvent, &ScrollHandle, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 struct SelectionTree {
     tree: Stateful<Div>,
-    rows: Vec<Div>,
-    select: SelectRow,
+    rows: Vec<(ElementId, Div)>,
+    key: TreeKey,
     viewport: TreeViewport,
 }
 
 #[derive(Clone, Default)]
 struct TreeViewport {
     selected: Option<usize>,
+    selected_key: Option<ElementId>,
     focused: Option<(usize, gpui::WeakFocusHandle)>,
     height: f32,
     has_detail: bool,
 }
 
 impl TreeViewport {
+    fn selection_changed(&self, previous: &Self) -> bool {
+        self.selected != previous.selected || self.selected_key != previous.selected_key
+    }
+
     fn reveal_after(&self, previous: &Self, keyboard: bool) -> Option<usize> {
         let focused_row = self.focused.as_ref().map(|(index, _)| *index);
-        if self.selected != previous.selected {
+        if self.selection_changed(previous) {
             self.selected
         } else if self.height < previous.height || (self.has_detail && !previous.has_detail) {
             focused_row.or(self.selected)
@@ -217,24 +204,23 @@ impl RenderOnce for SelectionTree {
             .use_state(cx, |_, cx| cx.focus_handle().tab_stop(true))
             .read(cx)
             .clone();
-        let count = self.rows.len();
         let mut viewport = self.viewport;
+        viewport.selected_key = viewport.selected.map(|i| self.rows[i].0.clone());
         let mut focused_row = None;
         let mut selected_row = None;
         let tree =
             self.tree
                 .track_focus(&tree_focus)
-                .children(self.rows.into_iter().enumerate().map(|(i, row)| {
-                    let focus =
-                        window.use_keyed_state(("tree-row", i), cx, |_, cx| cx.focus_handle());
+                .children(self.rows.into_iter().enumerate().map(|(i, (key, row))| {
+                    let focus = window.use_keyed_state(key, cx, |_, cx| cx.focus_handle());
                     let handle = focus.read(cx);
-                    if viewport.selected == Some(i + 1) {
+                    if viewport.selected == Some(i) {
                         selected_row = Some(handle.clone());
                     }
                     if handle.contains_focused(window, cx) {
-                        focused_row = Some((i + 1, handle.clone()));
+                        focused_row = Some((i, handle.clone()));
                     }
-                    tree_branch(row).track_focus(handle)
+                    row.track_focus(handle)
                 }));
         // A focused tree points at its active descendant. Track the actual
         // control too, since Tab can move between controls on the same row.
@@ -273,9 +259,10 @@ impl RenderOnce for SelectionTree {
 
         // The tree reports its active descendant to screen readers. A row is
         // only a focus group for its controls. Leave an old control on capture.
-        if let Some((_, row)) = focused_row
-            .filter(|(_, row)| row.is_focused(window) || previous.selected != viewport.selected)
-        {
+        if let Some((_, row)) = focused_row.filter(|(index, row)| {
+            row.is_focused(window)
+                || (viewport.selection_changed(&previous) && viewport.selected != Some(*index))
+        }) {
             let tree = tree_focus.clone();
             window.defer(cx, move |window, cx| {
                 if row.contains_focused(window, cx) {
@@ -284,6 +271,31 @@ impl RenderOnce for SelectionTree {
             });
         }
 
+        let context_focus = tree_focus.clone();
+        let tree = tree.capture_any_mouse_down(move |event, window, cx| {
+            if event.button == gpui::MouseButton::Right {
+                window.focus(&context_focus, cx);
+            }
+        });
+        let drag_scroll = scroll.clone();
+        let tree = tree.on_drag_move::<TreeDrag>(move |event, window, _| {
+            let bounds = event.bounds;
+            let position = event.event.position;
+            if !bounds.contains(&position) {
+                return;
+            }
+            let edge = gpui::px(8.);
+            let mut offset = drag_scroll.offset();
+            if position.y < bounds.top() + edge {
+                offset.y += edge;
+            } else if position.y > bounds.bottom() - edge {
+                offset.y -= edge;
+            } else {
+                return;
+            }
+            drag_scroll.set_offset(offset);
+            window.refresh();
+        });
         let navigation_scroll = scroll.clone();
         let tree = tree.on_key_down(move |event, window, cx| {
             // Start Tab at the active row's eye or recovery controls. Arrow
@@ -302,16 +314,15 @@ impl RenderOnce for SelectionTree {
                 return;
             }
 
-            let current = viewport.selected.and_then(|i| i.checked_sub(1));
-            if let Some(index) =
-                crate::Navigation::Dropdown.next_highlight(&event.keystroke.key, current, count)
-            {
-                // Home and End also reveal an unchanged selection after wheel scrolling.
-                navigation_scroll.scroll_to_item(index + 1);
-                window.focus(&tree_focus, cx);
-                (self.select)(&index, window, cx);
-                cx.stop_propagation();
-                window.prevent_default();
+            let navigation = matches!(
+                event.keystroke.key.as_str(),
+                "up" | "down" | "home" | "end" | "left" | "right"
+            );
+            if navigation || tree_focus.is_focused(window) {
+                if navigation {
+                    window.focus(&tree_focus, cx);
+                }
+                (self.key)(event, &navigation_scroll, window, cx);
             }
         });
         crate::tracked_scrollable(tree, &scroll)

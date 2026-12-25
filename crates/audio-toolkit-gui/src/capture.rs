@@ -1,5 +1,7 @@
 mod fake;
+mod folders;
 mod hardware;
+mod history;
 mod report;
 mod setup;
 #[cfg(test)]
@@ -14,6 +16,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 pub use fake::FakeInput;
+pub use folders::{FolderId, Row};
 pub use report::Report;
 pub use setup::{Devices, Hardware, Setup};
 
@@ -95,10 +98,17 @@ pub struct Project {
     pub next_input: FakeInput,
     state: State,
     sweeps: Vec<SweepItem>,
+    next_id: usize,
+    selected_ids: Vec<usize>,
+    history: history::History,
+    folders: folders::Folders,
     selection: Option<usize>,
 }
 
 pub struct SweepItem {
+    pub id: usize,
+    pub folder: FolderId,
+    pub name: Option<String>,
     pub recording: Arc<SweepRecording>,
     pub analysis: Analysis,
     pub color: u32,
@@ -169,17 +179,64 @@ enum State {
 }
 
 impl Project {
+    pub fn is_empty(&self) -> bool {
+        self.sweeps.is_empty() && self.folders().len() == 1
+    }
+
     pub fn sweeps(&self) -> &[SweepItem] {
         &self.sweeps
     }
 
-    pub fn select(&mut self, index: usize) {
-        if index < self.sweeps.len() {
-            self.selection = Some(index);
-            self.sweeps[index].hidden = false;
-            if !self.busy() {
-                self.state = State::Idle;
+    fn position(&self, id: usize) -> Option<usize> {
+        self.sweeps.binary_search_by_key(&id, |item| item.id).ok()
+    }
+
+    pub fn sweep(&self, id: usize) -> &SweepItem {
+        &self.sweeps[self.position(id).unwrap()]
+    }
+
+    fn sweep_mut(&mut self, id: usize) -> &mut SweepItem {
+        let pos = self.position(id).unwrap();
+        &mut self.sweeps[pos]
+    }
+
+    pub fn selected_ids(&self) -> &[usize] {
+        &self.selected_ids
+    }
+
+    pub fn collapse_selection(&mut self, folder: FolderId) {
+        // Keep the inspected sweep when the whole selection is collapsed.
+        // Otherwise only visible rows should participate in group commands.
+        let visible: Vec<_> = self
+            .selected_ids
+            .iter()
+            .copied()
+            .filter(|&id| self.sweep(id).folder != folder)
+            .collect();
+        if let Some(&last) = visible.last() {
+            if !self.selection.is_some_and(|id| visible.contains(&id)) {
+                self.selection = Some(last);
             }
+            self.selected_ids = visible;
+        } else {
+            self.selected_ids.clear();
+            self.selected_ids.extend(self.selection);
+        }
+    }
+
+    pub fn select_many(&mut self, primary: usize, ids: Vec<usize>) {
+        debug_assert!(ids.contains(&primary));
+        self.selection = Some(primary);
+        self.selected_ids = ids;
+        if !self.busy() {
+            self.state = State::Idle;
+        }
+    }
+
+    pub fn select(&mut self, index: usize) {
+        if self.position(index).is_some() {
+            self.select_many(index, vec![index]);
+            self.sweep_mut(index).hidden = false;
         }
     }
 
@@ -188,33 +245,58 @@ impl Project {
     }
 
     pub fn selected(&self) -> Option<&SweepItem> {
-        self.selection.map(|index| &self.sweeps[index])
+        self.selection.map(|index| self.sweep(index))
     }
 
+    #[cfg(test)]
     pub fn measurement(&self) -> Option<&Arc<Measurement>> {
         self.selected()?.measurement()
     }
 
     pub fn visible(&self) -> impl Iterator<Item = (usize, u32, &Arc<Measurement>)> {
-        self.sweeps.iter().enumerate().filter_map(|(index, item)| {
+        self.sweeps.iter().filter_map(|item| {
             if item.hidden {
                 return None;
             }
-            Some((index, item.color, item.measurement()?))
+            Some((item.id, item.color, item.measurement()?))
         })
     }
 
     pub fn toggle_visibility(&mut self, index: usize) {
-        let item = &mut self.sweeps[index];
+        let item = self.sweep_mut(index);
         if item.measurement().is_some() {
             item.hidden = !item.hidden;
         }
     }
 
+    /// None when the group has no traces. Mixed groups hide on the next toggle.
+    pub fn group_visibility(&self, ids: &[usize]) -> Option<bool> {
+        ids.iter()
+            .map(|&id| self.sweep(id))
+            .filter(|item| item.measurement().is_some())
+            .map(|item| !item.hidden)
+            .reduce(|a, b| a || b)
+    }
+
+    pub fn toggle_group(&mut self, ids: &[usize]) {
+        if let Some(hide) = self.group_visibility(ids) {
+            for &id in ids {
+                let item = self.sweep_mut(id);
+                if item.measurement().is_some() {
+                    item.hidden = hide;
+                }
+            }
+        }
+    }
+
+    pub fn can_solo(&self) -> bool {
+        self.group_visibility(&self.selected_ids).is_some()
+    }
+
     pub fn solo(&mut self) {
-        if self.measurement().is_some() {
-            for (index, item) in self.sweeps.iter_mut().enumerate() {
-                item.hidden = Some(index) != self.selection;
+        if self.can_solo() {
+            for item in &mut self.sweeps {
+                item.hidden = !self.selected_ids.contains(&item.id);
             }
         }
     }
@@ -329,18 +411,25 @@ impl Project {
     ) -> Option<Arc<SweepRecording>> {
         match result {
             Ok(recording) => {
-                let index = self.sweeps.len();
+                let index = self.next_id;
+                self.next_id += 1;
                 // Every sweep has a visible swatch, including failed analyses.
                 let color = audio_toolkit_theme::palette::distinct_color(
-                    self.sweeps.iter().map(|item| (item.color, true)),
+                    self.sweeps
+                        .iter()
+                        .map(|item| (item.color, true))
+                        .chain(self.deleted_colors()),
                 );
                 self.sweeps.push(SweepItem {
+                    id: index,
+                    folder: FolderId::DEFAULT,
+                    name: None,
                     recording: recording.clone(),
                     analysis: Analysis::Pending,
                     color,
                     hidden: false,
                 });
-                self.selection = Some(index);
+                self.select_many(index, vec![index]);
                 self.state = State::Analyzing(index);
                 Some(recording)
             }
@@ -362,13 +451,16 @@ impl Project {
             return None;
         }
         let index = self.selection?;
-        let item = &mut self.sweeps[index];
+        let item = self.sweep_mut(index);
         if !item.can_retry() {
             return None;
         }
+        // Solo may have hidden this recording before it had a trace or eye.
+        item.hidden = false;
         item.analysis = Analysis::Pending;
+        let recording = item.recording.clone();
         self.state = State::Analyzing(index);
-        Some(item.recording.clone())
+        Some(recording)
     }
 
     pub fn analyzed(&mut self, result: Result<Measurement, AnalysisError>) {
@@ -376,7 +468,7 @@ impl Project {
         let State::Analyzing(index) = self.state else {
             return;
         };
-        self.sweeps[index].analysis = match result {
+        self.sweep_mut(index).analysis = match result {
             Ok(measurement) => Analysis::Complete(Arc::new(measurement)),
             Err(error) => Analysis::Failed(error),
         };

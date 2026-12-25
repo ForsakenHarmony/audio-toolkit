@@ -19,6 +19,7 @@ pub struct Workspace<P: Pane> {
     tabs: Vec<Tab<P>>,
     selected: usize,
     next_id: usize,
+    previous_layout_edit: u64,
 }
 
 // An inline edit can outlive a change to the order or number of tabs.
@@ -64,6 +65,7 @@ impl<P: Pane> Workspace<P> {
         Self {
             project: project.map(str::to_owned),
             next_id: tabs.len(),
+            previous_layout_edit: 0,
             tabs,
             selected: 0,
         }
@@ -104,8 +106,16 @@ impl<P: Pane> Workspace<P> {
         }
     }
 
+    // A project redo invalidated by a layout edit stays invalid even after
+    // switching away from that tab or closing it.
+    pub(crate) fn last_layout_edit(&self) -> u64 {
+        self.previous_layout_edit
+            .max(self.tiling().history().last_edit)
+    }
+
     pub fn select(&mut self, index: usize) {
         if index != self.selected {
+            self.previous_layout_edit = self.last_layout_edit();
             self.tiling_mut().cancel_drag();
             self.tiling_mut().restore();
             self.selected = index;
@@ -142,6 +152,7 @@ impl<P: Pane> Workspace<P> {
             return;
         }
 
+        self.previous_layout_edit = self.last_layout_edit();
         self.tabs.remove(index);
         if self.selected == index {
             self.selected = return_to

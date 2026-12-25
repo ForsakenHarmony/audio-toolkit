@@ -7,12 +7,14 @@ mod dock_overlay;
 mod dropdown;
 mod frame;
 pub mod header;
+mod history;
 mod layout;
 mod menu;
 mod tile_menu;
 mod tiling;
 
 pub use dropdown::DropdownHost;
+pub use history::{EditHistory, HistoryState};
 pub use layout::{
     docking, Axis, Divider, Geometry, Layout, Preset, Rect, SplitId, Tile, TileId, Viewport,
 };

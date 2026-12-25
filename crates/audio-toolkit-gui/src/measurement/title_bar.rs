@@ -19,6 +19,24 @@ impl WorkspaceHost for MeasurementWorkspace {
         &mut self.title
     }
 
+    fn project_history(&self) -> audio_toolkit_tiling::HistoryState {
+        self.project.history()
+    }
+
+    fn project_editable(&self) -> bool {
+        !self.project.busy()
+    }
+
+    fn undo_project(&mut self) {
+        self.project.undo();
+        self.reveal_selection();
+    }
+
+    fn redo_project(&mut self) {
+        self.project.redo();
+        self.reveal_selection();
+    }
+
     fn device_label(&self) -> Option<SharedString> {
         Some(self.device_summary())
     }

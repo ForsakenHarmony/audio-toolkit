@@ -122,14 +122,14 @@ impl AudioToolkitApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let collapsed = self.tree.collapsed.contains(&id);
-        let folder = tree_folder(("folder", id as usize), name, !collapsed).on_click(cx.listener(
-            move |this, _, _, cx| {
+        let folder = tree_folder(("folder", id as usize), name, !collapsed, false).on_click(
+            cx.listener(move |this, _, _, cx| {
                 if !this.tree.collapsed.remove(&id) {
                     this.tree.collapsed.insert(id);
                 }
                 cx.notify();
-            },
-        ));
+            }),
+        );
         div()
             .child(folder)
             .when(!collapsed, |el| el.child(tree_branch(content)))

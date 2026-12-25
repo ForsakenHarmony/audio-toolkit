@@ -28,7 +28,7 @@ pub(crate) struct MeasurementWorkspace {
     project: Project,
     meters: Entity<LevelMeters>,
     meter_setup: Setup,
-    measurements_collapsed: bool,
+    tree: project::ProjectTree,
     audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
     drag: Option<SliderDrag<Linear>>,
@@ -53,7 +53,7 @@ impl MeasurementWorkspace {
             meters: cx.new(|cx| LevelMeters::new(&[project.setup().input], cx)),
             meter_setup: project.setup(),
             project,
-            measurements_collapsed: false,
+            tree: Default::default(),
             audio: audio_setup::Discovery::default(),
             dropdown: None,
             drag: None,
@@ -70,12 +70,15 @@ impl MeasurementWorkspace {
             ) && !event.is_held
                 && !event.keystroke.modifiers.modified()
                 && self.drag.is_none()
-                && !self.tiling().dragging() =>
+                && !self.tiling().dragging()
+                && !cx.has_active_drag() =>
             {
                 self.capture(cx);
             }
             "escape" if !event.is_held => {
-                if let Some(drag) = self.drag.take() {
+                if cx.stop_active_drag(window) {
+                    cx.notify();
+                } else if let Some(drag) = self.drag.take() {
                     self.set_level(drag.original());
                     cx.notify();
                 } else if self.tiling_mut().cancel_drag() {
@@ -132,7 +135,7 @@ impl MeasurementWorkspace {
                 // The worker can finish between frames, including a hit in the last block.
                 this.update_levels(cx);
                 if let Some(recording) = this.project.captured(result) {
-                    this.measurements_collapsed = false;
+                    this.reveal_selection();
                     Self::run_analysis(recording, cx);
                 }
                 cx.notify();
@@ -234,7 +237,10 @@ impl Render for MeasurementWorkspace {
         self.bind_workspace_actions(root, cx)
             .track_focus(&self.focus)
             .when(
-                self.menu.is_none() && self.dropdown.is_none() && !self.title.is_editing(),
+                self.menu.is_none()
+                    && self.dropdown.is_none()
+                    && !self.title.is_editing()
+                    && self.tree.editing.is_none(),
                 |root| {
                     self.bind_layout_actions(root, cx)
                         .key_context("Workspace")
