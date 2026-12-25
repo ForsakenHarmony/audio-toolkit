@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s nullglob
 
 archives="$RUNNER_TEMP/apt"
-if ! compgen -G "$archives/*.deb" > /dev/null; then
+debs=("$archives"/*.deb)
+if (( ${#debs[@]} == 0 )); then
+    packages=(libasound2-dev libpipewire-0.3-dev pipewire libfontconfig1-dev libwayland-dev libxkbcommon-x11-dev)
+    # Bindgen loads libclang at runtime. The runner usually has the shared library.
+    clang=(/usr/lib/llvm-*/lib/libclang.so* /usr/lib/x86_64-linux-gnu/libclang-[0-9]*.so*)
+    if (( ${#clang[@]} == 0 )); then
+        packages+=(libclang-dev)
+    fi
+
     mkdir -p "$archives"
     sudo apt-get -o Acquire::Languages=none update
-    sudo apt-get -o Dir::Cache::archives="$archives" install -y --download-only --no-install-recommends \
-        libasound2-dev libpipewire-0.3-dev pipewire libclang-dev libfontconfig1-dev libwayland-dev libxkbcommon-x11-dev
+    sudo apt-get -o Dir::Cache::archives="$archives" install -y --download-only --no-install-recommends "${packages[@]}"
+    debs=("$archives"/*.deb)
 fi
 
-sudo apt-get install -y --no-install-recommends "$archives"/*.deb
-touch "$RUNNER_TEMP/apt.done"
+if (( ${#debs[@]} )); then
+    sudo apt-get install -y --no-install-recommends "${debs[@]}"
+fi
