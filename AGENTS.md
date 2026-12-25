@@ -43,9 +43,15 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 
 Keep measurement, units, CPAL and analysis independent of GPUI. CPAL and analysis each depend on measurement and remain independent of each other.
 
+## UI Design
+
+Before proposing, prototyping or implementing a UI change, inspect the closest comparable views in both the main Measurement workspace (`audio-toolkit-gui`) and the demo (`audio-toolkit-demo`). Match their layout, spacing, typography, controls and interactions unless the user explicitly asks for a different design.
+
+**Less is more.** Make the current state and available actions clear at a glance. Review the whole view for duplicate information. Cut text that repeats what nearby headings, controls or readouts already convey. Keep helper text only when it helps someone make a decision or avoid a mistake.
+
 ## GPUI Framework Notes
 
-Inspect the target workspace before proposing where a control belongs. Use the closest example in `audio-toolkit-demo` as the reference for layout, styling and interactions. Reuse existing shared components. If a control you need lives only in the demo, extract its reusable parts into the appropriate shared crate and use them in both apps. Keep simulated data and demo-specific commands in the demo.
+Reuse existing shared components. Build new reusable controls in the appropriate shared crate. If a control you need already exists in one app, extract its reusable parts into a shared component and use it in both apps. Keep simulated data and demo-specific commands in the demo.
 
 Follow [ADR-0001](docs/adr/0001-share-desktop-components-with-the-demo.md). `audio-toolkit-gui` and `audio-toolkit-demo` own view composition, layout choices, commands and their key bindings. Shared components own styling, focus, accessibility and interaction, including activation, dragging and cancelling an edit. If both apps need the same padding, hover state or focus treatment, put it in the component.
 
