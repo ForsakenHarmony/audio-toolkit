@@ -51,7 +51,7 @@ impl MeasurementWorkspace {
         let cursor = self.cursor();
         let edit = self.tree.editing.as_ref().filter(|e| e.tile == tile);
         let detail = edit.is_some_and(|e| e.error.is_some())
-            || matches!(cursor, Row::Sweep(i) if matches!(self.project.sweep(i).analysis, Analysis::Failed(_)));
+            || matches!(cursor, Row::Sweep(i) if matches!(self.project.sweep(i).analysis(), Analysis::Failed(_)));
         let mut selection = order
             .iter()
             .position(|row| *row == cursor)
@@ -93,7 +93,7 @@ impl MeasurementWorkspace {
                             }
                             Row::Sweep(i) => tree_branch(self.sweep_row(
                                 tile,
-                                self.project.sweep(i),
+                                &self.project.sweep(i),
                                 compact,
                                 cx,
                             )),
@@ -179,7 +179,11 @@ impl MeasurementWorkspace {
                         )
                         .child(
                             tree_action("show-all", "Show all")
-                                .disabled(!sweeps.iter().any(|item| item.measurement().is_some()))
+                                .disabled(
+                                    !sweeps.iter().any(|row| {
+                                        self.project.sweep(row.id).measurement().is_some()
+                                    }),
+                                )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.project.show_all();
                                     cx.notify();
@@ -203,7 +207,7 @@ impl MeasurementWorkspace {
         let selected = self.project.selection() == Some(id);
         let input = item.input();
         let rate = item.recording.streams().input.rate_hz;
-        let status = match &item.analysis {
+        let status = match item.analysis() {
             Analysis::Pending => "Analyzing".into(),
             Analysis::Failed(AnalysisError::Truncated) => "Short tail".into(),
             Analysis::Failed(_) => "Failed".into(),
@@ -275,7 +279,7 @@ impl MeasurementWorkspace {
                 .map(dim)
                 .debug_selector(move || format!("status-{number}"))
                 .when(compact, |s| s.text_size(ui(THEME.font.small)))
-                .when(matches!(item.analysis, Analysis::Failed(_)), |s| {
+                .when(matches!(item.analysis(), Analysis::Failed(_)), |s| {
                     s.text_color(rgb(THEME.plot.reference))
                 })
                 .child(status),
@@ -294,7 +298,7 @@ impl MeasurementWorkspace {
                 ))
             })
             .when(!has_traces, |row| row.pr(ui(VISIBILITY_WIDTH)));
-        match &item.analysis {
+        match item.analysis() {
             Analysis::Failed(error) if selected => div()
                 .child(row)
                 .child(self.recovery_row(tile, id, item, error, compact, cx)),

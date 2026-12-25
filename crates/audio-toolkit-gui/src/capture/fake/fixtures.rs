@@ -7,17 +7,17 @@ impl crate::capture::Project {
             unreachable!()
         };
         fake.backend.connections[0].impulse = vec![40.];
-        let source = self.captured(job.run(|_| {})).unwrap();
-
-        self.fail_analysis(&source);
-        source
+        let result = job.run(|_| {});
+        self.fail_analysis(result)
     }
 
-    pub fn fail_analysis(&mut self, source: &Arc<SweepRecording>) {
-        let mut limited =
-            audio_toolkit_analysis::SweepAnalysis::new(source.inputs()[0].channel.index);
-        limited.max_fft_points = 1;
-        self.analyzed(limited.analyze(source));
+    pub fn fail_analysis(
+        &mut self,
+        result: Result<Arc<SweepRecording>, crate::capture::Failure>,
+    ) -> Arc<SweepRecording> {
+        let job = self.captured_with_budget(result, Some(1)).unwrap();
+        self.analyzed(job.run());
+        self.selected().unwrap().recording.clone()
     }
 }
 

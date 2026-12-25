@@ -1,0 +1,214 @@
+#[path = "../../audio-toolkit-measurement/tests/common/channels.rs"]
+mod channels;
+#[path = "../../audio-toolkit-measurement/tests/common/mod.rs"]
+mod common;
+
+use audio_toolkit_analysis::{AnalysisError, ChannelRole, SweepAnalysis};
+use audio_toolkit_measurement::{InputRecording, RecordingError, SweepCapture, SweepRecording};
+use audio_toolkit_project::*;
+use std::sync::Arc;
+
+fn capture(rate: u32) -> Arc<SweepRecording> {
+    let (mut request, mut backend) = channels::microphone_and_loopback();
+    request.stream.rate_hz = rate;
+    backend.config.rate_hz = rate;
+    backend.connections[1].impulse = vec![40.];
+    SweepCapture::new(request).run(&mut backend).unwrap()
+}
+
+#[test]
+fn retry_keeps_the_recording_and_channel_after_renaming_and_reordering() {
+    let mut project = ProjectData::default();
+    let audio = capture(44_100);
+    let shared = project.add_recording(Recording::Sweep(audio.clone()));
+    let other = project.add_recording(Recording::Sweep(capture(48_000)));
+    let mut limited = SweepAnalysis::new(0);
+    limited.max_fft_points = 1;
+    let line = project.add_sweep(shared, limited).unwrap();
+    let second = project.add_sweep(other, SweepAnalysis::new(1)).unwrap();
+    let mic = project.add_sweep(shared, SweepAnalysis::new(1)).unwrap();
+
+    let run = project.analysis(line).unwrap().run();
+    project.finish(run).unwrap();
+    assert!(matches!(
+        project.sweep(line).unwrap().analysis,
+        Analysis::Failed(AnalysisError::FftLimit { .. })
+    ));
+    assert_eq!(project.sweep(line).unwrap().settings.max_fft_points, 1);
+    project
+        .finish(project.analysis(mic).unwrap().run())
+        .unwrap();
+    project.rename(line, Some("Loopback".into())).unwrap();
+    project.move_to(mic, 0).unwrap();
+    project.retry(line).unwrap();
+    project
+        .finish(project.analysis(line).unwrap().run())
+        .unwrap();
+
+    assert_eq!(project.measurements().next().unwrap().id, mic);
+    assert_eq!(
+        project.measurement(line).unwrap().name.as_deref(),
+        Some("Loopback")
+    );
+    assert_eq!(project.measurement(mic).unwrap().name, None);
+    let sweep = project.sweep(line).unwrap();
+    assert_eq!(sweep.recording, shared);
+    assert_eq!(sweep.version, 1);
+    assert_eq!(sweep.settings.max_fft_points, usize::MAX);
+    let result = sweep.result().unwrap();
+    assert!(Arc::ptr_eq(result.source(), &audio));
+    assert!(result.source().inputs()[1].reached_full_scale);
+    assert_eq!(result.channel(ChannelRole::Measurement).index, 0);
+    assert_eq!(result.channel(ChannelRole::Reference).index, 2);
+    let mic = project.sweep(mic).unwrap().result().unwrap();
+    assert!(Arc::ptr_eq(mic.source(), &audio));
+    assert_eq!(mic.channel(ChannelRole::Measurement).index, 1);
+    assert_eq!(project.sweep(second).unwrap().recording, other);
+    assert_eq!(
+        project.sweep_audio(second).unwrap().streams().input.rate_hz,
+        48_000
+    );
+    assert!(matches!(
+        project.sweep(second).unwrap().analysis,
+        Analysis::Pending
+    ));
+}
+
+fn aligned(length: usize) -> Result<InputRecording, RecordingError> {
+    use audio_toolkit_measurement::{Channel, RecordedInput, StreamInfo};
+    let channel = |index, samples| RecordedInput {
+        channel: Channel {
+            index,
+            description: format!("Input {index}"),
+        },
+        samples,
+        reached_full_scale: false,
+        truncated: false,
+    };
+    InputRecording::new(
+        "CoreAudio".into(),
+        "usb".into(),
+        StreamInfo {
+            device_description: "Interface".into(),
+            rate_hz: 48_000,
+            channels: 4,
+            format: "f32".into(),
+            buffer_frames: Some(64),
+            first_sample_time: Some(std::time::Duration::from_secs(8)),
+        },
+        vec![channel(3, vec![0., 0.25]), channel(1, vec![0.5; length])],
+    )
+}
+
+#[test]
+fn live_roles_use_aligned_device_channels_without_playback() {
+    assert!(aligned(1).is_err());
+    let mut project = ProjectData::default();
+    let recording = project.add_recording(Recording::Inputs(Arc::new(aligned(2).unwrap())));
+    let live = project.add_live(recording, 3, 1).unwrap();
+
+    let Source::Live {
+        recording: id,
+        measurement,
+        reference,
+    } = project.measurement(live).unwrap().source
+    else {
+        panic!()
+    };
+    assert_eq!((id, measurement, reference), (recording, 3, 1));
+    let Recording::Inputs(audio) = project.recording(id).unwrap() else {
+        panic!()
+    };
+    assert_eq!(audio.inputs()[0].samples, [0., 0.25]);
+    assert_eq!(audio.stream().first_sample_time.unwrap().as_secs(), 8);
+    assert!(project.add_live(id, 3, 3).is_err());
+    assert!(project.add_live(id, 3, 0).is_err());
+    assert!(project.add_sweep(id, SweepAnalysis::new(1)).is_err());
+    assert!(project.add_live(RecordingId(100), 3, 1).is_err());
+    assert_eq!(project.measurements().len(), 1);
+}
+
+#[test]
+fn averages_keep_direct_sources_and_reject_invalid_links() {
+    let mut project = ProjectData::default();
+    let recording = project.add_recording(Recording::Inputs(Arc::new(aligned(2).unwrap())));
+    let a = project.add_live(recording, 3, 1).unwrap();
+    let b = project.add_live(recording, 1, 3).unwrap();
+    let pair = project.add_average(vec![a, b]).unwrap();
+    let outer = project.add_average(vec![pair, a]).unwrap();
+
+    project.move_to(outer, 0).unwrap();
+    project.rename(pair, Some("Pair".into())).unwrap();
+
+    let Source::Average(inputs) = &project.measurement(outer).unwrap().source else {
+        panic!()
+    };
+    assert_eq!(inputs, &[pair, a]);
+    assert!(project.add_average(vec![a, a]).is_err());
+    assert!(project.add_average(vec![]).is_err());
+    assert!(project.add_average(vec![a, MeasurementId(4)]).is_err());
+    assert_eq!(project.measurements().len(), 4);
+}
+
+#[test]
+fn deleting_and_restoring_shared_sweeps_preserves_links_without_reusing_ids() {
+    let mut project = ProjectData::default();
+    let shared = project.add_recording(Recording::Sweep(capture(44_100)));
+    let first = project.add_sweep(shared, SweepAnalysis::new(0)).unwrap();
+    let second = project.add_sweep(shared, SweepAnalysis::new(1)).unwrap();
+    assert!(project.add_average(vec![first, second]).is_err());
+    let saved = project.remove_sweep(first).unwrap();
+    assert!(project.sweep(first).is_err());
+    assert_eq!(project.sweep(second).unwrap().recording, shared);
+    let next = project.remove_sweep(second).unwrap();
+    assert!(project.recording(shared).is_err());
+
+    let other = project.add_recording(Recording::Sweep(capture(48_000)));
+    assert!(project.add_sweep(shared, SweepAnalysis::new(0)).is_err());
+    assert!(project.add_sweep(other, SweepAnalysis::new(2)).is_err());
+    let third = project.add_sweep(other, SweepAnalysis::new(1)).unwrap();
+    project.restore_sweep(next).unwrap();
+    project.restore_sweep(saved).unwrap();
+
+    assert_eq!(
+        project.measurements().map(|m| m.id).collect::<Vec<_>>(),
+        [first, second, third]
+    );
+    assert!(Arc::ptr_eq(
+        project.sweep_audio(first).unwrap(),
+        project.sweep_audio(second).unwrap()
+    ));
+    assert_eq!(project.recordings().count(), 2);
+    project
+        .finish(project.analysis(first).unwrap().run())
+        .unwrap();
+    project
+        .finish(project.analysis(second).unwrap().run())
+        .unwrap();
+    project.add_average(vec![second, first]).unwrap();
+    assert!(project.remove_sweep(first).is_err());
+}
+
+#[test]
+fn jobs_and_undo_cannot_cross_projects_even_when_the_audio_is_shared() {
+    let audio = capture(44_100);
+    let setup = || {
+        let mut project = ProjectData::default();
+        let recording = project.add_recording(Recording::Sweep(audio.clone()));
+        let mut settings = SweepAnalysis::new(1);
+        settings.max_fft_points = 1;
+        let id = project.add_sweep(recording, settings).unwrap();
+        (project, id)
+    };
+    let (mut first, id) = setup();
+    let (mut other, target) = setup();
+    let outcome = first.analysis(id).unwrap().run();
+    let removed = first.remove_sweep(id).unwrap();
+
+    assert!(other.finish(outcome).is_err());
+    assert!(other.restore_sweep(removed).is_err());
+    assert!(matches!(
+        other.sweep(target).unwrap().analysis,
+        Analysis::Pending
+    ));
+}

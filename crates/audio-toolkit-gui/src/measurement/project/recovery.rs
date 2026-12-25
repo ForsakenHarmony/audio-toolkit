@@ -46,6 +46,7 @@ impl MeasurementWorkspace {
                         cx.notify();
                     }
                 }),
+                channel: item.input().channel.index,
                 recording: item.recording.clone(),
                 message: item.failure_message(error),
                 width: if compact { 36. } else { 63. },

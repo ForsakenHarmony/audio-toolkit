@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 audio-toolkit-analysis.workspace = true
+audio-toolkit-project.workspace = true
 audio-toolkit-audio-ui.workspace = true
 audio-toolkit-cpal.workspace = true
 audio-toolkit-measurement.workspace = true

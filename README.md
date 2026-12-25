@@ -27,6 +27,7 @@ Run `cargo run -p audio-toolkit-ui --example gallery` to open the component gall
 | [audio-toolkit-measurement](crates/audio-toolkit-measurement/src/lib.rs) | Coordinates sweep capture, stores recordings and provides deterministic fake audio. |
 | [audio-toolkit-cpal](crates/audio-toolkit-cpal/src/lib.rs) | Discovers devices, checks routes and runs CPAL streams. |
 | [audio-toolkit-analysis](crates/audio-toolkit-analysis/src/lib.rs) | Computes impulse and transfer functions from recordings. |
+| [audio-toolkit-project](crates/audio-toolkit-project/src/lib.rs) | Keeps recordings, measurements and direct source links independent of the window and audio devices. |
 | [audio-toolkit-units](crates/audio-toolkit-units/src/lib.rs) | Measures sample peaks and converts them to dBFS without GPUI. |
 | [audio-toolkit-audio-ui](crates/audio-toolkit-audio-ui/src/lib.rs) | Draws level meters and handles Clip acknowledgment. |
 | [audio-toolkit-demo](crates/audio-toolkit-demo/src/lib.rs) | Supplies layout presets, pane content, comparison commands and simulated data. |
@@ -51,6 +52,8 @@ The duplex backend exchanges interleaved audio blocks. `SweepRecording` keeps th
 Each `RecordedInput` retains a `reached_full_scale` flag. The backend checks both integer endpoints or a finite floating-point magnitude of at least one before converting to `f32`. This matters because `i16::MAX` converts to slightly below one, while `i32::MAX - 1` rounds to one.
 
 To analyze existing samples without a backend, pass the device configuration, stream metadata, exact playback and recorded inputs to [`SweepRecording::from_samples`](crates/audio-toolkit-measurement/src/recording.rs). It checks sample rates, channel selection and frame counts. Wrap the recording in an `Arc` and keep it for [analysis retries](crates/audio-toolkit-analysis/tests/offline.rs).
+
+[ProjectData](crates/audio-toolkit-project/src/lib.rs) assigns separate IDs to recordings and measurements within each project. Add the recording as soon as capture finishes. Each sweep analysis keeps its settings, version and outcome under its own measurement ID. [Two measurements can use different inputs of the same recording](crates/audio-toolkit-project/tests/sources.rs). Renaming, reordering and retrying either one leaves the samples intact.
 
 `SweepAnalysis` selects the response by device channel index. Use `measurement.channel(ChannelRole::Measurement)` to identify that input and `measurement.channel(ChannelRole::Reference)` to identify the output that carried the generated sweep. Timing and level are uncalibrated.
 
@@ -90,7 +93,7 @@ Attach changed pairs from `$before` and `target/after` to the PR description. Ke
 
 ## Verify
 
-Run `cargo test -p audio-toolkit-measurement -p audio-toolkit-analysis` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-analysis/tests/analysis.rs) show how to reuse the recording after an analysis failure.
+Run `cargo test -p audio-toolkit-measurement -p audio-toolkit-analysis -p audio-toolkit-project` to exercise the sweep without a window or audio hardware. The [capture tests](crates/audio-toolkit-measurement/tests/capture.rs) show how to select a measurement path. The [analysis tests](crates/audio-toolkit-analysis/tests/analysis.rs) show how to reuse the recording after an analysis failure.
 
 CI runs the workspace checks on macOS, Windows and Linux.
 

@@ -20,13 +20,13 @@ impl MeasurementWorkspace {
                 .into_any_element();
         };
         let item = self.project.sweep(index);
-        let recording = &item.recording;
+        let recording = item.recording;
         let playback = recording.playback();
         let input = item.input();
         let streams = recording.streams();
         let settings = playback.sweep.settings();
         let rate = streams.input.rate_hz;
-        let scroll_id = if matches!(item.analysis, Analysis::Failed(_)) {
+        let scroll_id = if matches!(item.analysis(), Analysis::Failed(_)) {
             "failed-recording"
         } else {
             "recording"
@@ -86,7 +86,7 @@ impl MeasurementWorkspace {
         body.id((scroll_id, index))
             .pb(ui(19.))
             .child(recording_fields)
-            .child(fields.analysis(item))
+            .child(fields.analysis(&item))
             .child(fields.table(
                 "Stimulus",
                 [
@@ -139,14 +139,14 @@ struct InspectorFields {
 
 impl InspectorFields {
     fn analysis(&self, item: &SweepItem) -> Div {
-        let (input, output) = match &item.analysis {
+        let (input, output) = match item.analysis() {
             Analysis::Complete(m) => (
                 m.channel(ChannelRole::Measurement),
                 m.channel(ChannelRole::Reference),
             ),
             _ => (&item.input().channel, &item.recording.playback().output),
         };
-        let table = match &item.analysis {
+        let table = match item.analysis() {
             Analysis::Failed(error) => {
                 let short = matches!(error, AnalysisError::Truncated);
                 let header = self

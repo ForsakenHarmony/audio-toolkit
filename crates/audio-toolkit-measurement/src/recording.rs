@@ -1,4 +1,4 @@
-use crate::{ConfigurationError, DuplexConfig, DuplexInfo, RequiredChannels, Sweep};
+use crate::{ConfigurationError, DuplexConfig, DuplexInfo, RequiredChannels, StreamInfo, Sweep};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channel {
@@ -32,6 +32,8 @@ pub struct RecordedInput {
 pub enum RecordingError {
     #[error(transparent)]
     Configuration(#[from] ConfigurationError),
+    #[error("input recording needs a positive sample rate and at least one frame")]
+    EmptyInput,
     #[error("playback has {actual} frames, expected {expected}")]
     PlaybackLength { expected: usize, actual: usize },
     #[error("input channel {index} has {actual} frames, expected {expected}")]
@@ -110,15 +112,7 @@ impl SweepRecording {
                 actual: playback.samples.len(),
             });
         }
-        for input in &inputs {
-            if input.samples.len() != expected {
-                return Err(RecordingError::InputLength {
-                    index: input.channel.index,
-                    expected,
-                    actual: input.samples.len(),
-                });
-            }
-        }
+        validate_lengths(&inputs, expected)?;
 
         Ok(Self {
             config,
@@ -140,7 +134,80 @@ impl SweepRecording {
         &self.inputs
     }
 
+    /// Look up the device channel regardless of the order chosen at capture.
+    pub fn input(&self, index: u16) -> Option<&RecordedInput> {
+        self.inputs.iter().find(|i| i.channel.index == index)
+    }
+
     pub fn playback(&self) -> &SweepPlayback {
         &self.playback
+    }
+}
+
+fn validate_lengths(inputs: &[RecordedInput], expected: usize) -> Result<(), RecordingError> {
+    for input in inputs {
+        if input.samples.len() != expected {
+            return Err(RecordingError::InputLength {
+                index: input.channel.index,
+                expected,
+                actual: input.samples.len(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Aligned channels collected on one input stream's clock without playback.
+#[derive(Debug)]
+pub struct InputRecording {
+    host: String,
+    device: String,
+    stream: StreamInfo,
+    inputs: Vec<RecordedInput>,
+}
+
+impl InputRecording {
+    pub fn new(
+        host: String,
+        device: String,
+        stream: StreamInfo,
+        inputs: Vec<RecordedInput>,
+    ) -> Result<Self, RecordingError> {
+        let index = RequiredChannels::highest_input(inputs.iter().map(|i| &i.channel))?;
+        if index >= stream.channels {
+            return Err(ConfigurationError::Channel {
+                direction: "input",
+                index,
+                channels: stream.channels,
+            }
+            .into());
+        }
+        let frames = inputs[0].samples.len();
+        if stream.rate_hz == 0 || frames == 0 {
+            return Err(RecordingError::EmptyInput);
+        }
+        validate_lengths(&inputs, frames)?;
+        Ok(Self {
+            host,
+            device,
+            stream,
+            inputs,
+        })
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn device(&self) -> &str {
+        &self.device
+    }
+
+    pub fn stream(&self) -> &StreamInfo {
+        &self.stream
+    }
+
+    pub fn inputs(&self) -> &[RecordedInput] {
+        &self.inputs
     }
 }

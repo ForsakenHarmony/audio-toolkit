@@ -7,7 +7,7 @@ pub struct Report {
     pub details: String,
 }
 
-impl SweepItem {
+impl SweepItem<'_> {
     pub fn analysis_report(&self, name: &str) -> Option<Report> {
         let error = self.error()?;
         let config = self.recording.config();

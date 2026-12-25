@@ -77,7 +77,7 @@ pub enum AnalysisError {
 
 /// Use the generated sweep as the reference. Any recorded input can supply
 /// the response, including an electrical loopback used to check the interface.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SweepAnalysis {
     /// Device channel index, independent of recording order.
     pub response_input_index: u16,
@@ -85,6 +85,9 @@ pub struct SweepAnalysis {
 }
 
 impl SweepAnalysis {
+    /// Increment when the same settings and samples produce a different analysis.
+    pub const VERSION: u32 = 1;
+
     pub fn new(response_input_index: u16) -> Self {
         Self {
             response_input_index,

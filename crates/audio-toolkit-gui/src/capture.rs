@@ -12,6 +12,10 @@ use audio_toolkit_cpal::devices::{Host, Route};
 use audio_toolkit_measurement::{
     CaptureControl, CaptureError, CaptureProgress, Progress, RecordedInput, SweepRecording,
 };
+pub use audio_toolkit_project::Analysis;
+use audio_toolkit_project::{
+    AnalysisJob, AnalysisOutcome, MeasurementId, ProjectData, Recording, SweepResult,
+};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -97,51 +101,57 @@ pub struct Project {
     #[cfg(test)]
     pub next_input: FakeInput,
     state: State,
-    sweeps: Vec<SweepItem>,
-    next_id: usize,
+    data: ProjectData,
+    sweeps: Vec<SweepRow>,
     selected_ids: Vec<usize>,
     history: history::History,
     folders: folders::Folders,
     selection: Option<usize>,
 }
 
-pub struct SweepItem {
+pub struct SweepRow {
     pub id: usize,
     pub folder: FolderId,
-    pub name: Option<String>,
-    pub recording: Arc<SweepRecording>,
-    pub analysis: Analysis,
     pub color: u32,
     pub hidden: bool,
 }
 
-pub enum Analysis {
-    Pending,
-    Complete(Arc<Measurement>),
-    Failed(AnalysisError),
+#[derive(Clone, Copy)]
+pub struct SweepItem<'a> {
+    row: &'a SweepRow,
+    pub name: &'a Option<String>,
+    pub recording: &'a Arc<SweepRecording>,
+    sweep: &'a SweepResult,
 }
 
-impl SweepItem {
-    pub fn measurement(&self) -> Option<&Arc<Measurement>> {
-        match &self.analysis {
-            Analysis::Complete(m) if !m.impulse().is_empty() => Some(m),
-            _ => None,
-        }
+impl std::ops::Deref for SweepItem<'_> {
+    type Target = SweepRow;
+    fn deref(&self) -> &SweepRow {
+        self.row
+    }
+}
+
+impl<'a> SweepItem<'a> {
+    pub fn analysis(&self) -> &'a Analysis {
+        &self.sweep.analysis
     }
 
-    pub fn input(&self) -> &RecordedInput {
-        &self.recording.inputs()[0]
+    pub fn measurement(&self) -> Option<&'a Arc<Measurement>> {
+        self.sweep.result().filter(|m| !m.impulse().is_empty())
+    }
+
+    pub fn input(&self) -> &'a RecordedInput {
+        self.recording
+            .input(self.sweep.settings.response_input_index)
+            .unwrap()
     }
 
     pub fn can_retry(&self) -> bool {
-        // A retry uses the normal analysis budget. Only a stricter previous
-        // budget can change the outcome for these same samples.
-        matches!(self.analysis, Analysis::Failed(AnalysisError::FftLimit { required })
-            if required <= SweepAnalysis::new(self.input().channel.index).max_fft_points)
+        self.sweep.can_retry()
     }
 
-    pub fn error(&self) -> Option<&AnalysisError> {
-        match &self.analysis {
+    pub fn error(&self) -> Option<&'a AnalysisError> {
+        match self.analysis() {
             Analysis::Failed(error) => Some(error),
             _ => None,
         }
@@ -173,7 +183,7 @@ enum State {
     #[default]
     Idle,
     Capturing(CaptureControl),
-    Analyzing(usize),
+    Analyzing,
     Cancelled,
     Failed(Report),
 }
@@ -183,7 +193,7 @@ impl Project {
         self.sweeps.is_empty() && self.folders().len() == 1
     }
 
-    pub fn sweeps(&self) -> &[SweepItem] {
+    pub fn sweeps(&self) -> &[SweepRow] {
         &self.sweeps
     }
 
@@ -191,11 +201,18 @@ impl Project {
         self.sweeps.binary_search_by_key(&id, |item| item.id).ok()
     }
 
-    pub fn sweep(&self, id: usize) -> &SweepItem {
-        &self.sweeps[self.position(id).unwrap()]
+    pub fn sweep(&self, id: usize) -> SweepItem<'_> {
+        let row = &self.sweeps[self.position(id).unwrap()];
+        let key = MeasurementId(id);
+        SweepItem {
+            row,
+            name: &self.data.measurement(key).unwrap().name,
+            recording: self.data.sweep_audio(key).unwrap(),
+            sweep: self.data.sweep(key).unwrap(),
+        }
     }
 
-    fn sweep_mut(&mut self, id: usize) -> &mut SweepItem {
+    fn sweep_mut(&mut self, id: usize) -> &mut SweepRow {
         let pos = self.position(id).unwrap();
         &mut self.sweeps[pos]
     }
@@ -244,7 +261,7 @@ impl Project {
         self.selection
     }
 
-    pub fn selected(&self) -> Option<&SweepItem> {
+    pub fn selected(&self) -> Option<SweepItem<'_>> {
         self.selection.map(|index| self.sweep(index))
     }
 
@@ -258,13 +275,13 @@ impl Project {
             if item.hidden {
                 return None;
             }
-            Some((item.id, item.color, item.measurement()?))
+            Some((item.id, item.color, self.sweep(item.id).measurement()?))
         })
     }
 
     pub fn toggle_visibility(&mut self, index: usize) {
-        let item = self.sweep_mut(index);
-        if item.measurement().is_some() {
+        if self.sweep(index).measurement().is_some() {
+            let item = self.sweep_mut(index);
             item.hidden = !item.hidden;
         }
     }
@@ -281,9 +298,8 @@ impl Project {
     pub fn toggle_group(&mut self, ids: &[usize]) {
         if let Some(hide) = self.group_visibility(ids) {
             for &id in ids {
-                let item = self.sweep_mut(id);
-                if item.measurement().is_some() {
-                    item.hidden = hide;
+                if self.sweep(id).measurement().is_some() {
+                    self.sweep_mut(id).hidden = hide;
                 }
             }
         }
@@ -319,7 +335,7 @@ impl Project {
     }
 
     pub fn busy(&self) -> bool {
-        matches!(self.state, State::Capturing(_) | State::Analyzing(_))
+        matches!(self.state, State::Capturing(_) | State::Analyzing)
     }
 
     pub fn status(&self) -> String {
@@ -332,7 +348,7 @@ impl Project {
                 },
             },
             State::Capturing(control) => return capture_status(control.progress()),
-            State::Analyzing(_) => "Analyzing",
+            State::Analyzing => "Analyzing",
             State::Cancelled => "Cancelled",
             State::Failed(report) => return format!("Failed · {}", report.summary),
         }
@@ -408,11 +424,27 @@ impl Project {
     pub fn captured(
         &mut self,
         result: Result<Arc<SweepRecording>, Failure>,
-    ) -> Option<Arc<SweepRecording>> {
+    ) -> Option<AnalysisJob> {
+        self.captured_with_budget(result, None)
+    }
+
+    fn captured_with_budget(
+        &mut self,
+        result: Result<Arc<SweepRecording>, Failure>,
+        max_fft_points: Option<usize>,
+    ) -> Option<AnalysisJob> {
         match result {
             Ok(recording) => {
-                let index = self.next_id;
-                self.next_id += 1;
+                let mut settings = SweepAnalysis::new(recording.inputs()[0].channel.index);
+                if let Some(limit) = max_fft_points {
+                    settings.max_fft_points = limit;
+                }
+                let source = self.data.add_recording(Recording::Sweep(recording));
+                let id = self
+                    .data
+                    .add_sweep(source, settings)
+                    .expect("captured input");
+                let index = id.0;
                 // Every sweep has a visible swatch, including failed analyses.
                 let color = audio_toolkit_theme::palette::distinct_color(
                     self.sweeps
@@ -420,18 +452,15 @@ impl Project {
                         .map(|item| (item.color, true))
                         .chain(self.deleted_colors()),
                 );
-                self.sweeps.push(SweepItem {
+                self.sweeps.push(SweepRow {
                     id: index,
                     folder: FolderId::DEFAULT,
-                    name: None,
-                    recording: recording.clone(),
-                    analysis: Analysis::Pending,
                     color,
                     hidden: false,
                 });
                 self.select_many(index, vec![index]);
-                self.state = State::Analyzing(index);
-                Some(recording)
+                self.state = State::Analyzing;
+                Some(self.data.analysis(id).unwrap())
             }
             Err(error) => {
                 self.state = match error {
@@ -446,38 +475,24 @@ impl Project {
         }
     }
 
-    pub fn retry(&mut self) -> Option<Arc<SweepRecording>> {
+    pub fn retry(&mut self) -> Option<AnalysisJob> {
         if self.busy() {
             return None;
         }
         let index = self.selection?;
-        let item = self.sweep_mut(index);
-        if !item.can_retry() {
-            return None;
-        }
+        let id = MeasurementId(index);
+        self.data.retry(id).ok()?;
         // Solo may have hidden this recording before it had a trace or eye.
-        item.hidden = false;
-        item.analysis = Analysis::Pending;
-        let recording = item.recording.clone();
-        self.state = State::Analyzing(index);
-        Some(recording)
+        self.sweep_mut(index).hidden = false;
+        self.state = State::Analyzing;
+        Some(self.data.analysis(id).unwrap())
     }
 
-    pub fn analyzed(&mut self, result: Result<Measurement, AnalysisError>) {
-        // A selection change while the worker runs must not redirect its result.
-        let State::Analyzing(index) = self.state else {
-            return;
-        };
-        self.sweep_mut(index).analysis = match result {
-            Ok(measurement) => Analysis::Complete(Arc::new(measurement)),
-            Err(error) => Analysis::Failed(error),
-        };
-        self.state = State::Idle;
+    pub fn analyzed(&mut self, outcome: AnalysisOutcome) {
+        if matches!(self.state, State::Analyzing) && self.data.finish(outcome).is_ok() {
+            self.state = State::Idle;
+        }
     }
-}
-
-pub fn analyze(recording: &Arc<SweepRecording>) -> Result<Measurement, AnalysisError> {
-    SweepAnalysis::new(recording.inputs()[0].channel.index).analyze(recording)
 }
 
 pub fn capture_status(progress: Progress) -> String {

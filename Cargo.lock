@@ -625,6 +625,7 @@ dependencies = [
  "audio-toolkit-cpal",
  "audio-toolkit-measurement",
  "audio-toolkit-plots",
+ "audio-toolkit-project",
  "audio-toolkit-shell",
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
@@ -648,6 +649,16 @@ dependencies = [
  "audio-toolkit-theme",
  "audio-toolkit-ui",
  "gpui-fast",
+]
+
+[[package]]
+name = "audio-toolkit-project"
+version = "0.1.0"
+dependencies = [
+ "audio-toolkit-analysis",
+ "audio-toolkit-measurement",
+ "indexmap",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
