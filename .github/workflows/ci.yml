@@ -50,6 +50,14 @@ jobs:
             mkdir target
             sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0755" tmpfs target
           fi
+      # Restore Rust artifacts while the runner fetches and installs Ubuntu packages.
+      - uses: *rust-cache
+        id: rust_cache
+        background: true
+        with:
+          key: ${{ matrix.part == 'project' && 'gui' || matrix.part }}
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part != 'project' }}
       - id: image
         if: matrix.part != 'analysis'
         run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
@@ -58,16 +66,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/apt/*.deb
           key: apt-${{ steps.image.outputs.version }}-${{ hashFiles('scripts/ci-linux-deps.sh') }}
-      # Let dpkg start while the Rust cache downloads, before extraction competes for disk I/O.
-      - parallel:
-          - name: Install Linux dependencies
-            if: matrix.part != 'analysis'
-            run: bash scripts/ci-linux-deps.sh
-          - uses: *rust-cache
-            with:
-              key: ${{ matrix.part == 'project' && 'gui' || matrix.part }}
-              cache-bin: false
-              save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part != 'project' }}
+      - name: Install Linux dependencies
+        if: matrix.part != 'analysis'
+        run: bash scripts/ci-linux-deps.sh
+      - wait: rust_cache
       - name: Check formatting and headless dependencies
         if: matrix.part == 'analysis'
         shell: bash
