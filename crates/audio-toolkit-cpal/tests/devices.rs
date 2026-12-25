@@ -1,6 +1,8 @@
 use audio_toolkit_cpal::devices::{channel_count, Capabilities, Device, Host, RouteError};
 use audio_toolkit_measurement::RequiredChannels;
-use cpal::{InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
+use cpal::{
+    ErrorKind, InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange,
+};
 
 fn stereo() -> SupportedStreamConfigRange {
     SupportedStreamConfigRange::new(
@@ -100,6 +102,48 @@ fn split(host: &str, input: &str, output: &str) -> Host {
     speakers.input = Ok(vec![]);
 
     Host::new(host, vec![mic, speakers])
+}
+
+#[test]
+fn busy_alsa_directions_remain_listed_but_require_a_successful_probe_to_route() {
+    let input = "hw:CARD=1,DEV=0";
+    let output = "hw:CARD=1,DEV=2";
+    let mut host = split("ALSA", input, output);
+    host.devices[0].input = Err(ErrorKind::DeviceBusy.into());
+    host.devices[1].output = Err(ErrorKind::DeviceBusy.into());
+
+    assert!(host.devices[0].has_input());
+    assert!(!host.devices[0].has_output());
+    assert!(!host.devices[1].has_input());
+    assert!(host.devices[1].has_output());
+    assert_eq!(channel_count(&host.devices[0].input, 48_000), 0);
+    assert!(matches!(
+        host.route(input, output, 48_000, CHANNELS),
+        Err(RouteError::Capabilities("Input", _))
+    ));
+
+    host.devices[0].input = Ok(vec![stereo()]);
+    assert!(matches!(
+        host.route(input, output, 48_000, CHANNELS),
+        Err(RouteError::Capabilities("Output", _))
+    ));
+
+    host.devices[1].output = Ok(vec![stereo()]);
+    assert!(host.route(input, output, 48_000, CHANNELS).is_ok());
+}
+
+#[test]
+fn a_failed_query_alone_does_not_establish_a_device_direction() {
+    let mut pcm = device("hw:CARD=1,DEV=2");
+    pcm.input = Err(ErrorKind::UnsupportedOperation.into());
+    pcm.output = Err(ErrorKind::PermissionDenied.into());
+    assert!(!pcm.has_input());
+    assert!(!pcm.has_output());
+
+    let mut plugin = device("default");
+    plugin.alsa = None;
+    plugin.output = Err(ErrorKind::DeviceBusy.into());
+    assert!(!plugin.has_output());
 }
 
 #[test]
@@ -211,7 +255,7 @@ fn missing_capabilities_block_either_direction() {
     for direction in ["Input", "Output"] {
         for missing in [
             Ok(vec![]),
-            Err("Device busy".into()),
+            Err(ErrorKind::DeviceBusy.into()),
             Ok(vec![layout(2, 48_000, SupportedBufferSize::Unknown)]),
             Ok(vec![layout(
                 2,
@@ -398,14 +442,67 @@ fn pipewire_names_alone_never_authorize_a_pair_or_sink_monitor() {
     }
 }
 
-#[test]
-fn experimental_pipewire_requires_a_source_and_sink_on_one_direct_card() {
+fn pipewire_pair() -> Host {
     use audio_toolkit_cpal::devices::{DeviceDirection, PipeWireNode};
     let mut host = split("PipeWire", "source", "sink");
     host.devices[0].pipewire =
         PipeWireNode::new(DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0");
     host.devices[1].pipewire =
         PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,1");
+    host
+}
+
+#[test]
+fn pipewire_can_pair_a_card_only_sink_with_an_explicit_source_on_that_card() {
+    use audio_toolkit_cpal::devices::{DeviceDirection, PipeWireNode};
+    let mut host = pipewire_pair();
+    let sink = |address| PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", address);
+    host.devices[1].pipewire = sink("hw:2");
+
+    let route = host.route("source", "sink", 48_000, CHANNELS).unwrap();
+    assert_eq!(route.config.output_device, "sink");
+
+    host.devices[1].pipewire = sink("hw:2,0");
+    assert_ne!(
+        route,
+        host.route("source", "sink", 48_000, CHANNELS).unwrap()
+    );
+    host.devices[1].pipewire = sink("hw:3");
+    assert_eq!(
+        host.route("source", "sink", 48_000, CHANNELS),
+        Err(RouteError::DifferentInterfaces)
+    );
+
+    for invalid in [
+        "hw:", "hw:,0", "hw:2,", "hw:02", "hw:2,01", "hw:2,0,1", "front:2",
+    ] {
+        assert!(sink(invalid).is_none(), "{invalid}");
+    }
+}
+
+#[test]
+fn an_identified_pipewire_sink_with_unavailable_formats_is_only_listed_for_output() {
+    let mut host = pipewire_pair();
+    for device in &mut host.devices {
+        device.alsa = None;
+    }
+    let sink = &mut host.devices[1];
+    sink.input = Err(ErrorKind::UnsupportedConfig.into());
+    sink.output = Err(ErrorKind::UnsupportedConfig.into());
+
+    assert!(sink.has_output());
+    assert!(!sink.has_input());
+    assert_eq!(channel_count(&sink.output, 48_000), 0);
+    assert!(matches!(
+        host.route("source", "sink", 48_000, CHANNELS),
+        Err(RouteError::Capabilities("Output", _))
+    ));
+}
+
+#[test]
+fn experimental_pipewire_requires_a_source_and_sink_on_one_direct_card() {
+    use audio_toolkit_cpal::devices::{DeviceDirection, PipeWireNode};
+    let mut host = pipewire_pair();
 
     let route = host.route("source", "sink", 48_000, CHANNELS).unwrap();
 
@@ -459,7 +556,7 @@ fn experimental_pipewire_requires_a_source_and_sink_on_one_direct_card() {
 }
 
 #[test]
-fn alsa_requires_a_known_connection_for_both_directions() {
+fn alsa_requires_a_known_card_registration_for_both_directions() {
     let input = "hw:CARD=1,DEV=0";
     let output = "hw:CARD=1,DEV=2";
     let mut host = split("ALSA", input, output);

@@ -6,7 +6,7 @@ use cpal::{
 };
 use futures_channel::oneshot;
 
-use super::{alsa::Connections, alsa_card, Capabilities, Device, Host};
+use super::{alsa::CardRegistrations, alsa_card, Capabilities, Device, Host};
 
 /// Return a snapshot without running any driver calls on the caller's executor.
 /// Dropping the future stops waiting, but cannot interrupt a driver call.
@@ -40,14 +40,15 @@ async fn on_worker(query: impl FnOnce() -> Vec<Host> + Send + 'static) -> io::Re
 
 fn scan(id: HostId) -> Host {
     let mut snapshot = Host::new(id.name(), Vec::new());
-    let connections = matches!(id.name(), "ALSA" | "PipeWire").then(Connections::before_scan);
+    let registrations =
+        matches!(id.name(), "ALSA" | "PipeWire").then(CardRegistrations::before_scan);
     match cpal::host_from_id(id).and_then(|host| host.devices()) {
         Err(error) => snapshot
             .warnings
             .push(format!("Cannot list {} devices: {error}", id.name())),
         Ok(devices) => {
             for device in devices {
-                match describe(&device, connections.as_ref()) {
+                match describe(&device, registrations.as_ref()) {
                     Ok(device) => snapshot.devices.push(device),
                     Err(error) => snapshot.warnings.push(error),
                 }
@@ -57,7 +58,10 @@ fn scan(id: HostId) -> Host {
     snapshot
 }
 
-fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<Device, String> {
+fn describe(
+    device: &cpal::Device,
+    registrations: Option<&CardRegistrations>,
+) -> Result<Device, String> {
     let id = device
         .id()
         .map_err(|e| format!("Cannot identify device: {e}"))?;
@@ -66,14 +70,14 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
         .map_err(|e| format!("Cannot describe {id}: {e}"))?;
 
     let (input, output) = probe(id.host().name(), id.id(), || {
-        let input = input_layouts(device, description.direction()).map_err(|e| e.to_string());
-        let output = output_layouts(device, description.direction()).map_err(|e| e.to_string());
+        let input = input_layouts(device, description.direction());
+        let output = output_layouts(device, description.direction());
         (input, output)
     });
 
     let device = Device::from_description(&id, &description, input, output);
-    if connections.is_some_and(|before| match device.pipewire {
-        Some(node) => !before.matches_card(&node.card(), device.alsa),
+    if registrations.is_some_and(|before| match &device.pipewire {
+        Some(node) => !before.matches_card(&node.card_id, device.alsa),
         None => !before.matches(&device.id, device.alsa),
     }) {
         return Err(format!(
@@ -82,8 +86,6 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
     }
     Ok(device)
 }
-
-type Layouts = Result<Vec<cpal::SupportedStreamConfigRange>, cpal::Error>;
 
 // CPAL 0.18.2 lists exact rates, including PipeWire graph rates and
 // WASAPI playback rates that could require conversion. Intersect those
@@ -102,7 +104,7 @@ pub(super) fn reported_rate_layouts(
 fn pipewire_layouts(
     rate: u32,
     layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
-) -> Layouts {
+) -> Capabilities {
     // CPAL can report zero for both the node and its sole layout when
     // neither the node nor the server supplies a rate.
     if rate == 0 {
@@ -139,7 +141,7 @@ fn pipewire_layouts(
     ))
 }
 
-pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
+pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Capabilities {
     // A WASAPI render device may allow loopback recording. Only query its
     // playback formats, even if a future CPAL release exposes loopback formats.
     match direction {
@@ -155,7 +157,7 @@ pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -
     }
 }
 
-pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
+pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Capabilities {
     match direction {
         DeviceDirection::Input => Ok(Vec::new()),
         #[cfg(target_os = "linux")]
@@ -187,7 +189,10 @@ fn probe(
     // CPAL opens a PCM to query formats. Some plugins leak descriptors on
     // failed opens and can prevent later hardware access in this process.
     if host == "ALSA" && alsa_card(id).is_err() {
-        let skipped = Err("Choose direct ALSA hardware (hw)".into());
+        let skipped = Err(cpal::Error::with_message(
+            cpal::ErrorKind::UnsupportedOperation,
+            "Choose direct ALSA hardware (hw)",
+        ));
         return (skipped.clone(), skipped);
     }
     query()

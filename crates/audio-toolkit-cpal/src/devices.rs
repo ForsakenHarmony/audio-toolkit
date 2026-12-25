@@ -6,7 +6,7 @@ mod discovery;
 mod pipewire;
 mod wasapi;
 pub(crate) use alsa::card_dir;
-pub use alsa::AlsaConnection;
+pub use alsa::AlsaCardRegistration;
 pub use discovery::discover;
 pub(crate) use discovery::{host_ids, input_layouts, output_layouts};
 pub use pipewire::PipeWireNode;
@@ -14,13 +14,14 @@ pub use wasapi::WasapiEndpoint;
 
 use cpal::SupportedStreamConfig;
 pub use cpal::{
-    DeviceDirection, InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange,
+    DeviceDirection, ErrorKind, InterfaceType, SampleFormat, SupportedBufferSize,
+    SupportedStreamConfigRange,
 };
 use thiserror::Error;
 
 use audio_toolkit_measurement::{DuplexConfig, RequiredChannels};
 
-pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, String>;
+pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, cpal::Error>;
 
 #[derive(Debug)]
 pub struct Device {
@@ -29,12 +30,35 @@ pub struct Device {
     pub interface: InterfaceType,
     pub pipewire: Option<PipeWireNode>,
     pub wasapi: Option<WasapiEndpoint>,
-    pub alsa: Option<AlsaConnection>,
+    pub alsa: Option<AlsaCardRegistration>,
     pub input: Capabilities,
     pub output: Capabilities,
 }
 
 impl Device {
+    /// A listed input can still be unavailable. Check the route before capture.
+    pub fn has_input(&self) -> bool {
+        self.listed(&self.input, pipewire::Role::Source)
+    }
+
+    /// A listed output can still be unavailable. Check the route before capture.
+    pub fn has_output(&self) -> bool {
+        self.listed(&self.output, pipewire::Role::Sink)
+    }
+
+    fn listed(&self, caps: &Capabilities, role: pipewire::Role) -> bool {
+        match caps {
+            Ok(ranges) => !ranges.is_empty(),
+            // PipeWire identifies a physical node's role independently of its
+            // reported formats. A busy ALSA PCM also identifies a direction,
+            // but other open errors can mean the direction does not exist.
+            Err(error) => match &self.pipewire {
+                Some(node) => node.allows(role),
+                None => self.alsa.is_some() && error.kind() == ErrorKind::DeviceBusy,
+            },
+        }
+    }
+
     pub(crate) fn from_description(
         id: &cpal::DeviceId,
         description: &cpal::DeviceDescription,
@@ -44,7 +68,7 @@ impl Device {
         let pipewire = PipeWireNode::identify(id, description);
         // Keep monitor channels and software nodes out of device pickers.
         let (input, output) = if id.host().name() == "PipeWire" {
-            let allowed = |role| pipewire.is_some_and(|node| node.allows(role));
+            let allowed = |role| pipewire.as_ref().is_some_and(|node| node.allows(role));
             (
                 if allowed(pipewire::Role::Source) {
                     input
@@ -61,16 +85,18 @@ impl Device {
             (input, output)
         };
         Self {
-            pipewire,
             id: id.id().to_owned(),
             name: description.name().to_owned(),
             interface: description.interface_type(),
             wasapi: wasapi::identify(id, description.direction()),
             alsa: if id.host().name() == "ALSA" {
-                AlsaConnection::identify(id.id())
+                AlsaCardRegistration::identify(id.id())
             } else {
-                pipewire.and_then(|node| AlsaConnection::for_card(&node.card()))
+                pipewire
+                    .as_ref()
+                    .and_then(|node| AlsaCardRegistration::for_card(&node.card_index.to_string()))
             },
+            pipewire,
             input,
             output,
         }
@@ -88,7 +114,7 @@ pub struct Host {
 pub struct Route {
     pipewire: Option<pipewire::Pair>,
     wasapi: Option<wasapi::Interface>,
-    pub(crate) alsa: Option<AlsaConnection>,
+    pub(crate) alsa: Option<AlsaCardRegistration>,
     pub config: DuplexConfig,
     pub channels: RequiredChannels,
     pub input: SupportedStreamConfig,
@@ -266,7 +292,7 @@ fn select(
 ) -> Result<SupportedStreamConfig, RouteError> {
     let ranges = caps
         .as_ref()
-        .map_err(|e| RouteError::Capabilities(direction, e.clone()))?;
+        .map_err(|e| RouteError::Capabilities(direction, e.to_string()))?;
     if !ranges.iter().any(pcm) {
         return Err(RouteError::Capabilities(direction, "no PCM layouts".into()));
     }

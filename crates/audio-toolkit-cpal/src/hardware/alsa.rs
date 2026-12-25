@@ -1,12 +1,12 @@
 //! CPAL 0.18 can choose a non-native PCM byte order without reporting it.
 //! Read Linux's metadata for the streams CPAL prepared, before calling play.
 use super::{Failure, Route};
-use crate::devices::{card_dir, AlsaConnection};
+use crate::devices::{card_dir, AlsaCardRegistration};
 use cpal::{SampleFormat, SupportedStreamConfig};
 use std::{fs, path::Path};
 
 pub(super) fn verify(route: &Route) -> Result<(), Failure> {
-    if AlsaConnection::identify(&route.config.input_device) != route.alsa {
+    if AlsaCardRegistration::identify(&route.config.input_device) != route.alsa {
         return Err(Failure::RouteChanged);
     }
     let owner =

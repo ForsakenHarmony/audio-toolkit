@@ -1,4 +1,4 @@
-use audio_toolkit_cpal::devices::{Capabilities, Device, Host, RouteError};
+use audio_toolkit_cpal::devices::{Device, Host, RouteError};
 use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_ui::{field, switch, Form};
 use gpui::{div, prelude::*, rgb, Context, Div};
@@ -21,11 +21,10 @@ impl Direction {
     }
 
     fn supports(self, device: &Device) -> bool {
-        let available = |caps: &Capabilities| caps.as_ref().is_ok_and(|ranges| !ranges.is_empty());
         match self {
-            Self::Shared => available(&device.input) && available(&device.output),
-            Self::Input => available(&device.input),
-            Self::Output => available(&device.output),
+            Self::Shared => device.has_input() && device.has_output(),
+            Self::Input => device.has_input(),
+            Self::Output => device.has_output(),
         }
     }
 }

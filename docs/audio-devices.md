@@ -18,6 +18,8 @@ An unavailable pairing still lets you select each device’s channels at the pro
 
 Use **Rescan** after connecting or removing hardware. The current list stays visible until the scan finishes. Audio Toolkit then clears hardware device and channel choices and keeps the project rate. Device IDs identify entries in this scan and can change between launches. Discovery queries capabilities only. On ALSA, CPAL briefly opens direct hardware PCMs to query their parameters. Audio Toolkit lists other entries without probing them because some plugins can leak file descriptors on a failed open and block later hardware access. Discovery builds no streams and plays no audio.
 
+If a direct ALSA device is busy during discovery, you can still select it in **Audio setup**. The affected direction has no channels until Audio Toolkit can read its formats. Stop other audio using the device, choose **Rescan**, then select the device again. If PipeWire manages the interface, you can also try the [native PipeWire host](#native-pipewire-on-linux).
+
 Discovery runs on a dedicated thread. The workspace receives device metadata only. If a driver stops responding, **Rescan** stays disabled until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep. Closing the workspace does not wait for the driver.
 
 ## Native PipeWire on Linux
@@ -37,7 +39,9 @@ In [Pro Audio mode](https://docs.pipewire.org/page_man_pipewire-props_7.html), P
 
 ### What the app checks
 
-[CPAL’s device implementation](https://docs.rs/crate/cpal/0.18.2/source/src/host/pipewire/device.rs) identifies nodes by name. Audio Toolkit requires unique IDs and ALSA source and sink factories with direct numeric `hw:card,device` paths on the same card. Defaults, sink monitors and nodes without that evidence cannot qualify. Some hardware profiles omit these properties. Conflicting known interface types also block capture. Even matching paths cannot establish physical identity or the active profile.
+[CPAL’s device implementation](https://docs.rs/crate/cpal/0.18.2/source/src/host/pipewire/device.rs) identifies nodes by name. Audio Toolkit requires unique IDs and ALSA source and sink factories with direct `hw:` paths on the same card. Defaults, sink monitors and nodes without that evidence cannot qualify. Some hardware profiles omit these properties. Conflicting known interface types also block capture. Even matching paths cannot establish physical identity or the active profile.
+
+A PipeWire path can specify a card alone or include a PCM device number. For example, `hw:2` uses the [configured ALSA device](https://github.com/alsa-project/alsa-lib/blob/master/src/conf/alsa.conf#L158-L197) on card 2, while `hw:2,0` explicitly names device 0. For a symbolic ID such as `hw:Studio_1`, Audio Toolkit needs the corresponding link under `/proc/asound` to resolve the card number. It checks the original path and the resolved card again before capture. A change to the configured default behind an unchanged path may go undetected.
 
 Before opening streams, the app checks both IDs, reported interface types, PCM paths, channel selections, formats, project rate and buffer bounds against the confirmed route. When local ALSA control metadata is visible, the app also checks the card registration for replacement. Without that metadata, a reused card number and node name can hide a reconnect. A profile change may also reuse them.
 

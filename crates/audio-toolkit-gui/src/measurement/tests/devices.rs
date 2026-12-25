@@ -555,6 +555,35 @@ fn hiding_capture_keeps_device_setup_available_without_channel_controls() {
 }
 
 #[test]
+fn busy_alsa_output_keeps_the_shared_device_visible_without_enabling_capture() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+        for id in [
+            "audio-host",
+            "audio-host-option-4",
+            "shared-device",
+            "shared-device-option-1",
+        ] {
+            click(&mut ui, id);
+        }
+
+        ui.simulate_keystrokes("escape");
+        assert!(ui.debug_bounds("input").is_some());
+        assert!(ui.debug_bounds("output").is_none());
+        assert!(ui.debug_bounds("route-unavailable").is_some());
+        click(&mut ui, "capture-sweep");
+        cx.read(|cx| {
+            let view = window.read(cx).unwrap();
+            assert_eq!(view.device_name(), "Analog");
+            assert_eq!(view.project.status(), "Idle");
+        });
+    }
+}
+
+#[test]
 fn audio_setup_explains_unverified_devices_until_rescan() {
     for (width, height) in [(1000., 610.), (1440., 900.)] {
         let (cx, window, mut ui) = setup();
