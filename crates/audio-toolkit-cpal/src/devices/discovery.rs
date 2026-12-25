@@ -66,8 +66,8 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
         .map_err(|e| format!("Cannot describe {id}: {e}"))?;
 
     let (input, output) = probe(id.host().name(), id.id(), || {
-        let input = input_layouts(device, description.direction()).map_err(|e| e.to_string());
-        let output = output_layouts(device, description.direction()).map_err(|e| e.to_string());
+        let input = input_layouts(device, description.direction());
+        let output = output_layouts(device, description.direction());
         (input, output)
     });
 
@@ -82,8 +82,6 @@ fn describe(device: &cpal::Device, connections: Option<&Connections>) -> Result<
     }
     Ok(device)
 }
-
-type Layouts = Result<Vec<cpal::SupportedStreamConfigRange>, cpal::Error>;
 
 // CPAL 0.18.2 lists exact rates, including PipeWire graph rates and
 // WASAPI playback rates that could require conversion. Intersect those
@@ -102,7 +100,7 @@ pub(super) fn reported_rate_layouts(
 fn pipewire_layouts(
     rate: u32,
     layouts: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
-) -> Layouts {
+) -> Capabilities {
     // CPAL can report zero for both the node and its sole layout when
     // neither the node nor the server supplies a rate.
     if rate == 0 {
@@ -139,7 +137,7 @@ fn pipewire_layouts(
     ))
 }
 
-pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
+pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -> Capabilities {
     // A WASAPI render device may allow loopback recording. Only query its
     // playback formats, even if a future CPAL release exposes loopback formats.
     match direction {
@@ -155,7 +153,7 @@ pub(crate) fn input_layouts(device: &cpal::Device, direction: DeviceDirection) -
     }
 }
 
-pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Layouts {
+pub(crate) fn output_layouts(device: &cpal::Device, direction: DeviceDirection) -> Capabilities {
     match direction {
         DeviceDirection::Input => Ok(Vec::new()),
         #[cfg(target_os = "linux")]
@@ -187,7 +185,10 @@ fn probe(
     // CPAL opens a PCM to query formats. Some plugins leak descriptors on
     // failed opens and can prevent later hardware access in this process.
     if host == "ALSA" && alsa_card(id).is_err() {
-        let skipped = Err("Choose direct ALSA hardware (hw)".into());
+        let skipped = Err(cpal::Error::with_message(
+            cpal::ErrorKind::UnsupportedOperation,
+            "Choose direct ALSA hardware (hw)",
+        ));
         return (skipped.clone(), skipped);
     }
     query()

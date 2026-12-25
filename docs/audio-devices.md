@@ -18,6 +18,8 @@ An unavailable pairing still lets you select each device’s channels at the pro
 
 Use **Rescan** after connecting or removing hardware. The current list stays visible until the scan finishes. Audio Toolkit then clears hardware device and channel choices and keeps the project rate. Device IDs identify entries in this scan and can change between launches. Discovery queries capabilities only. On ALSA, CPAL briefly opens direct hardware PCMs to query their parameters. Audio Toolkit lists other entries without probing them because some plugins can leak file descriptors on a failed open and block later hardware access. Discovery builds no streams and plays no audio.
 
+If a direct ALSA device is busy during discovery, you can still select it in **Audio setup**. The affected direction has no channels until Audio Toolkit can read its formats. Stop other audio using the device, choose **Rescan**, then select the device again. If PipeWire manages the interface, you can also try the [native PipeWire host](#native-pipewire-on-linux).
+
 Discovery runs on a dedicated thread. The workspace receives device metadata only. If a driver stops responding, **Rescan** stays disabled until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep. Closing the workspace does not wait for the driver.
 
 ## Native PipeWire on Linux

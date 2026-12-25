@@ -14,13 +14,14 @@ pub use wasapi::WasapiEndpoint;
 
 use cpal::SupportedStreamConfig;
 pub use cpal::{
-    DeviceDirection, InterfaceType, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange,
+    DeviceDirection, ErrorKind, InterfaceType, SampleFormat, SupportedBufferSize,
+    SupportedStreamConfigRange,
 };
 use thiserror::Error;
 
 use audio_toolkit_measurement::{DuplexConfig, RequiredChannels};
 
-pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, String>;
+pub type Capabilities = Result<Vec<SupportedStreamConfigRange>, cpal::Error>;
 
 #[derive(Debug)]
 pub struct Device {
@@ -35,6 +36,29 @@ pub struct Device {
 }
 
 impl Device {
+    /// A listed input can still be unavailable. Check the route before capture.
+    pub fn has_input(&self) -> bool {
+        self.listed(&self.input, pipewire::Role::Source)
+    }
+
+    /// A listed output can still be unavailable. Check the route before capture.
+    pub fn has_output(&self) -> bool {
+        self.listed(&self.output, pipewire::Role::Sink)
+    }
+
+    fn listed(&self, caps: &Capabilities, role: pipewire::Role) -> bool {
+        match caps {
+            Ok(ranges) => !ranges.is_empty(),
+            // PipeWire identifies a physical node's role independently of its
+            // reported formats. A busy ALSA PCM also identifies a direction,
+            // but other open errors can mean the direction does not exist.
+            Err(error) => match self.pipewire {
+                Some(node) => node.allows(role),
+                None => self.alsa.is_some() && error.kind() == ErrorKind::DeviceBusy,
+            },
+        }
+    }
+
     pub(crate) fn from_description(
         id: &cpal::DeviceId,
         description: &cpal::DeviceDescription,
@@ -266,7 +290,7 @@ fn select(
 ) -> Result<SupportedStreamConfig, RouteError> {
     let ranges = caps
         .as_ref()
-        .map_err(|e| RouteError::Capabilities(direction, e.clone()))?;
+        .map_err(|e| RouteError::Capabilities(direction, e.to_string()))?;
     if !ranges.iter().any(pcm) {
         return Err(RouteError::Capabilities(direction, "no PCM layouts".into()));
     }

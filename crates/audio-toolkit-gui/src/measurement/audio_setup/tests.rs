@@ -1,8 +1,8 @@
 use super::*;
 
 use audio_toolkit_cpal::devices::{
-    Device, DeviceDirection, InterfaceType, PipeWireNode, SampleFormat, SupportedBufferSize,
-    SupportedStreamConfigRange,
+    Device, DeviceDirection, ErrorKind, InterfaceType, PipeWireNode, SampleFormat,
+    SupportedBufferSize, SupportedStreamConfigRange,
 };
 
 fn layout(channels: u16, rate: u32) -> SupportedStreamConfigRange {
@@ -37,6 +37,10 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
     source.pipewire = PipeWireNode::new(DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0");
     let mut sink = device("USB playback", vec![], layouts);
     sink.pipewire = PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,0");
+    let mut analog = device("hw:CARD=1,DEV=0", vec![layout(2, 48_000)], vec![]);
+    analog.name = "Analog".into();
+    analog.alsa = Some(Default::default());
+    analog.output = Err(ErrorKind::DeviceBusy.into());
     Ok(vec![
         Host::new("CoreAudio", vec![usb]),
         Host::new(
@@ -47,5 +51,6 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
             ],
         ),
         Host::new("PipeWire", vec![source, sink]),
+        Host::new("ALSA", vec![analog]),
     ])
 }
