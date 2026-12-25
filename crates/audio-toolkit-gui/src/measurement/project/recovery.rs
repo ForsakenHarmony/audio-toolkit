@@ -15,12 +15,14 @@ impl MeasurementWorkspace {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (reason, short) = match error {
-            AnalysisError::Truncated => ("Increase tail and recapture", "Longer tail"),
-            AnalysisError::NonFinite => ("Invalid input samples", "Invalid input"),
-            AnalysisError::NonFinitePlayback => ("Invalid playback samples", "Playback"),
-            AnalysisError::MissingInput(_) => ("Input not recorded", "No input"),
-            AnalysisError::FftLimit { .. } => ("FFT limit", "FFT"),
+        let reason = match (compact, error) {
+            (true, AnalysisError::Truncated) => "Longer tail",
+            (true, AnalysisError::NonFinite) => "Invalid input",
+            (true, AnalysisError::NonFinitePlayback) => "Playback",
+            (true, AnalysisError::MissingInput(_)) => "No input",
+            (true, AnalysisError::FftLimit { .. }) => "FFT",
+            (false, AnalysisError::Truncated) => "Increase tail and recapture",
+            (false, _) => SweepItem::analysis_reason(error),
         };
         tree_row(false, true)
             .debug_selector(|| "sweep-recovery".into())
@@ -47,13 +49,7 @@ impl MeasurementWorkspace {
                 message: item.failure_message(error),
                 width: if compact { 36. } else { 63. },
             })
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .child(if compact { short } else { reason }),
-            )
+            .child(div().min_w_0().flex_1().truncate().child(reason))
             .when(item.can_retry(), |s| {
                 s.child(
                     button(

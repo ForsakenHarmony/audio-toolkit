@@ -84,6 +84,10 @@ enum Scenario {
     Stop,
     LatePlayback,
     StartFailure,
+    DescriptionFailed(&'static str),
+    InputLostDuringOpen,
+    InputLostDuringVerification,
+    BufferQueryFailed(DeviceDirection),
     StreamLost(DeviceDirection, cpal::ErrorKind),
 }
 
@@ -98,8 +102,20 @@ struct Driver<T> {
 
 struct Handle {
     start: RefCell<Option<Box<dyn FnOnce()>>>,
+    buffer_size: Box<dyn Fn() -> Result<u32, cpal::Error>>,
     closed: Rc<RefCell<Vec<Progress>>>,
     control: CaptureControl,
+}
+
+impl Handle {
+    fn idle(closed: Rc<RefCell<Vec<Progress>>>, control: CaptureControl) -> Self {
+        Self {
+            start: RefCell::new(None),
+            buffer_size: Box::new(|| Ok(256)),
+            closed,
+            control,
+        }
+    }
 }
 
 impl Drop for Handle {
@@ -125,7 +141,7 @@ impl StreamTrait for Handle {
         unreachable!()
     }
     fn buffer_size(&self) -> Result<u32, cpal::Error> {
-        Ok(256)
+        (self.buffer_size)()
     }
     fn now(&self) -> cpal::StreamInstant {
         unreachable!()
@@ -145,7 +161,15 @@ where
         required: RequiredChannels,
     ) -> Result<CpalStream, PrepareError<CpalError>> {
         let control = self.control.clone().unwrap();
+        if let Scenario::DescriptionFailed(id) = self.scenario {
+            let error = cpal::ErrorKind::DeviceNotAvailable.into();
+            return Err(PrepareError::Backend(CpalError {
+                configuration: describe_request(config, required),
+                failure: native::description_error(config, id, error),
+            }));
+        }
         let ready = Rc::new(RefCell::new(None));
+        let mut disconnect_input = None;
         let (host, backend) = if config.host == "PipeWire" {
             let host = pipewire_host();
             let route = host.route("source", "sink", RATE, STEREO).unwrap();
@@ -159,6 +183,22 @@ where
                 assert_eq!(layout.channels, 2);
                 assert_eq!(layout.buffer_size, BufferSize::Fixed(256));
                 let ready = ready.clone();
+                let idle = || Handle::idle(self.closed.clone(), control.clone());
+                if matches!(
+                    (&callbacks, self.scenario),
+                    (
+                        Callbacks::Input(_),
+                        Scenario::BufferQueryFailed(DeviceDirection::Input)
+                    ) | (
+                        Callbacks::Output(_),
+                        Scenario::BufferQueryFailed(DeviceDirection::Output)
+                    )
+                ) {
+                    let mut handle = idle();
+                    handle.buffer_size =
+                        Box::new(|| Err(cpal::ErrorKind::DeviceNotAvailable.into()));
+                    return Ok(handle);
+                }
                 let start: Box<dyn FnOnce()> = match callbacks {
                     Callbacks::Input(mut input) => {
                         assert_eq!(format, T::FORMAT);
@@ -166,12 +206,20 @@ where
                         let scenario = self.scenario;
                         let playback = self.playback.clone();
                         let control = control.clone();
+                        if matches!(scenario, Scenario::InputLostDuringOpen) {
+                            disconnect_input = Some(input.error_callback());
+                        }
                         if matches!(scenario, Scenario::StartFailure) {
-                            return Ok(Handle {
-                                start: RefCell::new(None),
-                                closed: self.closed.clone(),
-                                control,
+                            return Ok(idle());
+                        }
+                        if matches!(scenario, Scenario::InputLostDuringVerification) {
+                            let disconnect = input.error_callback();
+                            let mut handle = idle();
+                            handle.buffer_size = Box::new(move || {
+                                disconnect(cpal::ErrorKind::DeviceNotAvailable.into());
+                                Ok(512)
                             });
+                            return Ok(handle);
                         }
                         Box::new(move || {
                             let output = ready
@@ -190,11 +238,24 @@ where
                                 Scenario::LatePlayback => {
                                     input.capture(&[T::EQUILIBRIUM; FRAMES * 2], input_at(0))
                                 }
-                                Scenario::StartFailure => unreachable!(),
+                                Scenario::StartFailure
+                                | Scenario::DescriptionFailed(_)
+                                | Scenario::InputLostDuringOpen
+                                | Scenario::BufferQueryFailed(_)
+                                | Scenario::InputLostDuringVerification => {
+                                    unreachable!()
+                                }
                             }
                         })
                     }
                     Callbacks::Output(mut output) => {
+                        if let Some(disconnect) = disconnect_input.take() {
+                            disconnect(cpal::ErrorKind::DeviceNotAvailable.into());
+                            return Err(Failure::Native(
+                                "open output",
+                                cpal::ErrorKind::DeviceBusy.into(),
+                            ));
+                        }
                         assert_eq!(format, SampleFormat::F32);
                         Box::new(move || {
                             // A long startup cannot consume prefill or the sweep.
@@ -207,11 +268,9 @@ where
                         })
                     }
                 };
-                Ok(Handle {
-                    start: RefCell::new(Some(start)),
-                    closed: self.closed.clone(),
-                    control: control.clone(),
-                })
+                let handle = idle();
+                handle.start.replace(Some(start));
+                Ok(handle)
             })
             .map_err(PrepareError::Backend)
     }
@@ -470,21 +529,30 @@ fn stop_during_capture_closes_both_streams_without_draining() {
 
 #[test]
 fn disconnect_or_stream_invalidation_discards_partial_input_and_closes_both_streams() {
-    for (direction, kind, operation) in [
+    for (direction, kind, operation, reason) in [
         (
             DeviceDirection::Input,
             cpal::ErrorKind::DeviceNotAvailable,
             "record input",
+            "Input device unavailable",
         ),
         (
             DeviceDirection::Output,
             cpal::ErrorKind::StreamInvalidated,
             "play output",
+            "Output stream invalidated",
         ),
         (
             DeviceDirection::Input,
             cpal::ErrorKind::UnsupportedConfig,
             "record input",
+            "Input setup unsupported",
+        ),
+        (
+            DeviceDirection::Output,
+            cpal::ErrorKind::HostUnavailable,
+            "play output",
+            "Audio host unavailable",
         ),
     ] {
         let route = pipewire_host()
@@ -500,9 +568,12 @@ fn disconnect_or_stream_invalidation_discards_partial_input_and_closes_both_stre
         let result = job.run(&mut driver);
         driver.playback.borrow_mut().take().unwrap().join().unwrap();
 
-        assert!(matches!(result, Err(CaptureError::Backend(CpalError {
-            failure: Failure::Native(failed, error), ..
-        })) if failed == operation && error.kind() == kind));
+        let Err(CaptureError::Backend(error)) = result else {
+            panic!("expected a stream failure");
+        };
+        assert_eq!(error.failure.summary(), reason);
+        assert!(matches!(error.failure, Failure::Native(failed, error)
+            if failed == operation && error.kind() == kind));
         assert_eq!(driver.closed.borrow().len(), 2);
     }
 }
@@ -568,11 +639,7 @@ fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
 
     // The test driver reports 256 frames even though output requires 512.
     let result = CpalBackend::default().open(&snapshot, &request(), STEREO, |_, _, _, _| {
-        Ok(Handle {
-            start: RefCell::new(None),
-            closed: closed.clone(),
-            control: control.clone(),
-        })
+        Ok(Handle::idle(closed.clone(), control.clone()))
     });
 
     let Err(error) = result else {
@@ -584,17 +651,132 @@ fn a_negotiated_period_mismatch_releases_both_streams_before_start() {
 }
 
 #[test]
+fn losing_a_device_during_description_identifies_its_role_in_the_route() {
+    let separate = pipewire_host()
+        .route("source", "sink", RATE, STEREO)
+        .unwrap()
+        .config;
+    let shared = DuplexConfig {
+        rate_hz: RATE,
+        ..request()
+    };
+    for (config, id, operation, reason) in [
+        (
+            separate.clone(),
+            "source",
+            "describe input device",
+            "Input device unavailable",
+        ),
+        (
+            separate,
+            "sink",
+            "describe output device",
+            "Output device unavailable",
+        ),
+        (shared, "usb", "describe device", "Audio device unavailable"),
+    ] {
+        let job = sweep_on(config);
+        let mut driver = Driver {
+            control: Some(job.control()),
+            scenario: Scenario::DescriptionFailed(id),
+            ..Driver::<i32>::default()
+        };
+
+        let result = job.run(&mut driver);
+
+        let Err(CaptureError::Backend(error)) = result else {
+            panic!("expected preparation to fail before opening streams");
+        };
+        assert_eq!(error.failure.summary(), reason);
+        assert!(matches!(error.failure, Failure::Native(name, e)
+            if name == operation && e.kind() == cpal::ErrorKind::DeviceNotAvailable));
+        assert!(driver.closed.borrow().is_empty());
+    }
+}
+
+#[test]
+fn failed_buffer_queries_identify_the_device_and_close_both_streams() {
+    for (direction, operation, reason) in [
+        (
+            DeviceDirection::Input,
+            "query input buffer size",
+            "Input device unavailable",
+        ),
+        (
+            DeviceDirection::Output,
+            "query output buffer size",
+            "Output device unavailable",
+        ),
+    ] {
+        let job = sweep();
+        let mut driver = Driver {
+            control: Some(job.control()),
+            scenario: Scenario::BufferQueryFailed(direction),
+            ..Driver::<i16>::default()
+        };
+
+        let result = job.run(&mut driver);
+
+        let Err(CaptureError::Backend(error)) = result else {
+            panic!("buffer query should fail preparation");
+        };
+        assert!(error.to_string().contains(operation), "{error}");
+        assert_eq!(error.failure.summary(), reason);
+        assert_eq!(*driver.closed.borrow(), [Progress::Preparing; 2]);
+    }
+}
+
+#[test]
+fn losing_input_during_setup_preserves_the_first_error_and_allows_retry() {
+    check_setup_disconnect(Scenario::InputLostDuringOpen, 1);
+    check_setup_disconnect(Scenario::InputLostDuringVerification, 2);
+}
+
+fn check_setup_disconnect(scenario: Scenario, opened: usize) {
+    let job = sweep();
+    let control = job.control();
+    let mut driver = Driver {
+        control: Some(control.clone()),
+        scenario,
+        ..Driver::<i16>::default()
+    };
+
+    let result = job.run(&mut driver);
+
+    assert_eq!(control.progress(), Progress::Failed);
+    assert_eq!(*driver.closed.borrow(), vec![Progress::Preparing; opened]);
+    let Err(CaptureError::Backend(error)) = result else {
+        panic!("lost input did not fail preparation")
+    };
+    assert_eq!(error.failure.summary(), "Input device unavailable");
+    assert!(matches!(error.failure, Failure::Native("record input", e)
+        if e.kind() == cpal::ErrorKind::DeviceNotAvailable));
+    assert!(error.configuration.contains("CoreAudio at 1000 Hz"));
+
+    let retry = sweep();
+    let control = retry.control();
+    driver.control = Some(control.clone());
+    driver.scenario = Scenario::Loopback;
+    driver.last_sample = Some(i16::MAX);
+
+    let recording = retry.run(&mut driver).unwrap();
+    driver.playback.borrow_mut().take().unwrap().join().unwrap();
+
+    // Both handles request Stop on drop, after the coordinator committed the recording.
+    assert_eq!(&driver.closed.borrow()[opened..], &[Progress::Finishing; 2]);
+    assert_eq!(control.progress(), Progress::Recorded);
+    assert_eq!(recording.inputs()[0].samples.len(), FRAMES);
+    assert!(recording.inputs()[0].reached_full_scale);
+}
+
+#[test]
 fn failed_second_open_releases_input_and_preserves_the_native_cause() {
     let closed = Rc::new(RefCell::new(Vec::new()));
     let control = sweep().control();
 
     let result = CpalBackend::default().open(&host(), &request(), STEREO, |_, _, _, callbacks| {
         match callbacks {
-            Callbacks::Input(_) => Ok(Handle {
-                start: RefCell::new(None),
-                closed: closed.clone(),
-                control: control.clone(),
-            }),
+            Callbacks::Input(_) => Ok(Handle::idle(closed.clone(), control.clone())),
             Callbacks::Output(_) => Err(Failure::Native(
                 "open output",
                 cpal::ErrorKind::DeviceBusy.into(),
@@ -607,6 +789,7 @@ fn failed_second_open_releases_input_and_preserves_the_native_cause() {
         panic!("opened busy output")
     };
     assert!(error.to_string().contains("open output"));
+    assert_eq!(error.failure.summary(), "Output device busy");
     assert!(error.configuration.contains("44100"));
     assert!(
         matches!(error.failure, Failure::Native(_, e) if e.kind() == cpal::ErrorKind::DeviceBusy)
@@ -644,11 +827,7 @@ fn prefill_rounds_up_to_cover_ten_milliseconds() {
 
     let stream = CpalBackend::default()
         .open(&host(), &config, STEREO, |_, _, _, _| {
-            Ok(Handle {
-                start: RefCell::new(None),
-                closed: Rc::default(),
-                control: control.clone(),
-            })
+            Ok(Handle::idle(Rc::default(), control.clone()))
         })
         .unwrap();
 
@@ -732,11 +911,7 @@ fn wasapi_requires_the_selected_interface_even_if_both_endpoint_ids_survive_reco
     let control = sweep().control();
 
     let selected = backend.open(&original, &config, STEREO, |_, _, _, _| {
-        Ok(Handle {
-            start: RefCell::new(None),
-            closed: Rc::default(),
-            control: control.clone(),
-        })
+        Ok(Handle::idle(Rc::default(), control.clone()))
     });
     assert!(selected.is_ok());
     drop(selected);
@@ -768,11 +943,7 @@ fn wasapi_includes_the_gap_between_input_and_output_callbacks_in_playback_covera
     let mut stream = CpalBackend::with_route(route)
         .open(&host, &config, STEREO, |_, _, _, callback| {
             callbacks.push(callback);
-            Ok(Handle {
-                start: RefCell::new(None),
-                closed: Rc::default(),
-                control: control.clone(),
-            })
+            Ok(Handle::idle(Rc::default(), control.clone()))
         })
         .unwrap();
     let [Callbacks::Input(input), Callbacks::Output(output)] = &mut callbacks[..] else {

@@ -5,7 +5,7 @@ use cpal::{
     SampleFormat, StreamConfig,
 };
 
-use super::{Callbacks, Failure};
+use super::{operation, Callbacks, Failure};
 use crate::{
     devices::{self, Device, Host},
     sample::InputSample,
@@ -38,16 +38,16 @@ pub(super) fn resolve(
         }
         let description = device
             .description()
-            .map_err(|e| Failure::Native("describe device", e))?;
+            .map_err(|e| description_error(config, id.id(), e))?;
         let inputs = if input {
             devices::input_layouts(&device, description.direction())
-                .map_err(|e| Failure::Native("query input layouts", e))?
+                .map_err(|e| Failure::Native(operation::LIST_INPUT_MODES, e))?
         } else {
             vec![]
         };
         let outputs = if output {
             devices::output_layouts(&device, description.direction())
-                .map_err(|e| Failure::Native("query output layouts", e))?
+                .map_err(|e| Failure::Native(operation::LIST_OUTPUT_MODES, e))?
         } else {
             vec![]
         };
@@ -60,6 +60,15 @@ pub(super) fn resolve(
         handles.insert(id.id().to_owned(), device);
     }
     Ok((snapshot, handles))
+}
+
+pub(super) fn description_error(config: &DuplexConfig, id: &str, error: cpal::Error) -> Failure {
+    let operation = match (id == config.input_device, id == config.output_device) {
+        (true, false) => operation::DESCRIBE_INPUT,
+        (false, true) => operation::DESCRIBE_OUTPUT,
+        _ => "describe device",
+    };
+    Failure::Native(operation, error)
 }
 
 // An unrelated device may disappear during enumeration. A single usable ID
@@ -83,8 +92,8 @@ fn identified_devices<T>(
 // Building the streams can change the nominal rate and with it the channel
 // count. Recheck both directions on the shared device before either plays.
 pub(super) fn verify_core_audio(device: &cpal::Device, info: &DuplexInfo) -> Result<(), Failure> {
-    let input = |e| Failure::Native("recheck CoreAudio input", e);
-    let output = |e| Failure::Native("recheck CoreAudio output", e);
+    let input = |e| Failure::Native(operation::RECHECK_INPUT, e);
+    let output = |e| Failure::Native(operation::RECHECK_OUTPUT, e);
     if !core_audio_matches(
         &info.input,
         device.default_input_config().map_err(input)?.sample_rate(),
@@ -159,7 +168,7 @@ where
                     on_error,
                     timeout,
                 )
-                .map_err(|e| Failure::Native("open input", e))
+                .map_err(|e| Failure::Native(operation::OPEN_INPUT, e))
         }
         Callbacks::Output(mut output) => {
             let on_error = output.error_callback();
@@ -170,7 +179,7 @@ where
                     on_error,
                     timeout,
                 )
-                .map_err(|e| Failure::Native("open output", e))
+                .map_err(|e| Failure::Native(operation::OPEN_OUTPUT, e))
         }
     }
 }

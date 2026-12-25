@@ -16,7 +16,8 @@ pub(crate) fn footer(
         (true, false) => "Cursor pinned · Click a plot to release",
         (false, false) => "Move across plots to inspect",
     };
-    shell::footer(active)
+    shell::footer()
+        .child(shell::footer_label(active))
         .when(show_shortcuts && maximized, |row| {
             row.child(shortcut("Esc", "Restore tile"))
         })

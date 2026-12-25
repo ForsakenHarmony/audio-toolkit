@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+pub(super) use fixtures::cable_failure;
+#[cfg(test)]
 pub use fixtures::FakeInput;
 
 use std::{
@@ -45,19 +47,21 @@ impl Setup {
         let super::Devices::Fake(index) = self.devices else {
             unreachable!("fake job requires fake devices")
         };
-        let context = format!(
-            "{} · {} · Out {} → In {}",
+        let context = super::report::route_summary(
             Self::DEVICES[index].0,
-            audio_toolkit_plots::format_hz(self.rate_hz() as f32),
-            self.output + 1,
-            self.input + 1
+            self.rate_hz(),
+            self.output,
+            self.input,
         );
-        super::Failure::from_capture(error, &context, |cause| {
-            let operation = match cause {
-                FakeError::BlockSize => "Stream audio",
-                FakeError::DelayTooLong => "Prepare sweep",
+        super::Failure::from_capture(error, &context, None, |cause| {
+            let (summary, operation) = match cause {
+                FakeError::BlockSize => ("Invalid audio block size", "Stream audio"),
+                FakeError::DelayTooLong => ("Delay buffer limit exceeded", "Prepare sweep"),
             };
-            format!("{operation} · {context} · {cause}")
+            super::Report {
+                summary: summary.into(),
+                details: format!("{operation} · {context}\n{cause}"),
+            }
         })
     }
 
@@ -99,6 +103,8 @@ impl Job {
     ) -> Result<Arc<SweepRecording>, CaptureError<FakeError>> {
         self.capture.run(&mut Paced {
             inner: self.backend,
+            #[cfg(test)]
+            reported: None,
             deadline: Instant::now(),
             wait,
             #[cfg(test)]
@@ -110,6 +116,8 @@ impl Job {
 // Pace just the desktop fake. Headless captures can still run at full speed.
 struct Paced<T, F> {
     inner: T,
+    #[cfg(test)]
+    reported: Option<DuplexInfo>,
     deadline: Instant,
     wait: F,
     #[cfg(test)]
@@ -125,8 +133,21 @@ impl<F: Fn(Duration) + Copy> DuplexBackend for Paced<FakeBackend, F> {
         config: &DuplexConfig,
         required: RequiredChannels,
     ) -> Result<Self::Stream, PrepareError<FakeError>> {
+        #[cfg(test)]
+        if matches!(self.input, FakeInput::SetupFailure) {
+            return Err(PrepareError::Backend(FakeError::DelayTooLong));
+        }
+        let inner = self.inner.prepare(config, required)?;
         Ok(Paced {
-            inner: self.inner.prepare(config, required)?,
+            #[cfg(test)]
+            reported: match self.input {
+                FakeInput::MinimumRoundTrip(frames) => Some(DuplexInfo {
+                    minimum_round_trip_frames: Some(frames),
+                    ..inner.streams().clone()
+                }),
+                _ => None,
+            },
+            inner,
             deadline: self.deadline,
             wait: self.wait,
             #[cfg(test)]
@@ -139,6 +160,10 @@ impl<F: Fn(Duration) + Copy> DuplexStream for Paced<FakeStream, F> {
     type Error = FakeError;
 
     fn streams(&self) -> &DuplexInfo {
+        #[cfg(test)]
+        if let Some(info) = &self.reported {
+            return info;
+        }
         self.inner.streams()
     }
 

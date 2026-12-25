@@ -61,16 +61,20 @@ fn hardware_levels_and_hidden_stop_follow_the_selected_cable_during_recording() 
     check_hidden_stop(true);
 }
 
+fn select_second_input(cx: &TestAppContext, ui: &mut VisualTestContext, hardware: bool) {
+    if hardware {
+        super::devices::select_hardware(cx, ui);
+        super::devices::select_test_cable(ui);
+    } else {
+        click(ui, "input");
+        ui.simulate_keystrokes("end enter");
+    }
+}
+
 fn check_hidden_stop(hardware: bool) {
     let (mut cx, window, mut ui) = setup();
     ui.simulate_accessibility_activation();
-    if hardware {
-        super::devices::select_hardware(&cx, &mut ui);
-        super::devices::select_test_cable(&mut ui);
-    } else {
-        click(&mut ui, "input");
-        ui.simulate_keystrokes("end enter");
-    }
+    select_second_input(&cx, &mut ui, hardware);
     click(&mut ui, "peak");
     ui.simulate_keystrokes("end");
     let job = start_interactive_sweep(&mut cx, window, FakeInput::Normal);
@@ -143,11 +147,19 @@ fn check_hidden_stop(hardware: bool) {
 
 #[test]
 fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_rounding() {
+    check_native_hits(false);
+}
+
+#[test]
+fn hardware_clip_follows_the_selected_input_through_analysis_retry_and_recapture() {
+    check_native_hits(true);
+}
+
+fn check_native_hits(hardware: bool) {
     for (signal, hit) in [(FakeInput::I16Max, true), (FakeInput::I32BelowMax, false)] {
         let (mut cx, window, mut ui) = setup();
         ui.simulate_accessibility_activation();
-        click(&mut ui, "input");
-        ui.simulate_keystrokes("end enter");
+        select_second_input(&cx, &mut ui, hardware);
         let job = start_interactive_sweep(&mut cx, window, signal);
         let ui = RefCell::new(ui);
         let block = Cell::new(0);
@@ -203,6 +215,15 @@ fn native_hits_survive_quiet_blocks_and_acknowledgment_without_following_roundin
                 project.measurement().unwrap().source()
             ));
         });
+
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+
+        assert!(ui.debug_bounds("clip-clear-1").is_some());
+        assert!(ui.debug_bounds("clipping-warning").is_none());
+        assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
+        click(&mut ui, "sweep-1");
+        assert_eq!(ui.debug_bounds("clipping-warning").is_some(), hit);
     }
 }
 

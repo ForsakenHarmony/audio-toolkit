@@ -263,7 +263,8 @@ fn retry_restores_both_traces_without_replaying_and_keeps_the_input_warning() {
 
 #[test]
 fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden() {
-    let (cx, _, mut ui) = setup();
+    let (cx, window, mut ui) = setup();
+    ui.simulate_accessibility_activation();
     click(&mut ui, "actions-inspector");
     click(&mut ui, "Close tile");
     click(&mut ui, "tail");
@@ -272,13 +273,45 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     finish_capture(&cx);
     assert!(ui.debug_bounds("capture-error").is_some());
 
+    select_44_1_khz(&cx, &mut ui);
     click(&mut ui, "capture-sweep");
     click(&mut ui, "stop");
     finish_capture(&cx);
 
-    assert!(ui.debug_bounds("capture-error").is_some());
+    let cancelled = ui.debug_bounds("Sweep cancelled").unwrap();
+    let guidance = ui.debug_bounds("capture-error").unwrap();
+    let alert = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(alert.contains(r#""Response outlasted recording""#));
+    assert!(
+        alert.contains("Analyze Sweep 1 · Fake audio · 48,000 Hz · Out 1 → In 1 · Filtered return")
+    );
+    assert!(alert.contains("Output device ID Filtered return · Input device ID Filtered return"));
+    assert!(alert.contains("Select a longer tail"));
+    assert!(cancelled.right() < guidance.left());
+    assert!(guidance.right() < ui.debug_bounds("calibration").unwrap().left());
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("sweep-2").is_none());
+
+    for control in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(&mut ui, control);
+    }
+
+    let enlarged = ui.debug_bounds("capture-error").unwrap();
+    let calibration = ui.debug_bounds("calibration").unwrap();
+    let stopped = ui.debug_bounds("Sweep cancelled").unwrap();
+    assert!(stopped.right() < enlarged.left());
+    assert!(enlarged.right() < calibration.left());
+    assert!(enlarged.size.width > guidance.size.width);
+
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    let wide = ui.debug_bounds("capture-error").unwrap();
+    assert_eq!(enlarged.size.width, wide.size.width);
 }
 
 #[test]
@@ -421,10 +454,9 @@ fn the_footer_does_not_offer_analysis_retry_for_a_new_capture_error() {
     window
         .update(&mut cx, |view, _, cx| {
             view.project.capture_with_analysis_failure();
-            view.project.start(&[]).unwrap();
-            view.project.captured(Err(crate::capture::Failure::Failed(
-                "recording too large".into(),
-            )));
+            view.project.next_input = crate::capture::FakeInput::SetupFailure;
+            let job = view.project.start(&[]).unwrap();
+            view.project.captured(job.run(|_| {}));
             cx.notify();
         })
         .unwrap();

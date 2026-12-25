@@ -18,27 +18,55 @@ impl MeasurementWorkspace {
         let active = layout.active().map(|tile| tile.pane);
         let fake = matches!(self.project.setup().devices, Devices::Fake(_));
         let capture_error = self.project.capture_error();
+        let cancelled = self.project.cancelled();
         let fallback = self
             .project
             .selected()
             .filter(|_| !self.project.busy() && capture_error.is_none());
         let retry = (!project_visible || self.measurements_collapsed)
             && fallback.is_some_and(|item| item.can_retry());
-        let error = capture_error.map(str::to_owned).or_else(|| {
+        let error = capture_error.cloned().or_else(|| {
             fallback
                 .filter(|_| !inspector_visible || retry)
-                .and_then(|item| item.error())
+                .and_then(|item| {
+                    let name = super::project::sweep_name(self.project.selection()?);
+                    item.analysis_report(&name)
+                })
         });
+        let show_status = activity.is_some() || cancelled || error.is_some();
+        let center = shell::footer_group()
+            .min_w_0()
+            .when_some(activity, |row, label| {
+                row.child(shell::footer_status("capture-activity", label))
+            })
+            .when(cancelled, |row| {
+                row.child(shell::footer_status(
+                    "capture-cancelled",
+                    "Sweep cancelled".into(),
+                ))
+            })
+            .when_some(error, |row, report| {
+                row.child(shell::footer_alert(
+                    "capture-error",
+                    report.summary,
+                    report.details,
+                ))
+            })
+            .when(retry, |row| {
+                row.child(
+                    audio_toolkit_ui::button("retry-analysis", "Retry analysis")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
+                )
+            });
+
         // Keep Stop in place when closing a tile changes the active pane's name.
         let label = div()
             .when(self.project.can_stop(), |label| label.min_w(ui(76.)))
             .child(active.map_or("No tiles", Pane::name));
-        shell::footer(label)
+        let left = shell::footer_group()
+            .child(shell::footer_label(label))
             .when(
-                self.title.show_shortcuts
-                    && active.is_some()
-                    && !self.project.busy()
-                    && error.is_none(),
+                self.title.show_shortcuts && active.is_some() && !show_status,
                 |row| {
                     row.when(layout.maximized().is_some(), |row| {
                         row.child(shell::shortcut("Esc", "Restore tile"))
@@ -67,25 +95,9 @@ impl MeasurementWorkspace {
                     shell::shortcut_action("stop", "Escape", "Stop sweep")
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sweep(cx))),
                 )
-            })
-            .when_some(error, |row, message| {
-                row.child(
-                    shell::status(format!("Failed · {message}"))
-                        .id("capture-error")
-                        .debug_selector(|| "capture-error".into())
-                        .role(gpui::Role::Alert)
-                        .tooltip(audio_toolkit_ui::tooltip("capture-error", message))
-                        .min_w_0()
-                        .truncate(),
-                )
-            })
-            .when(retry, |row| {
-                row.child(
-                    audio_toolkit_ui::button("retry-analysis", "Retry analysis")
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_analysis(cx))),
-                )
-            })
-            .child(div().flex_1())
+            });
+        let right = shell::footer_group()
+            .justify_end()
             .when(!self.project.sweeps().is_empty(), |row| {
                 row.child(tooltip_label(
                     "calibration",
@@ -93,9 +105,12 @@ impl MeasurementWorkspace {
                     "Magnitude is relative to the digital sweep. Device latency can shift the impulse peak.",
                 ))
             })
-            .child(if fake { "Fake audio" } else { "Hardware" })
-            .when_some(activity, |row, label| {
-                row.child(shell::centered_status("capture-activity", label))
-            })
+            .child(if fake { "Fake audio" } else { "Hardware" });
+
+        // Equal side columns center the result until the controls need more room.
+        shell::footer()
+            .child(left.flex_1())
+            .when(show_status, |row| row.child(center))
+            .child(right.flex_1())
     }
 }

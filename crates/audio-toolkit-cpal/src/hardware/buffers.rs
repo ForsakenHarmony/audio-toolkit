@@ -9,7 +9,7 @@ use std::{
 use cpal::{InputStreamTimestamp, OutputStreamTimestamp, StreamInstant};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::Failure;
+use super::{operation, Failure};
 use crate::sample::InputSample;
 use audio_toolkit_measurement::{CaptureControl, InputBlock, Progress};
 
@@ -137,7 +137,7 @@ pub(super) fn buffers(
 impl Input {
     pub fn error_callback(&self) -> impl Fn(cpal::Error) + Send + 'static {
         let status = self.status.clone();
-        move |error| status.fail(Failure::Native("record input", error))
+        move |error| status.fail(Failure::Native(operation::RECORD_INPUT, error))
     }
 
     pub fn capture<T: InputSample>(&mut self, data: &[T], time: InputStreamTimestamp) {
@@ -186,7 +186,7 @@ impl Input {
 impl Output {
     pub fn error_callback(&self) -> impl Fn(cpal::Error) + Send + 'static {
         let status = self.status.clone();
-        move |error| status.fail(Failure::Native("play output", error))
+        move |error| status.fail(Failure::Native(operation::PLAY_OUTPUT, error))
     }
 
     fn playback_position(
@@ -314,8 +314,19 @@ impl Worker {
         })
     }
 
+    // A disconnect callback can fire during setup or startup. Preserve its
+    // cause even when the driver call also reports a secondary failure.
+    pub fn after_driver_call<T>(&self, result: Result<T, Failure>) -> Result<T, Failure> {
+        self.check_callbacks()?;
+        result
+    }
+
+    fn check_callbacks(&self) -> Result<(), Failure> {
+        self.wait("callback error", |_| true)
+    }
+
     pub fn send(&mut self, data: &[f32]) -> Result<(), Failure> {
-        self.wait("callback error", |_| true)?;
+        self.check_callbacks()?;
         self.output
             .push_entire_slice(data)
             .map_err(|_| Failure::OutputFull)

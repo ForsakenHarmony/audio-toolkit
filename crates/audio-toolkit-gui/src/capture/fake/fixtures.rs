@@ -28,6 +28,7 @@ pub enum FakeInput {
     FullScaleAtFrame(usize),
     I16Max,
     I32BelowMax,
+    MinimumRoundTrip(usize),
     SetupFailure,
     StreamFailure,
     FailNextBlock,
@@ -62,9 +63,6 @@ impl Job {
     }
 
     pub(crate) fn with_input(mut self, input: FakeInput) -> Self {
-        if matches!(input, FakeInput::SetupFailure) {
-            self.backend.connections[0].delay_frames = usize::MAX;
-        }
         self.input = input;
         self
     }
@@ -73,7 +71,7 @@ impl Job {
 impl FakeInput {
     pub(super) fn process(&mut self, input: &mut InputBlock<'_>) -> Result<(), FakeError> {
         let second = match std::mem::take(self) {
-            Self::Normal => return Ok(()),
+            Self::Normal | Self::MinimumRoundTrip(_) => return Ok(()),
             Self::FullScaleAtFrame(frame) => {
                 let channels = input.full_scale.len();
                 let frames = input.samples.len() / channels;
@@ -102,5 +100,20 @@ impl FakeInput {
             _ => (0., false),
         }));
         Ok(())
+    }
+}
+
+// Translate the cable's two injection points to transport errors at the same stage.
+pub(in crate::capture) fn cable_failure(
+    cause: FakeError,
+    device_ids: &str,
+) -> audio_toolkit_cpal::CpalError {
+    use audio_toolkit_cpal::{devices::RouteError, CpalError, CpalFailure};
+    CpalError {
+        configuration: device_ids.into(),
+        failure: match cause {
+            FakeError::DelayTooLong => CpalFailure::Route(RouteError::Device("Input")),
+            FakeError::BlockSize => CpalFailure::Timeout("input"),
+        },
     }
 }

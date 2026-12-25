@@ -26,20 +26,19 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
         input: Ok(input),
         output: Ok(output),
     };
+    let mut usb = device(
+        "usb-42",
+        vec![layout(2, 44_100), layout(1, 48_000)],
+        vec![layout(4, 44_100), layout(16, 48_000)],
+    );
+    usb.name = "USB".into();
     let layouts = vec![layout(4, 44_100), layout(2, 44_100)];
     let mut source = device("USB capture", layouts.clone(), vec![]);
     source.pipewire = PipeWireNode::new(DeviceDirection::Input, "api.alsa.pcm.source", "hw:2,0");
     let mut sink = device("USB playback", vec![], layouts);
     sink.pipewire = PipeWireNode::new(DeviceDirection::Duplex, "api.alsa.pcm.sink", "hw:2,0");
     Ok(vec![
-        Host::new(
-            "CoreAudio",
-            vec![device(
-                "USB",
-                vec![layout(2, 44_100), layout(1, 48_000)],
-                vec![layout(4, 44_100), layout(16, 48_000)],
-            )],
-        ),
+        Host::new("CoreAudio", vec![usb]),
         Host::new(
             "WASAPI",
             vec![

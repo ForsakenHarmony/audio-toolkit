@@ -13,7 +13,10 @@ mod workspace;
 mod workspace_bar;
 
 pub use audio_toolkit_ui::edit::{Redo, Undo};
-pub use footer::{centered_status, footer, footer_divider, status, FOOTER_HEIGHT};
+pub use footer::{
+    footer, footer_alert, footer_divider, footer_group, footer_label, footer_status, status,
+    FOOTER_HEIGHT,
+};
 use gpui::{prelude::*, Div};
 pub use keycap::keycap;
 pub use scale::workspace_size;

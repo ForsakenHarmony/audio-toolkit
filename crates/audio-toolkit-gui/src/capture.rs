@@ -1,5 +1,6 @@
 mod fake;
 mod hardware;
+mod report;
 mod setup;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 pub use fake::FakeInput;
+pub use report::Report;
 pub use setup::{Devices, Hardware, Setup};
 
 pub enum Job {
@@ -22,26 +24,54 @@ pub enum Job {
 
 pub enum Failure {
     Cancelled,
-    Failed(String),
+    Failed(Report),
 }
 
 impl Failure {
     fn from_capture<E>(
         error: CaptureError<E>,
         context: &str,
-        backend: impl FnOnce(E) -> String,
+        device_ids: Option<&str>,
+        backend: impl FnOnce(E) -> Report,
     ) -> Self {
-        match error {
-            CaptureError::Cancelled => Self::Cancelled,
-            CaptureError::Backend(cause) => Self::Failed(backend(cause)),
-            CaptureError::TailTooShort { .. } => Self::Failed(format!(
-                "Prepare sweep · {context} · {error}. Select a longer tail."
-            )),
-            CaptureError::FrameCount { .. } => {
-                Self::Failed(format!("Stream audio · {context} · {error}"))
+        use audio_toolkit_measurement::{ConfigurationError, SweepError};
+
+        let summary = match error {
+            CaptureError::Cancelled => return Self::Cancelled,
+            CaptureError::Backend(cause) => return Self::Failed(backend(cause)),
+            CaptureError::TailTooShort { .. } => "Recording tail too short",
+            CaptureError::FrameCount { .. } => "Incomplete audio block",
+            CaptureError::RecordingTooLarge => "Recording too large",
+            CaptureError::Sweep(SweepError::TooLong) => "Sweep too long",
+            CaptureError::Sweep(SweepError::InvalidPeak) => "Playback peak out of range",
+            CaptureError::Sweep(SweepError::InvalidRate)
+            | CaptureError::Configuration(ConfigurationError::Rate { .. }) => {
+                "Sample rate unsupported"
             }
-            _ => Self::Failed(format!("Prepare sweep · {context} · {error}")),
+            CaptureError::Configuration(ConfigurationError::Channel { .. }) => {
+                "Channel unavailable"
+            }
+            CaptureError::Configuration(ConfigurationError::InvalidInputs) => {
+                "Invalid input selection"
+            }
+        };
+        let operation = if matches!(error, CaptureError::FrameCount { .. }) {
+            "Stream audio"
+        } else {
+            "Prepare sweep"
+        };
+        let mut details = format!("{operation} · {context}\n{error}");
+        if matches!(error, CaptureError::TailTooShort { .. }) {
+            details.push_str(". Select a longer tail.");
         }
+        if let Some(ids) = device_ids {
+            details.push('\n');
+            details.push_str(ids);
+        }
+        Self::Failed(Report {
+            summary: summary.into(),
+            details,
+        })
     }
 }
 
@@ -100,10 +130,20 @@ impl SweepItem {
             if required <= SweepAnalysis::new(self.input().channel.index).max_fft_points)
     }
 
-    pub fn error(&self) -> Option<String> {
+    pub fn error(&self) -> Option<&AnalysisError> {
         match &self.analysis {
-            Analysis::Failed(error) => Some(self.failure_message(error)),
+            Analysis::Failed(error) => Some(error),
             _ => None,
+        }
+    }
+
+    pub fn analysis_reason(error: &AnalysisError) -> &'static str {
+        match error {
+            AnalysisError::Truncated => "Response outlasted recording",
+            AnalysisError::NonFinite => "Invalid input samples",
+            AnalysisError::NonFinitePlayback => "Invalid playback samples",
+            AnalysisError::MissingInput(_) => "Input not recorded",
+            AnalysisError::FftLimit { .. } => "FFT limit",
         }
     }
 
@@ -125,7 +165,7 @@ enum State {
     Capturing(CaptureControl),
     Analyzing(usize),
     Cancelled,
-    Failed(String),
+    Failed(Report),
 }
 
 impl Project {
@@ -185,11 +225,15 @@ impl Project {
         }
     }
 
-    pub fn capture_error(&self) -> Option<&str> {
+    pub fn capture_error(&self) -> Option<&Report> {
         match &self.state {
             State::Failed(reason) => Some(reason),
             _ => None,
         }
+    }
+
+    pub fn cancelled(&self) -> bool {
+        matches!(self.state, State::Cancelled)
     }
 
     pub fn busy(&self) -> bool {
@@ -201,14 +245,14 @@ impl Project {
             State::Idle => match self.selected() {
                 None => "Idle",
                 Some(item) => match item.error() {
-                    Some(error) => return format!("Failed · {error}"),
+                    Some(error) => return format!("Failed · {}", item.failure_message(error)),
                     None => "Complete",
                 },
             },
             State::Capturing(control) => return capture_status(control.progress()),
             State::Analyzing(_) => "Analyzing",
             State::Cancelled => "Cancelled",
-            State::Failed(reason) => return format!("Failed · {reason}"),
+            State::Failed(report) => return format!("Failed · {}", report.summary),
         }
         .into()
     }
@@ -233,11 +277,10 @@ impl Project {
             .is_some_and(|(setup, selected)| self.setup == *setup && selected == route)
     }
 
-    pub fn hardware_route(&self, hosts: &[Host]) -> Option<Route> {
-        self.setup
-            .route(hosts)
-            .ok()
-            .filter(|route| route.config.host != "PipeWire" || self.pipewire_confirmed(route))
+    pub fn hardware_route<'a>(&self, hosts: &'a [Host]) -> Option<hardware::SelectedRoute<'a>> {
+        self.setup.selected_route(hosts).ok().filter(|selection| {
+            selection.route.config.host != "PipeWire" || self.pipewire_confirmed(&selection.route)
+        })
     }
 
     pub fn start(&mut self, hosts: &[Host]) -> Option<Job> {
@@ -254,6 +297,8 @@ impl Project {
             Devices::Hardware(_) => {
                 let route = self.hardware_route(hosts)?;
                 let job = hardware::Job::new(self.setup, route);
+                #[cfg(test)]
+                let job = job.with_input(std::mem::take(&mut self.next_input));
                 (job.capture.control(), Job::Hardware(job))
             }
         };

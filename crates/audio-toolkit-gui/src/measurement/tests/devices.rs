@@ -78,8 +78,8 @@ fn hardware_sweep_requires_a_click_and_uses_the_selected_channels_and_rate() {
         let measurement = project.measurement().unwrap();
         let recording = measurement.source();
         assert_eq!(recording.config().host, "CoreAudio");
-        assert_eq!(recording.config().input_device, "USB");
-        assert_eq!(recording.config().output_device, "USB");
+        assert_eq!(recording.config().input_device, "usb-42");
+        assert_eq!(recording.config().output_device, "usb-42");
         assert_eq!(recording.streams().input.rate_hz, 44_100);
         assert_eq!(recording.streams().output.channels, 4);
         assert_eq!(recording.inputs().len(), 1);
@@ -608,6 +608,9 @@ fn first_hardware_sweep_can_be_stopped_from_the_footer_with_capture_hidden() {
         click(&mut ui, "stop");
         finish_capture(&cx);
 
+        let cancelled = ui.debug_bounds("Sweep cancelled").unwrap();
+        assert_eq!(cancelled.center().x, size.width / 2.);
+        assert!(ui.debug_bounds("capture-error").is_none());
         cx.read(|cx| {
             let project = &window.read(cx).unwrap().project;
             assert_eq!(project.status(), "Cancelled");

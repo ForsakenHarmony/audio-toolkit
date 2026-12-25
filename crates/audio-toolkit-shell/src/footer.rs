@@ -3,29 +3,30 @@ use gpui::{div, prelude::*, rgb, Div};
 
 pub const FOOTER_HEIGHT: f32 = 22.;
 
-pub fn footer(active: impl IntoElement) -> Div {
-    div()
-        .relative()
-        .flex()
-        .items_center()
+pub fn footer_group() -> Div {
+    div().flex().items_center().gap(ui(14.))
+}
+
+pub fn footer() -> Div {
+    footer_group()
         .flex_none()
         .w_full()
         .h(ui(FOOTER_HEIGHT))
         .px(ui(5.))
-        .gap(ui(14.))
         .bg(rgb(THEME.colors.base))
         .text_size(ui(THEME.font.caption))
         .line_height(ui(THEME.font.caption_line))
         .text_color(rgb(THEME.colors.muted))
         .whitespace_nowrap()
         .overflow_hidden()
-        .child(
-            div()
-                .flex_none()
-                .text_color(rgb(THEME.colors.text))
-                .font_weight(THEME.font.bold)
-                .child(active),
-        )
+}
+
+pub fn footer_label(active: impl IntoElement) -> Div {
+    div()
+        .flex_none()
+        .text_color(rgb(THEME.colors.text))
+        .font_weight(THEME.font.bold)
+        .child(active)
 }
 
 pub fn footer_divider() -> Div {
@@ -39,20 +40,23 @@ pub fn status(label: impl IntoElement) -> Div {
         .child(label)
 }
 
-/// Center the status on the window, independent of the width of either side.
-pub fn centered_status(id: &'static str, label: String) -> Div {
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div().debug_selector(move || id.into()).child(
-                status(label.clone())
-                    .id(id)
-                    .role(gpui::Role::Status)
-                    .debug_selector(move || label),
-            ),
-        )
+pub fn footer_status(id: &'static str, label: String) -> Div {
+    div().flex_none().debug_selector(move || id.into()).child(
+        status(label.clone())
+            .id(id)
+            .role(gpui::Role::Status)
+            .debug_selector(move || label),
+    )
+}
+
+pub fn footer_alert(id: &'static str, label: String, details: String) -> impl IntoElement {
+    status(label.clone())
+        .id(id)
+        .role(gpui::Role::Alert)
+        .aria_label(label)
+        .aria_description(details.clone())
+        .debug_selector(move || id.into())
+        .tooltip(audio_toolkit_ui::tooltip(id, details))
+        .min_w_0()
+        .truncate()
 }
