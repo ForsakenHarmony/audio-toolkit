@@ -94,6 +94,30 @@ fn cancel_is_silent_and_a_failed_save_identifies_the_destination() {
 }
 
 #[test]
+fn keyboard_dismisses_an_export_error_without_native_dialogs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cx, _, mut ui) = setup();
+    ui.update(|_, cx| audio_toolkit_ui::install_alerts(cx));
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    for key in ["enter", "escape"] {
+        click(&mut ui, "project-menu");
+        click(&mut ui, "Export selected FRD…");
+        cx.simulate_new_path_selection(|_| Some(dir.path().to_owned()));
+        cx.run_until_parked();
+        assert!(ui.update(|window, _| window.has_active_prompt()));
+
+        ui.simulate_keystrokes(key);
+        ui.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+
+        assert!(!ui.update(|window, _| window.has_active_prompt()), "{key}");
+    }
+}
+
+#[test]
 fn export_requires_one_analyzed_sweep_and_an_idle_workspace() {
     let (cx, _, mut ui) = setup();
     let unavailable = |ui: &mut VisualTestContext| {
@@ -158,6 +182,39 @@ fn quitting_immediately_after_choosing_a_destination_finishes_the_export() {
     assert!(response.lines().last().unwrap().starts_with("19999."));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn replacing_the_path_returned_by_the_save_panel_requires_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Woofer.frd");
+    fs::write(&path, "original").unwrap();
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    for answer in ["Cancel", "Replace"] {
+        click(&mut ui, "project-menu");
+        click(&mut ui, "Export selected FRD…");
+        // GPUI can return Woofer.frd when the user chose Woofer.frd.frd.
+        cx.simulate_new_path_selection(|_| Some(path.clone()));
+        cx.run_until_parked();
+
+        assert!(fs::read_to_string(&path).unwrap() == "original");
+        let (_, detail) = cx.pending_prompt().unwrap();
+        assert!(detail.contains(path.to_str().unwrap()), "{detail}");
+        cx.simulate_prompt_answer(answer);
+        if answer == "Replace" {
+            cx.quit();
+        } else {
+            cx.run_until_parked();
+        }
+    }
+
+    assert!(fs::read_to_string(path)
+        .unwrap()
+        .starts_with("* Measurement: Sweep 1\n"));
+}
+
 #[cfg(unix)]
 #[test]
 fn export_respects_the_umask_for_new_files_and_keeps_existing_permissions() {
@@ -185,6 +242,10 @@ fn export_respects_the_umask_for_new_files_and_keeps_existing_permissions() {
     fs::write(&path, "old response").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).unwrap();
     export();
+    if cfg!(target_os = "macos") {
+        cx.simulate_prompt_answer("Replace");
+        cx.run_until_parked();
+    }
 
     assert_eq!(permissions(&path), 0o660);
     assert!(fs::read_to_string(path)
