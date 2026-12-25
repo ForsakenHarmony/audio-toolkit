@@ -28,6 +28,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `crates/audio-toolkit-measurement/`: sweep capture, recordings, backend contracts and deterministic fake audio.
 - `crates/audio-toolkit-cpal/`: device discovery, routing, native sample conversion and CPAL streams.
 - `crates/audio-toolkit-analysis/`: offline sweep analysis, impulse and transfer functions.
+- `crates/audio-toolkit-project/`: durable recordings, measurements, analysis outcomes and direct source links.
 - `crates/audio-toolkit-units/`: sample peaks and dBFS conversion, independent of GPUI.
 - `crates/audio-toolkit-audio-ui/`: shared audio controls, including level meters and Clip indicators.
 - `crates/audio-toolkit-demo/`: simulated comparison workspace and layout presets.
@@ -41,7 +42,7 @@ The workspace uses GPUI Fast with the `gpui` dependency name.
 - `docs/reference/`: GPUI research notes; read these before introducing new framework patterns.
 - `design/`: `.pen` design files; edit them with Pencil tools, not normal text readers.
 
-Keep measurement, units, CPAL and analysis independent of GPUI. CPAL and analysis each depend on measurement and remain independent of each other.
+Keep measurement, units, CPAL, analysis and project data independent of GPUI. CPAL and analysis each depend on measurement and remain independent of each other. Keep selection and running jobs out of project data.
 
 ## UI Design
 

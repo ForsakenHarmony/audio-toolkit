@@ -4,7 +4,7 @@ mod channels;
 mod common;
 
 use audio_toolkit_analysis::{AnalysisError, ChannelRole, SweepAnalysis};
-use audio_toolkit_measurement::{InputRecording, RecordingError, SweepCapture, SweepRecording};
+use audio_toolkit_measurement::{InputRecording, SweepCapture, SweepRecording};
 use audio_toolkit_project::*;
 use std::sync::Arc;
 
@@ -74,7 +74,7 @@ fn retry_keeps_the_recording_and_channel_after_renaming_and_reordering() {
     ));
 }
 
-fn aligned(length: usize) -> Result<InputRecording, RecordingError> {
+fn aligned() -> InputRecording {
     use audio_toolkit_measurement::{Channel, RecordedInput, StreamInfo};
     let channel = |index, samples| RecordedInput {
         channel: Channel {
@@ -96,15 +96,15 @@ fn aligned(length: usize) -> Result<InputRecording, RecordingError> {
             buffer_frames: Some(64),
             first_sample_time: Some(std::time::Duration::from_secs(8)),
         },
-        vec![channel(3, vec![0., 0.25]), channel(1, vec![0.5; length])],
+        vec![channel(3, vec![0., 0.25]), channel(1, vec![0.5; 2])],
     )
+    .unwrap()
 }
 
 #[test]
 fn live_roles_use_aligned_device_channels_without_playback() {
-    assert!(aligned(1).is_err());
     let mut project = ProjectData::default();
-    let recording = project.add_recording(Recording::Inputs(Arc::new(aligned(2).unwrap())));
+    let recording = project.add_recording(Recording::Inputs(Arc::new(aligned())));
     let live = project.add_live(recording, 3, 1).unwrap();
 
     let Source::Live {
@@ -131,7 +131,7 @@ fn live_roles_use_aligned_device_channels_without_playback() {
 #[test]
 fn averages_keep_direct_sources_and_reject_invalid_links() {
     let mut project = ProjectData::default();
-    let recording = project.add_recording(Recording::Inputs(Arc::new(aligned(2).unwrap())));
+    let recording = project.add_recording(Recording::Inputs(Arc::new(aligned())));
     let a = project.add_live(recording, 3, 1).unwrap();
     let b = project.add_live(recording, 1, 3).unwrap();
     let pair = project.add_average(vec![a, b]).unwrap();

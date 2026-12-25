@@ -28,9 +28,13 @@ impl SweepResult {
         }
     }
 
+    fn retry_limit(&self) -> usize {
+        SweepAnalysis::new(self.settings.response_input_index).max_fft_points
+    }
+
     pub fn can_retry(&self) -> bool {
         matches!(self.analysis, Analysis::Failed(AnalysisError::FftLimit { required })
-            if required <= SweepAnalysis::new(self.settings.response_input_index).max_fft_points)
+            if required <= self.retry_limit())
     }
 }
 
@@ -134,7 +138,7 @@ impl ProjectData {
             return Err(ProjectError::WrongAnalysis);
         }
         let sweep = self.sweep_mut(id)?;
-        sweep.settings = SweepAnalysis::new(sweep.settings.response_input_index);
+        sweep.settings.max_fft_points = sweep.retry_limit();
         sweep.version = SweepAnalysis::VERSION;
         sweep.analysis = Analysis::Pending;
         Ok(())
