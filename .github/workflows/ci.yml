@@ -42,6 +42,14 @@ jobs:
         part: [checks, tests, gui, project, analysis]
     steps:
       - uses: actions/checkout@v7
+      - name: Restore and build Cargo artifacts in memory on larger runners
+        if: runner.environment == 'github-hosted'
+        run: |
+          # tmpfs can use half the runner's RAM. Leave smaller machines on disk.
+          if (( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) >= 12 * 1024 * 1024 )); then
+            mkdir target
+            sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0755" tmpfs target
+          fi
       - id: image
         if: matrix.part != 'analysis'
         run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
@@ -60,10 +68,11 @@ jobs:
               key: ${{ matrix.part == 'project' && 'gui' || matrix.part }}
               cache-bin: false
               save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part != 'project' }}
-      - name: Check headless dependencies
+      - name: Check formatting and headless dependencies
         if: matrix.part == 'analysis'
         shell: bash
         run: |
+          cargo fmt --all -- --check
           offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis)
           capture=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-cpal)
           if grep -E '^(cpal|gpui|gpui-fast) ' <<< "$offline" || grep -E '^(rustfft|gpui|gpui-fast) ' <<< "$capture"; then
@@ -72,7 +81,6 @@ jobs:
       - name: Check and build the workspace
         if: matrix.part == 'checks'
         run: |
-          cargo fmt --all -- --check
           cargo check --workspace --locked
           cargo build --workspace --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
