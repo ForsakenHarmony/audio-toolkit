@@ -1,6 +1,7 @@
 mod commands;
 mod drag;
 mod edit;
+mod export;
 mod navigation;
 mod preview;
 mod recovery;
@@ -17,6 +18,7 @@ use audio_toolkit_ui::{
     tree_folder, tree_header, tree_item, tree_row, tree_value, visibility_toggle, TREE_GUTTER,
     TREE_VALUE_GAP, VISIBILITY_WIDTH,
 };
+pub(super) use export::ExportFrd;
 use gpui::{div, prelude::*, rgb, Context, Div};
 
 fn peak_gap(compact: bool) -> f32 {

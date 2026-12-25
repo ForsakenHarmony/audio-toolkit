@@ -42,6 +42,12 @@ If analysis fails, select the sweep in **Project**. Click its miniature waveform
 
 To try a truncated capture with **Fake audio**, set **Tail** to 5 ms and run another sweep. The delay exceeds the tail, so the end of the return is missing. **Retry analysis** is unavailable for a **Short tail** recording because only a new sweep can record those samples. Increase **Tail** to the default 500 ms and choose **Capture sweep** again. The new sweep gets its own row alongside the original.
 
+#### Export a frequency response
+
+Select one analyzed sweep in **Project**. Right-click it or press **Shift+F10** and choose **Export FRD…**. You can also choose **Export selected FRD…** in the project menu, even with the Project tile closed. Choose a destination and keep the `.frd` extension.
+
+The [FRD file](sweep-analysis.md#frd-export) contains relative gain and phase across the swept band. The generated sweep sets time zero, so the phase includes device and path delay. The gain has no SPL calibration.
+
 ### Comparison demo
 
 Run `cargo run -p audio-toolkit-demo` to open the native Compare workspace. The [HTML workspace](../design/prototypes/workspace.html) is the visual reference. The [docking prototype](../design/prototypes/docking.html) shows the current tile interactions. The native app uses the same Atkinson Hyperlegible fonts and Iris theme.

@@ -273,6 +273,7 @@ impl Render for MeasurementWorkspace {
             cx,
         );
         self.bind_workspace_actions(root, cx)
+            .on_action(cx.listener(Self::export_frd))
             .track_focus(&self.focus)
             .when(
                 self.menu.is_none()

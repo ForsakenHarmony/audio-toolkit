@@ -1,6 +1,8 @@
-use super::{MeasurementWorkspace, View};
-use audio_toolkit_shell::title_menu::{action, Menus};
-use audio_toolkit_shell::{title_menu::AudioSetup, TitleBar, Workspace, WorkspaceHost};
+use super::{project::ExportFrd, MeasurementWorkspace, View};
+use audio_toolkit_shell::{
+    title_menu::{action, disabled_command, AudioSetup, Menus},
+    TitleBar, Workspace, WorkspaceHost,
+};
 use gpui::{Context, Div, Entity, ParentElement, SharedString, Styled};
 
 impl WorkspaceHost for MeasurementWorkspace {
@@ -34,11 +36,17 @@ impl WorkspaceHost for MeasurementWorkspace {
         } else {
             "Ctrl+N"
         };
+        let label = "Export selected FRD…";
         list.child(
             action(menus, "New window", crate::NewWindow)
                 .justify_between()
                 .child(audio_toolkit_shell::keycap(shortcut)),
         )
+        .child(if self.export_selection().is_some() {
+            action(menus, label, ExportFrd)
+        } else {
+            disabled_command(label)
+        })
     }
 
     fn project_history(&self) -> audio_toolkit_tiling::HistoryState {
