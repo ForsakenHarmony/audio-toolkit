@@ -21,7 +21,13 @@ pub(super) fn write_file(
     }
     #[cfg(unix)]
     if let Some(permissions) = permissions {
-        file.as_file().set_permissions(permissions)?;
+        use std::os::unix::fs::PermissionsExt;
+
+        // A shared volume can allow writing but reject even a no-op chmod.
+        let output = file.as_file();
+        if output.metadata()?.permissions().mode() & 0o7777 != permissions.mode() {
+            output.set_permissions(permissions)?;
+        }
     }
     if replace {
         file.persist(path)?;
@@ -41,17 +47,21 @@ fn copy_if_unsupported(path: &Path, error: tempfile::PersistError) -> io::Result
         return Err(error.error);
     }
     let mut source = error.file.reopen()?;
+    copy_new(path, |output| io::copy(&mut source, output))
+}
+
+fn copy_new(
+    path: &Path,
+    copy: impl FnOnce(&mut std::fs::File) -> io::Result<u64>,
+) -> io::Result<()> {
     let mut output = std::fs::File::create_new(path)?;
-    if let Err(error) = io::copy(&mut source, &mut output) {
-        // The destination may have been replaced while the copy ran.
-        #[cfg(unix)]
-        if let (Ok(created), Ok(current)) = (output.metadata(), path.symlink_metadata()) {
-            use std::os::unix::fs::MetadataExt;
-            if (created.dev(), created.ino()) == (current.dev(), current.ino()) {
-                let _ = std::fs::remove_file(path);
-            }
-        }
-        return Err(error);
+    if let Err(error) = copy(&mut output) {
+        // Removing by path could delete a different file after a concurrent rename.
+        let _ = output.set_len(0);
+        return Err(io::Error::new(
+            error.kind(),
+            format!("{error}. An incomplete file may remain."),
+        ));
     }
     Ok(())
 }
@@ -83,6 +93,41 @@ fn export_file(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_works_when_the_filesystem_fixes_the_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("woofer.frd");
+        let mut original = NamedTempFile::new_in(dir.path()).unwrap();
+        original.write_all(b"old").unwrap();
+        let mode = original.as_file().metadata().unwrap().permissions();
+        original.persist(&path).unwrap();
+
+        write_file(&path, true, |out| out.write_all(b"new")).unwrap();
+
+        assert_eq!(fs::metadata(&path).unwrap().permissions(), mode);
+        assert_eq!(fs::read(path).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_copy_clears_only_the_open_file_even_if_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("woofer.frd");
+        let moved = dir.path().join("partial.frd");
+
+        let result = copy_new(&path, |output| {
+            output.write_all(b"partial")?;
+            fs::rename(&path, &moved)?;
+            fs::write(&path, b"other response")?;
+            Err(io::Error::other("copy failed"))
+        });
+
+        assert_eq!(fs::read(path).unwrap(), b"other response");
+        assert_eq!(fs::metadata(moved).unwrap().len(), 0);
+        assert!(result.unwrap_err().to_string().contains("incomplete"));
+    }
 
     #[cfg(unix)]
     #[test]
