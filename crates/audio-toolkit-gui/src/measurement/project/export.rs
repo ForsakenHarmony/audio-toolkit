@@ -74,33 +74,31 @@ impl MeasurementWorkspace {
             let write = export.await;
             let result = write.await;
             drop(guard);
-            cx.update(|cx| {
-                cx.global_mut::<ProjectWindows>().exporting_frd = false;
-                if let Err(error) = result {
-                    report_export_error(owner, &error, cx);
-                }
-            });
+            cx.update(|cx| cx.global_mut::<ProjectWindows>().exporting_frd = false);
+            if let Err(error) = result {
+                report_export_error(owner, &error, cx).await;
+            }
         })
         .detach();
     }
 }
 
-fn report_export_error(owner: gpui::AnyWindowHandle, error: &str, cx: &mut App) {
+async fn report_export_error(owner: gpui::AnyWindowHandle, error: &str, cx: &mut gpui::AsyncApp) {
     // The exporting project may have closed while another window stayed open.
-    for handle in std::iter::once(owner)
-        .chain(cx.active_window())
-        .chain(cx.windows())
-    {
-        let shown = handle.update(cx, |_, window, cx| {
-            drop(window.prompt(
+    let others = cx.update(|cx| cx.active_window().into_iter().chain(cx.windows()));
+    for handle in std::iter::once(owner).chain(others) {
+        let prompt = handle.update(cx, |_, window, cx| {
+            window.prompt(
                 PromptLevel::Critical,
                 "Could not export FRD",
                 Some(error),
                 &["OK"],
                 cx,
-            ));
+            )
         });
-        if shown.is_ok() {
+        if let Ok(answer) = prompt {
+            // Dropping the receiver cancels the native dialog on Windows.
+            let _ = answer.await;
             return;
         }
     }

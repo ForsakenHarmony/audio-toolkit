@@ -86,6 +86,9 @@ fn cancel_is_silent_and_a_failed_save_identifies_the_destination() {
     let (message, detail) = cx.pending_prompt().unwrap();
     assert_eq!(message, "Could not export FRD");
     assert!(detail.contains("blocked.frd"), "{detail}");
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    assert!(cx.pending_prompt().is_none());
     assert!(destination.is_dir());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }

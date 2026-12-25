@@ -69,6 +69,9 @@ fn failed_export_reports_the_destination_after_its_project_closes() {
     let (message, detail) = cx.pending_prompt().unwrap();
     assert_eq!(message, "Could not export FRD");
     assert!(detail.contains("blocked.frd"), "{detail}");
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    assert!(cx.pending_prompt().is_none());
 }
 
 #[test]
