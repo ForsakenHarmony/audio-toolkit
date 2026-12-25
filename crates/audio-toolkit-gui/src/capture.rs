@@ -422,7 +422,7 @@ impl Project {
                 );
                 self.sweeps.push(SweepItem {
                     id: index,
-                    folder: self.destination(),
+                    folder: FolderId::DEFAULT,
                     name: None,
                     recording: recording.clone(),
                     analysis: Analysis::Pending,

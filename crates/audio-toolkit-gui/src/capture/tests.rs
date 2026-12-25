@@ -276,7 +276,6 @@ fn deleting_and_restoring_a_selection_keeps_later_captures_and_retry_results() {
     let mut p = Project::default();
     let first = p.capture_with_analysis_failure();
     let f = p.create_folder("Left", &[0]).unwrap();
-    p.set_destination(f);
     let second = p.capture_with_analysis_failure();
     p.select_many(1, vec![0, 1]);
 
@@ -284,7 +283,7 @@ fn deleting_and_restoring_a_selection_keeps_later_captures_and_retry_results() {
     assert!(p.sweeps().is_empty());
     let third = p.capture_with_analysis_failure();
     assert_eq!(p.label(2), "Sweep 3");
-    assert_eq!(p.sweep(2).folder, f);
+    assert_eq!(p.sweep(2).folder, FolderId::DEFAULT);
 
     p.undo();
     assert_eq!(p.selection(), Some(1));
@@ -299,24 +298,23 @@ fn deleting_and_restoring_a_selection_keeps_later_captures_and_retry_results() {
     p.undo();
     assert!(Arc::ptr_eq(p.measurement().unwrap().source(), &second));
     p.remove_folder(f);
-    assert_eq!(p.destination(), FolderId::DEFAULT);
     assert!(p.sweeps().iter().all(|s| s.folder == FolderId::DEFAULT));
     p.undo();
-    assert_eq!(p.destination(), f);
-    assert!(p.sweeps().iter().all(|s| s.folder == f));
+    assert_eq!(p.sweep(0).folder, f);
+    assert_eq!(p.sweep(1).folder, FolderId::DEFAULT);
+    assert_eq!(p.sweep(2).folder, FolderId::DEFAULT);
 }
 
 #[test]
-fn undoing_folder_removal_respects_a_new_capture_destination() {
+fn capturing_after_undoing_folder_removal_keeps_new_sweeps_in_measurements() {
     let mut project = Project::default();
-    let left = project.create_folder("Left", &[]).unwrap();
-    let right = project.create_folder("Right", &[]).unwrap();
-    project.set_destination(left);
+    project.capture_with_analysis_failure();
+    let left = project.create_folder("Left", &[0]).unwrap();
     project.remove_folder(left);
-    project.set_destination(right);
-
     project.undo();
 
-    assert_eq!(project.destination(), right);
-    assert_eq!(project.folder(left).name, "Left");
+    project.capture_with_analysis_failure();
+
+    assert_eq!(project.sweep(0).folder, left);
+    assert_eq!(project.selected().unwrap().folder, FolderId::DEFAULT);
 }

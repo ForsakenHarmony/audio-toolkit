@@ -1,4 +1,5 @@
 use super::*;
+use crate::capture::FolderId;
 
 #[test]
 fn keyboard_groups_renames_hides_and_restores_sweeps_in_both_project_tiles() {
@@ -70,7 +71,7 @@ fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static st
 }
 
 #[test]
-fn dragging_from_a_row_then_moving_from_the_menu_preserves_retry_and_capture_routing() {
+fn capture_reopens_measurements_and_moving_a_failed_sweep_preserves_retry() {
     let (mut cx, window, mut ui) = setup();
     let original = window
         .update(&mut cx, |this, _, cx| {
@@ -87,20 +88,22 @@ fn dragging_from_a_row_then_moving_from_the_menu_preserves_retry_and_capture_rou
     ui.simulate_keystrokes("n e a r enter");
     assert!(ui.debug_bounds("near").is_some());
     assert!(ui.debug_bounds("drop-new-folder").is_none());
+    click(&mut ui, "Measurements");
+    click(&mut ui, "sweep-1");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("sweep-2").unwrap().top() < ui.debug_bounds("near").unwrap().top());
+    cx.read(|cx| {
+        let p = &window.read(cx).unwrap().project;
+        assert_eq!(p.selected().unwrap().folder, FolderId::DEFAULT);
+        assert_eq!(p.selection(), Some(1));
+    });
+
     right_click(&mut ui, "sweep-1");
     click(&mut ui, "Move to…");
     click(&mut ui, "move-folder-0");
     assert!(ui.debug_bounds("sweep-1").unwrap().top() < ui.debug_bounds("near").unwrap().top());
-
-    click(&mut ui, "capture-folder");
-    click(&mut ui, "capture-folder-option-1");
-    click(&mut ui, "near");
-    click(&mut ui, "sweep-1");
-    click(&mut ui, "capture-sweep");
-    assert!(ui.debug_bounds("capture-folder").is_none());
-    finish_capture(&cx);
-    assert!(ui.debug_bounds("sweep-2").is_some());
-    assert!(ui.debug_bounds("sweep-2").unwrap().top() > ui.debug_bounds("near").unwrap().top());
 
     drag_to(&mut ui, "sweep-1", "near");
     assert!(ui.debug_bounds("rate-mismatch-1").is_some());
@@ -108,7 +111,8 @@ fn dragging_from_a_row_then_moving_from_the_menu_preserves_retry_and_capture_rou
     cx.run_until_parked();
     cx.read(|cx| {
         let p = &window.read(cx).unwrap().project;
-        assert_eq!(p.sweep(0).folder, p.sweep(1).folder);
+        assert_eq!(p.folder(p.sweep(0).folder).name, "near");
+        assert_eq!(p.sweep(1).folder, FolderId::DEFAULT);
         assert!(std::sync::Arc::ptr_eq(
             &original,
             p.measurement().unwrap().source()
@@ -139,20 +143,23 @@ fn deleting_the_last_sweep_keeps_keyboard_undo_available() {
 }
 
 #[test]
-fn a_new_folder_can_be_named_before_capture_and_renamed_by_keyboard() {
+fn renaming_a_focused_folder_does_not_redirect_capture_from_measurements() {
     let (cx, window, mut ui) = setup();
     right_click(&mut ui, "pane-project");
     click(&mut ui, "New folder…");
     ui.simulate_keystrokes("f a r enter");
+    assert!(ui.debug_bounds("capture-folder").is_none());
     right_click(&mut ui, "far");
-    click(&mut ui, "Capture here");
-    ui.simulate_keystrokes("f2 s e a t enter");
+    assert!(ui.debug_bounds("Rename…").is_some());
+    assert!(ui.debug_bounds("Capture here").is_none());
+    ui.simulate_keystrokes("escape f2 s e a t enter");
     assert!(ui.debug_bounds("seat").is_some());
+
     click(&mut ui, "capture-sweep");
     finish_capture(&cx);
     cx.read(|cx| {
         let p = &window.read(cx).unwrap().project;
-        assert_eq!(p.folder(p.selected().unwrap().folder).name, "seat");
+        assert_eq!(p.selected().unwrap().folder, FolderId::DEFAULT);
     });
 }
 
@@ -167,7 +174,8 @@ fn dragging_multiple_rows_keeps_the_selection_together_and_escape_cancels() {
     ui.simulate_keystrokes("secondary-a");
     drag_to(&mut ui, "sweep-2", "drop-new-folder");
     ui.simulate_keystrokes("escape");
-    assert!(ui.debug_bounds("capture-folder").is_none());
+    assert!(ui.debug_bounds("project-editor").is_none());
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().project.folders().len(), 1));
     drag_to(&mut ui, "sweep-1", "drop-new-folder");
     ui.simulate_keystrokes("s i d e enter");
     cx.read(|cx| {

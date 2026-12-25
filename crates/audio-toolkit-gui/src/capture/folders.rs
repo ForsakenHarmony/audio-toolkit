@@ -21,7 +21,6 @@ pub struct Folder {
 pub(super) struct Folders {
     pub list: Vec<Folder>,
     next: usize,
-    destination: FolderId,
 }
 
 impl Default for Folders {
@@ -32,7 +31,6 @@ impl Default for Folders {
                 name: "Measurements".into(),
             }],
             next: 1,
-            destination: FolderId::DEFAULT,
         }
     }
 }
@@ -48,23 +46,6 @@ impl Project {
 
     pub fn folder(&self, id: FolderId) -> &Folder {
         self.folders().iter().find(|f| f.id == id).unwrap()
-    }
-
-    pub fn destination(&self) -> FolderId {
-        // Keep the choice while its folder is absent. Undo can restore the
-        // folder, but must never override a later explicit choice.
-        let id = self.folders.destination;
-        if self.folders().iter().any(|f| f.id == id) {
-            id
-        } else {
-            FolderId::DEFAULT
-        }
-    }
-
-    pub fn set_destination(&mut self, id: FolderId) {
-        if !self.busy() && self.folders().iter().any(|f| f.id == id) {
-            self.folders.destination = id;
-        }
     }
 
     pub fn label(&self, id: usize) -> String {

@@ -167,25 +167,6 @@ impl MeasurementWorkspace {
             .child(form.heading("Stimulus"))
             .child(stimulus)
             .child(self.meters.clone())
-            .when(self.project.folders().len() > 1, |body| {
-                let folders = self.project.folders();
-                let options: Vec<_> = folders.iter().map(|f| f.name.as_str()).collect();
-                let index = folders
-                    .iter()
-                    .position(|f| f.id == self.project.destination())
-                    .unwrap();
-                let menu = Dropdown::new("capture-folder", "Save to", &options, index);
-                body.child(if self.project.busy() {
-                    field("Save to", menu.value().to_owned())
-                } else {
-                    field(
-                        "Save to",
-                        self.dropdown(tile, menu, menu.field_trigger(0.55), cx, |this, i, _| {
-                            this.project.set_destination(this.project.folders()[i].id);
-                        }),
-                    )
-                })
-            })
             .child(action.mt(ui(form.gap * 2.)))
             .when(fake, |body| {
                 body.child(

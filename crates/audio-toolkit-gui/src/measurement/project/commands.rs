@@ -13,7 +13,6 @@ enum Command {
     Choose,
     Move(FolderId),
     Delete,
-    CaptureHere(FolderId),
     Confirm(FolderId),
     Remove(FolderId),
     Cancel,
@@ -93,11 +92,6 @@ impl MeasurementWorkspace {
                 );
             }
             _ => {
-                if let Some(Row::Folder(f)) = row {
-                    if f != self.project.destination() {
-                        items.push(MenuItem::new("Capture here", CaptureHere(f)));
-                    }
-                }
                 items.push(MenuItem::new("New folder…", New));
                 if let Some(Row::Folder(f)) = row {
                     if f != FolderId::DEFAULT {
@@ -189,7 +183,6 @@ impl MeasurementWorkspace {
                     Choose => this.move_menu(tile, pos, window, cx),
                     Move(f) => this.move_group(f),
                     Delete => this.delete_sweeps(),
-                    CaptureHere(f) => this.project.set_destination(f),
                     Confirm(f) => this.confirm_remove(tile, f, pos, window, cx),
                     Remove(f) => {
                         this.project.remove_folder(f);
