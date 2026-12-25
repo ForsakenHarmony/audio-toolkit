@@ -61,6 +61,22 @@ fn closing_the_owner_waits_for_cleanup_and_preserves_the_other_project() {
 }
 
 #[test]
+fn quit_closes_idle_windows_and_waits_for_the_recording_window() {
+    let (cx, owner, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    click(&mut second, "project-menu");
+
+    second.simulate_keystrokes("cmd-q");
+    cx.run_until_parked();
+
+    assert_eq!(cx.windows(), vec![owner.into()]);
+    assert!(first.debug_bounds("Stopping").is_some());
+    finish_capture(&cx);
+    assert!(cx.windows().is_empty());
+}
+
+#[test]
 fn failed_capture_releases_audio_without_copying_the_error_to_another_window() {
     for fault in [
         crate::capture::FakeInput::SetupFailure,
@@ -374,7 +390,9 @@ fn both_waiting_windows_discover_devices_after_hardware_capture() {
 fn a_long_owner_label_leaves_room_for_the_local_capture_error() {
     let (mut cx, original, mut first) = setup();
     let mut second = second_window(&cx, &mut first);
-    cx.simulate_window_resize(original.into(), size(px(667.), px(407.)));
+    click(&mut first, "capture-sweep");
+    finish_capture(&cx);
+    set_maximum_zoom(&mut first);
     original
         .update(&mut cx, |view, _, _| {
             view.project.next_input = crate::capture::FakeInput::StreamFailure
@@ -392,5 +410,29 @@ fn a_long_owner_label_leaves_room_for_the_local_capture_error() {
     let owner = first.debug_bounds("audio-owner").unwrap();
     let current = first.debug_bounds("capture-error").unwrap();
     assert!(owner.right() < current.left());
+    assert!(current.right() < first.debug_bounds("calibration").unwrap().left());
     assert_eq!(error.size.width, current.size.width);
+}
+
+#[test]
+fn retry_stays_in_the_center_group_when_another_project_uses_audio() {
+    let (mut cx, window, mut first) = setup();
+    let mut second = second_window(&cx, &mut first);
+    let size = shell::default_window_size();
+    cx.simulate_window_resize(window.into(), size);
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.project.capture_with_analysis_failure();
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    click(&mut first, "actions-project");
+    click(&mut first, "Close tile");
+
+    second.simulate_keystrokes("c");
+
+    let owner = first.debug_bounds("audio-owner").unwrap();
+    let retry = first.debug_bounds("retry-analysis").unwrap();
+    assert!((owner.left() + retry.right() - size.width).abs() <= px(1.));
 }

@@ -9,6 +9,7 @@ use gpui::{div, prelude::*, Context, Div};
 impl MeasurementWorkspace {
     pub(super) fn footer(
         &self,
+        width: f32,
         inspector_visible: bool,
         project_visible: bool,
         activity: Option<String>,
@@ -35,7 +36,7 @@ impl MeasurementWorkspace {
         });
         let owner = super::AudioAccess::other_project(cx);
         // The tile header and title bar already show the active pane and device.
-        let crowded = owner.is_some() && error.is_some() && (cancelled || retry);
+        let crowded = width < 850. && owner.is_some() && error.is_some();
         let show_status = owner.is_some() || activity.is_some() || cancelled || error.is_some();
         let center = shell::footer_group()
             .min_w_0()

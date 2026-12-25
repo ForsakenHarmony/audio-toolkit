@@ -287,6 +287,12 @@ impl Render for MeasurementWorkspace {
             )
             .child(self.titlebar(true, window, cx))
             .child(tiles)
-            .child(self.footer(inspector_visible, project_visible, activity, cx))
+            .child(self.footer(
+                viewport.width,
+                inspector_visible,
+                project_visible,
+                activity,
+                cx,
+            ))
     }
 }

@@ -29,6 +29,17 @@ fn click(ui: &mut VisualTestContext, selector: &'static str) {
     ui.simulate_click(point, Default::default());
 }
 
+fn set_maximum_zoom(ui: &mut VisualTestContext) {
+    for id in [
+        "settings",
+        "interface-scale",
+        "interface-scale-option-4",
+        "settings-done",
+    ] {
+        click(ui, id);
+    }
+}
+
 fn press_space(ui: &mut VisualTestContext) {
     ui.simulate_keystrokes("space");
     ui.simulate_event(gpui::KeyUpEvent {
@@ -932,14 +943,7 @@ fn copy_project_to(ui: &mut VisualTestContext, target: &'static str) {
 #[test]
 fn zoomed_docking_preserves_room_for_both_plots() {
     let (cx, window, mut ui) = setup();
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    set_maximum_zoom(&mut ui);
     for _ in 0..2 {
         copy_project_to(&mut ui, "dock-Outer(Left)");
         let impulse = ui.debug_bounds("pane-impulse").unwrap();
@@ -1057,14 +1061,7 @@ fn resizing_keeps_the_regular_plot_minimum_when_both_panes_fit() {
 fn a_moved_controls_divider_preserves_capture_at_high_zoom() {
     let (cx, window, mut ui) = setup();
     drag_controls(&mut ui, -5.);
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    set_maximum_zoom(&mut ui);
 
     let capture = ui.debug_bounds("pane-capture").unwrap();
     assert!(capture.size.width >= px(204. * 1.5) - px(1.), "{capture:?}");
@@ -1093,14 +1090,7 @@ fn docking_on_controls_uses_the_new_split_minimum_after_zoom() {
     copy_project_to(&mut ui, "divider-Controls");
     assert!(ui.debug_bounds("pane-magnitude").unwrap().size.width < px(350.));
 
-    for id in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, id);
-    }
+    set_maximum_zoom(&mut ui);
     cx.simulate_window_resize(window.into(), size(px(1200.), px(900.)));
     cx.run_until_parked();
 

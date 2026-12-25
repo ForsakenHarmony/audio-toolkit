@@ -292,14 +292,7 @@ fn cancelling_a_new_sweep_restores_the_short_tail_guidance_with_inspector_hidden
     assert!(ui.debug_bounds("retry-analysis").is_none());
     assert!(ui.debug_bounds("sweep-2").is_none());
 
-    for control in [
-        "settings",
-        "interface-scale",
-        "interface-scale-option-4",
-        "settings-done",
-    ] {
-        click(&mut ui, control);
-    }
+    set_maximum_zoom(&mut ui);
 
     let enlarged = ui.debug_bounds("capture-error").unwrap();
     let calibration = ui.debug_bounds("calibration").unwrap();

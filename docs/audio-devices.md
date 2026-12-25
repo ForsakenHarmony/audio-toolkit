@@ -24,7 +24,7 @@ Only one window can scan devices at a time. During a scan or a hardware sweep, *
 
 A scan runs on a dedicated thread. You can close its window without waiting for the driver. If the driver stops responding, hardware sweeps and further scans stay blocked in all windows until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep.
 
-If you close the recording window or quit during a sweep, Audio Toolkit waits for the audio stream to close. A driver that stops responding during shutdown can keep the window open and delay Quit.
+When you close the recording window during a sweep, Audio Toolkit waits for the audio stream to close. On macOS, choosing **Quit Audio Toolkit** in the application menu or pressing **Cmd+Q** also waits for the stream. An unresponsive driver can delay these actions. System shutdown can bypass this cleanup.
 
 ## Native PipeWire on Linux
 
