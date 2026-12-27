@@ -29,7 +29,7 @@ Transfer status 0 means measured, 1 means weak excitation and 2 means no excitat
 
 ## Open and migrate
 
-Open read-only with [integrity checking](https://docs.rs/redb/5.0.1/redb/struct.Builder.html#method.set_check_integrity_on_open). This verifies the checksums of the committed pages. If an interrupted save requires repair, make a private writable copy, let redb repair it and validate the recovered revision. Leave the source untouched. Report any failure and keep the open project intact.
+Open read-only with [integrity checking](https://docs.rs/redb/5.0.1/redb/struct.Builder.html#method.set_check_integrity_on_open). This verifies the checksums of the committed pages. If an interrupted save requires repair, open a private writable copy with the same integrity check enabled. Let redb repair the copy and validate the recovered revision. Leave the source untouched. Report any failure and keep the open project intact.
 
 Check the format identifier and project version before decoding arrays. Reject unsupported versions with the file version and supported range. Bound counts and lengths before allocating. Check byte lengths with overflow-safe arithmetic, complete chunk sequences, transfer statuses, channel alignment, unique identities and acyclic source links. Reject missing sources and unknown encodings. Only replace the open project after validation succeeds. Opening needs no devices, external calibration files or analysis work.
 
@@ -39,7 +39,11 @@ Keep fixtures for every released format. Before upgrading redb, check both the f
 
 ## Save and recover
 
-Save a fixed project revision. Open an existing compatible project for writing only during a save. Exclude other writers and check for external changes before updating it. Use immediate durability and [quick repair](https://docs.rs/redb/5.0.1/redb/struct.WriteTransaction.html#method.set_quick_repair). Quick repair enables [two-phase commit](https://docs.rs/redb/5.0.1/redb/struct.WriteTransaction.html#method.set_two_phase_commit), which flushes the new data before making the revision current and syncs again afterwards. Keep integrity checks on open.
+Save a fixed project revision. Open an existing project for writing only during a save. Exclude other writers and check the file's identity and external changes before giving redb write access. If the file changed or its identity is uncertain, stop the in-place save and preserve the edits.
+
+On routine saves to the unchanged file, leave `set_check_integrity_on_open` off. This avoids scanning every recording again on each rename. A [plain writable open](https://docs.rs/redb/5.0.1/redb/struct.Database.html#method.open) trusts the file and may panic on undetected corruption. A matching project revision alone cannot rule out external changes. If corruption is suspected, require a checked read-only open before proceeding.
+
+Use immediate durability and [quick repair](https://docs.rs/redb/5.0.1/redb/struct.WriteTransaction.html#method.set_quick_repair). Quick repair enables [two-phase commit](https://docs.rs/redb/5.0.1/redb/struct.WriteTransaction.html#method.set_two_phase_commit), which flushes the new data before making the revision current and syncs again afterwards.
 
 Store changed results under new array IDs. Remove chunks only when no object in the new revision references them. Commit these changes and the new manifest together. Abort on cancellation before commit. After commit, explicitly [close the database](https://docs.rs/redb/5.0.1/redb/struct.Database.html#method.close) and check the result before reporting success. If commit or close fails, report a failed save and retain recovery data. The revision may already be on disk. Check it before retrying.
 

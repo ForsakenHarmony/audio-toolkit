@@ -68,7 +68,7 @@ These measurements cover storage with packed buffers. They exclude capture, anal
 
 ### redb
 
-Use a release build with redb 5.0.1, a 32 MiB cache, immediate durability and quick repair. Use separate tables for the manifest and arrays. Split each array into chunks of up to 261,888 bytes. Preload packed buffers before writes.
+Use a release build with redb 5.0.1, a 32 MiB cache, immediate durability and quick repair. Use separate tables for the manifest and arrays. Split each array into chunks of up to 261,888 bytes. Preload packed buffers before writes. Enable `set_check_integrity_on_open` on read-only opens and writable repair copies. Leave it off when reopening an unchanged file for a save. Enabling it on a writable open makes [redb rebuild the allocator and commit](https://github.com/cberner/redb/blob/5b78ec8227d473b9db7cc85e91befc460df82c98/src/db.rs#L1821-L1869) even for a clean file. The benchmark excludes external change detection.
 
 1. Time the first save from JSON serialization through creating a sibling file, committing, closing and renaming it. Time an edit through opening the existing database, replacing the manifest, committing and closing. The incremental experiment above used pre-serialized manifests and wrote directly to the new file on the first save.
 2. For the open column, open read-only with integrity checking, parse the manifest, assemble all arrays in memory and close. Exclude the later verification open after the rename.
