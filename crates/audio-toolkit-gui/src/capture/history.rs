@@ -1,4 +1,5 @@
-use super::{folders::Folder, FolderId, Project, SweepItem};
+use super::{folders::Folder, FolderId, MeasurementId, Project, SweepRow};
+use audio_toolkit_project::RemovedSweep;
 use audio_toolkit_tiling::{EditHistory, HistoryState};
 
 pub(super) type History = EditHistory<Edit>;
@@ -11,18 +12,18 @@ pub(super) enum Edit {
     Move(Vec<(usize, FolderId)>),
     Remove(FolderId, Vec<(usize, FolderId)>),
     Insert(Folder, Vec<(usize, FolderId)>),
-    Restore(Vec<SweepItem>, usize),
+    Restore(Vec<(SweepRow, RemovedSweep)>, usize),
     Delete(Vec<usize>, Option<usize>),
 }
 
 impl Project {
     pub(super) fn deleted_colors(&self) -> impl Iterator<Item = (u32, bool)> + '_ {
         self.history.undo_steps().flat_map(|edit| {
-            let deleted: &[SweepItem] = match edit {
+            let deleted: &[(SweepRow, RemovedSweep)] = match edit {
                 Edit::Restore(items, _) => items,
                 _ => &[],
             };
-            deleted.iter().map(|s| (s.color, false))
+            deleted.iter().map(|(s, _)| (s.color, false))
         })
     }
 
@@ -71,7 +72,7 @@ impl Project {
     fn apply_edit(&mut self, edit: Edit) -> Edit {
         use Edit::*;
         match edit {
-            Name(id, name) => Name(id, std::mem::replace(&mut self.sweep_mut(id).name, name)),
+            Name(id, name) => Name(id, self.data.rename(MeasurementId(id), name).unwrap()),
             FolderName(id, name) => {
                 let f = self.folders.list.iter_mut().find(|f| f.id == id).unwrap();
                 FolderName(id, std::mem::replace(&mut f.name, name))
@@ -109,6 +110,13 @@ impl Project {
                 let removed = self
                     .sweeps
                     .extract_if(.., |s| ids.contains(&s.id))
+                    .map(|row| {
+                        let removed = self
+                            .data
+                            .remove_sweep(MeasurementId(row.id))
+                            .expect("independent sweep");
+                        (row, removed)
+                    })
                     .collect();
                 self.selection = next
                     .filter(|id| self.position(*id).is_some())
@@ -118,8 +126,11 @@ impl Project {
             }
             Restore(sweeps, primary) => {
                 let next = self.selection;
-                let ids: Vec<_> = sweeps.iter().map(|s| s.id).collect();
-                self.sweeps.extend(sweeps);
+                let ids: Vec<_> = sweeps.iter().map(|(s, _)| s.id).collect();
+                for (row, removed) in sweeps.into_iter().rev() {
+                    self.data.restore_sweep(removed).unwrap();
+                    self.sweeps.push(row);
+                }
                 self.sweeps.sort_by_key(|s| s.id);
                 self.select_many(primary, ids.clone());
                 Delete(ids, next)

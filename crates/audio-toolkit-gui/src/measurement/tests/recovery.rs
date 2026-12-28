@@ -150,11 +150,17 @@ fn hardware_failure_keeps_the_previous_recording_and_allows_new_settings() {
         assert!(ui.debug_bounds("magnitude-sweep-2").is_some());
         assert!(ui.debug_bounds("clipping-warning").is_none());
         cx.read(|cx| {
-            let sweeps = window.read(cx).unwrap().project.sweeps();
-            assert_eq!(sweeps.len(), 2);
-            assert!(std::sync::Arc::ptr_eq(&first, &sweeps[0].recording));
+            let project = &window.read(cx).unwrap().project;
+            assert_eq!(project.sweeps().len(), 2);
+            assert!(std::sync::Arc::ptr_eq(&first, project.sweep(0).recording));
             assert_eq!(
-                sweeps[1].recording.playback().sweep.settings().peak_dbfs,
+                project
+                    .sweep(1)
+                    .recording
+                    .playback()
+                    .sweep
+                    .settings()
+                    .peak_dbfs,
                 -60.
             );
         });
@@ -196,7 +202,7 @@ fn a_short_hardware_tail_identifies_the_selected_device_and_allows_retry() {
     assert!(ui.debug_bounds("sweep-1").is_some());
     cx.read(|cx| {
         let project = &window.read(cx).unwrap().project;
-        let recording = &project.selected().unwrap().recording;
+        let recording = project.selected().unwrap().recording;
         assert_eq!(recording.config().input_device, "usb-42");
         assert_eq!(recording.streams().minimum_round_trip_frames, Some(1024));
     });

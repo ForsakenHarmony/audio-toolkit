@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           cargo fmt --all -- --check
-          offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis)
+          offline=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-analysis -p audio-toolkit-project)
           capture=$(cargo tree --locked --prefix none -p audio-toolkit-measurement -p audio-toolkit-cpal)
           if grep -E '^(cpal|gpui|gpui-fast) ' <<< "$offline" || grep -E '^(rustfft|gpui|gpui-fast) ' <<< "$capture"; then
             exit 1
@@ -96,7 +96,8 @@ jobs:
         if: matrix.part == 'tests'
         run: >-
           cargo test --workspace --locked
-          --exclude audio-toolkit-analysis --exclude audio-toolkit-measurement --exclude audio-toolkit-units
+          --exclude audio-toolkit-analysis --exclude audio-toolkit-measurement
+          --exclude audio-toolkit-project --exclude audio-toolkit-units
           --exclude audio-toolkit-gui --exclude audio-toolkit
       - name: Discover ALSA and rescan after PipeWire starts
         if: matrix.part == 'tests'
@@ -128,9 +129,11 @@ jobs:
           EOF
           # Keep workspace features so Cargo can reuse the devices test binary.
           cargo test --workspace --locked --test devices alsa_discovery_and_pipewire_rescan -- --ignored --exact
-      - name: Test analysis, measurement and units
+      - name: Test analysis, measurement, project data and units
         if: matrix.part == 'analysis'
-        run: cargo test --locked -p audio-toolkit-analysis -p audio-toolkit-measurement -p audio-toolkit-units
+        run: >-
+          cargo test --locked -p audio-toolkit-analysis -p audio-toolkit-measurement
+          -p audio-toolkit-project -p audio-toolkit-units
       - name: Test the GUI and application
         if: matrix.part == 'gui' || matrix.part == 'project'
         run: |

@@ -76,20 +76,25 @@ impl RequiredChannels {
         output: &Channel,
         inputs: impl Iterator<Item = &'a Channel>,
     ) -> Result<Self, ConfigurationError> {
+        Ok(Self {
+            highest_input: Self::highest_input(inputs)?,
+            highest_output: output.index,
+        })
+    }
+
+    pub(crate) fn highest_input<'a>(
+        inputs: impl Iterator<Item = &'a Channel>,
+    ) -> Result<u16, ConfigurationError> {
         let mut selected = HashSet::new();
         for input in inputs {
             if !selected.insert(input.index) {
                 return Err(ConfigurationError::InvalidInputs);
             }
         }
-
-        Ok(Self {
-            highest_input: selected
-                .into_iter()
-                .max()
-                .ok_or(ConfigurationError::InvalidInputs)?,
-            highest_output: output.index,
-        })
+        selected
+            .into_iter()
+            .max()
+            .ok_or(ConfigurationError::InvalidInputs)
     }
 }
 

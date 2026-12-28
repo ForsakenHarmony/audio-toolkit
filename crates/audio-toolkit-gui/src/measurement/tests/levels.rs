@@ -184,8 +184,7 @@ fn check_native_hits(hardware: bool) {
 
         let recording = window
             .update(&mut cx, |view, _, cx| {
-                let recording = view.project.captured(result).unwrap();
-                view.project.fail_analysis(&recording);
+                let recording = view.project.fail_analysis(result);
                 cx.notify();
                 recording
             })
@@ -248,7 +247,7 @@ fn completed_sweep_clears_the_bars_but_keeps_a_last_frame_clip() {
     assert!(ui.debug_bounds("clipping-warning").is_some());
     cx.read(|cx| {
         let project = &window.read(cx).unwrap().project;
-        let recording = &project.selected().unwrap().recording;
+        let recording = project.selected().unwrap().recording;
         assert_eq!(recording.inputs()[0].samples.last(), Some(&1.));
     });
 }

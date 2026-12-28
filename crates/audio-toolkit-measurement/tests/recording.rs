@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use audio_toolkit_measurement::{
     require_matching_sample_rates, Channel, ConfigurationError, DuplexConfig, DuplexInfo,
-    RecordedInput, RecordingError, StreamInfo, SweepPlayback, SweepRecording, SweepSettings,
+    InputRecording, RecordedInput, RecordingError, StreamInfo, SweepPlayback, SweepRecording,
+    SweepSettings,
 };
 
 struct Parts {
@@ -13,6 +14,15 @@ struct Parts {
 }
 
 impl Parts {
+    fn input_recording(self) -> Result<InputRecording, RecordingError> {
+        InputRecording::new(
+            self.config.host,
+            self.config.input_device,
+            self.streams.input,
+            self.inputs,
+        )
+    }
+
     fn recording(self) -> Result<SweepRecording, RecordingError> {
         SweepRecording::from_samples(self.config, self.streams, self.playback, self.inputs)
     }
@@ -201,4 +211,56 @@ fn rejects_missing_or_duplicate_inputs() {
             RecordingError::Configuration(ConfigurationError::InvalidInputs)
         );
     }
+}
+
+#[test]
+fn input_only_recordings_require_distinct_channels_on_the_stream() {
+    let mut empty = parts();
+    empty.inputs.clear();
+    let mut duplicate = parts();
+    duplicate.inputs[0].channel.index = 0;
+    let mut unavailable = parts();
+    unavailable.inputs[0].channel.index = 2;
+
+    for data in [empty, duplicate] {
+        assert_eq!(
+            data.input_recording().unwrap_err(),
+            RecordingError::Configuration(ConfigurationError::InvalidInputs)
+        );
+    }
+    assert_eq!(
+        unavailable.input_recording().unwrap_err(),
+        RecordingError::Configuration(ConfigurationError::Channel {
+            direction: "input",
+            index: 2,
+            channels: 2,
+        })
+    );
+}
+
+#[test]
+fn input_only_recordings_require_a_rate_and_complete_aligned_frames() {
+    let mut no_rate = parts();
+    no_rate.streams.input.rate_hz = 0;
+    let mut empty = parts();
+    for input in &mut empty.inputs {
+        input.samples.clear();
+    }
+    let mut short = parts();
+    short.inputs[1].samples.pop();
+
+    for data in [no_rate, empty] {
+        assert_eq!(
+            data.input_recording().unwrap_err(),
+            RecordingError::EmptyInput
+        );
+    }
+    assert_eq!(
+        short.input_recording().unwrap_err(),
+        RecordingError::InputLength {
+            index: 0,
+            expected: 5600,
+            actual: 5599
+        }
+    );
 }

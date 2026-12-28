@@ -1,0 +1,15 @@
+[package]
+name = "audio-toolkit-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+audio-toolkit-analysis.workspace = true
+audio-toolkit-measurement.workspace = true
+thiserror = "2"
+indexmap = "2"

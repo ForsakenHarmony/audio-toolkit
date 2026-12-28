@@ -5,6 +5,7 @@ members = [
     "crates/audio-toolkit",
     "crates/audio-toolkit-gui",
     "crates/audio-toolkit-analysis",
+    "crates/audio-toolkit-project",
     "crates/audio-toolkit-cpal",
     "crates/audio-toolkit-measurement",
     "crates/audio-toolkit-demo",
@@ -32,6 +33,7 @@ audio-toolkit-audio-ui = { path = "crates/audio-toolkit-audio-ui" }
 audio-toolkit-units = { path = "crates/audio-toolkit-units" }
 audio-toolkit-cpal = { path = "crates/audio-toolkit-cpal" }
 audio-toolkit-analysis = { path = "crates/audio-toolkit-analysis" }
+audio-toolkit-project = { path = "crates/audio-toolkit-project" }
 audio-toolkit-measurement = { path = "crates/audio-toolkit-measurement" }
 audio-toolkit-gui = { path = "crates/audio-toolkit-gui" }
 audio-toolkit-plots = { path = "crates/audio-toolkit-plots" }
