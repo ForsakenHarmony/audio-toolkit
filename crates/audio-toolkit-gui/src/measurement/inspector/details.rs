@@ -61,15 +61,15 @@ impl Field {
     }
 
     fn update(self, details: &mut MeasurementDetails, text: &str) -> Result<(), &'static str> {
-        let number = || {
+        let number = || -> Result<Option<f64>, &'static str> {
             if text.is_empty() {
                 return Ok(None);
             }
-            text.replace(',', ".")
+            let value = text
+                .replace(',', ".")
                 .parse::<f64>()
-                .ok()
-                .map(Some)
-                .ok_or("Enter a number or clear the field")
+                .map_err(|_| "Enter a number or clear the field")?;
+            Ok(Some(if value == 0. { 0. } else { value }))
         };
         match self {
             Self::Speaker => details.speaker = text.into(),

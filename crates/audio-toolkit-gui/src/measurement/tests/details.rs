@@ -92,7 +92,11 @@ fn angles_accept_signed_decimals_and_distinguish_zero_from_a_cleared_value() {
     assert_eq!(angle(), Some(-15.5));
 
     click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("- 0 enter");
+    click(&mut ui, "horizontal");
     ui.simulate_keystrokes("0 enter");
+    assert_eq!(angle().unwrap().to_string(), "0");
+
     click(&mut ui, "horizontal");
     ui.simulate_keystrokes("backspace enter");
     assert_eq!(angle(), None);
@@ -490,4 +494,62 @@ fn returning_to_the_app_resumes_notes_without_triggering_capture() {
         assert!(!project.busy());
         assert_eq!(project.sweep(0).details.notes, "abc");
     });
+}
+
+#[test]
+fn holding_tab_in_either_direction_stops_on_the_next_field() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+
+    for (field, key, value) in [
+        ("position-name", "tab", "3 0 enter"),
+        ("distance", "shift-tab", "1 5 enter"),
+    ] {
+        click(&mut ui, field);
+        ui.simulate_keystrokes(key);
+        ui.simulate_event(KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        ui.simulate_keystrokes(value);
+    }
+
+    cx.read(|cx| {
+        let position = &window.read(cx).unwrap().project.sweep(0).details.position;
+        assert_eq!(position.horizontal_degrees, Some(30.));
+        assert_eq!(position.vertical_degrees, Some(15.));
+    });
+}
+
+#[test]
+fn dragging_the_inspector_scrollbar_keeps_notes_open() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        click(&mut ui, "position-notes");
+        ui.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        click(&mut ui, "notes");
+        ui.simulate_keystrokes("a");
+        let inspector = ui.debug_bounds("pane-inspector").unwrap();
+        let top = ui.debug_bounds("Captured").unwrap().top();
+
+        let start = gpui::point(inspector.right() - px(4.), inspector.top() + px(36.));
+        history::drag(&mut ui, start, start + gpui::point(px(0.), px(20.)));
+        cx.run_until_parked();
+        assert!(ui.debug_bounds("Captured").unwrap().top() < top);
+        ui.simulate_keystrokes("b c enter");
+
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            assert!(!project.busy());
+            assert_eq!(project.sweep(0).details.notes, "abc");
+        });
+    }
 }

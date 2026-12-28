@@ -132,6 +132,9 @@ pub trait WorkspaceHost: Host {
         };
         let form_field = input.read(cx).is_form_field();
         let outside = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            if form_field && window.default_prevented() {
+                return;
+            }
             // Opening a wrapped value can move a different control under the
             // pointer. The rest of the double-click belongs to the field.
             if form_field && event.button == MouseButton::Left && event.click_count > 1 {
@@ -198,7 +201,8 @@ pub trait WorkspaceHost: Host {
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             let key = event.keystroke.key.as_str();
             if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
-                if finish(this, key == "escape", window, cx) {
+                let repeating_tab = key == "tab" && event.is_held;
+                if !repeating_tab && finish(this, key == "escape", window, cx) {
                     if key == "tab" && editor.read(cx).is_form_field() {
                         audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx);
                     } else {

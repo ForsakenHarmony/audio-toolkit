@@ -40,10 +40,11 @@ impl RenderOnce for ScrollBody {
         let hover = window.use_state(cx, |_, _| false);
         let hovered = *hover.read(cx);
         let unit = |n| px(n) * interface_scale(window);
+        let track_width = unit(8.);
         let bar = Scrollbar::vertical(&handle)
             .mode(ScrollbarMode::Always)
             .styles(|s| {
-                s.track(|t| t.width(unit(8.)))
+                s.track(|t| t.width(track_width))
                     .thumb(|t| {
                         t.radius(unit(3.))
                             // A split Project tile can have less than 48 px of track.
@@ -63,6 +64,18 @@ impl RenderOnce for ScrollBody {
             .id("scroll-viewport")
             .relative()
             .size_full()
+            .when(standalone, |viewport| {
+                // Keep the focused field open while the scrollbar handles the press.
+                let scroll = handle.clone();
+                viewport.capture_any_mouse_down(move |event, window, _| {
+                    if event.button == gpui::MouseButton::Left
+                        && scroll.max_offset().y > px(0.)
+                        && event.position.x >= scroll.bounds().right() - track_width
+                    {
+                        window.prevent_default();
+                    }
+                })
+            })
             .on_hover(move |inside, _, cx| {
                 hover.update(cx, |state, cx| {
                     *state = *inside;
