@@ -654,3 +654,46 @@ fn blur_discards_a_rejected_edit_if_the_sweep_has_already_been_removed() {
         assert!(workspace.project.sweeps().is_empty());
     });
 }
+
+#[test]
+fn correcting_an_error_in_a_short_inspector_keeps_the_input_still() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "actions-inspector");
+    click(&mut ui, "Duplicate below");
+    set_maximum_zoom(&mut ui);
+    let tile = ui.debug_bounds("pane-inspector").unwrap();
+    let divider = gpui::point(tile.center().x, tile.top() - px(GUTTER * 1.5 / 2.));
+    history::drag(&mut ui, divider, gpui::point(divider.x, tile.bottom()));
+    cx.run_until_parked();
+    let tile = ui.debug_bounds("pane-inspector").unwrap();
+    let top = tile.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT * 1.5);
+    let distance = ui.debug_bounds("distance").unwrap();
+    scroll_project(
+        &cx,
+        &mut ui,
+        tile.center(),
+        (tile.bottom() - distance.bottom()).into(),
+    );
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("x enter");
+    assert!(ui.debug_bounds("detail-error").is_some());
+
+    let editor = ui.debug_bounds("detail-editor").unwrap();
+    for key in ["backspace", "1", ".", "5"] {
+        ui.simulate_keystrokes(key);
+        let current = ui.debug_bounds("detail-editor").unwrap();
+        assert_eq!(current, editor);
+        assert!(current.top() >= top && current.bottom() <= tile.bottom());
+        let error = ui.debug_bounds("detail-error").unwrap();
+        assert!(error.top() >= current.bottom() && error.bottom() <= tile.bottom());
+    }
+
+    ui.simulate_keystrokes("enter");
+    cx.read(|cx| {
+        let details = window.read(cx).unwrap().project.sweep(0).details;
+        assert_eq!(details.position.distance_m, Some(1.5));
+    });
+}

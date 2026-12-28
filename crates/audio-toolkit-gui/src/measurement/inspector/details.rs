@@ -79,7 +79,7 @@ impl Field {
             let value = text
                 .replace(',', ".")
                 .parse::<f64>()
-                .map_err(|_| "Enter a number or clear the field")?;
+                .map_err(|_| "Enter a number")?;
             Ok(Some(if value == 0. { 0. } else { value }))
         };
         match self {
@@ -148,7 +148,7 @@ impl MeasurementWorkspace {
         let (key, label) = field.label();
         let id = item.id;
         let stacked = stacked || field == Field::Notes;
-        let mut row = div()
+        let row = div()
             .flex()
             .px(ui(6.))
             .pt(ui(3.))
@@ -169,24 +169,27 @@ impl MeasurementWorkspace {
             .as_ref()
             .filter(|e| e.tile == tile && e.field == field && e.id == id)
         {
-            row = row.child(control.child(Self::name_input(
+            let control = control.child(Self::name_input(
                 &edit.input,
                 &self.focus,
                 Self::finish_detail,
                 cx,
-            )));
+            ));
             if let Some(error) = edit.error {
                 let message = div()
                     .id("detail-error")
                     .role(gpui::Role::Alert)
                     .debug_selector(|| "detail-error".into())
-                    .px(ui(6.))
                     .whitespace_normal()
                     .text_color(rgb(THEME.plot.reference))
                     .child(error);
-                row = div().child(row).child(message);
+                // A short pane may only fit the input and its error together.
+                if stacked {
+                    return row.child(reveal_on_tab(control.child(message)));
+                }
+                return reveal_on_tab(div().child(row.child(control)).child(message.px(ui(6.))));
             }
-            return reveal_on_tab(row);
+            return reveal_on_tab(row.child(control));
         }
         let trigger = text_field(
             key,
@@ -264,7 +267,7 @@ impl MeasurementWorkspace {
                 self.project
                     .set_details(edit.id, details)
                     .map_err(|error| match error {
-                        ProjectError::InvalidDistance => "Enter a distance of zero or more",
+                        ProjectError::InvalidDistance => "Enter 0 m or more",
                         ProjectError::InvalidAngle => "Enter a finite angle",
                         _ => "Measurement unavailable",
                     })

@@ -114,8 +114,13 @@ pub(crate) fn reveal(
     cx: &mut App,
 ) {
     let viewport = scroll.bounds();
-    let delta = (viewport.top() - bounds.top()).max(px(0.))
-        + (viewport.bottom() - bounds.bottom()).min(px(0.));
+    // A row taller than the viewport cannot show both edges. Keep its top
+    // stable instead of alternating between the edges on each keystroke.
+    let delta = if bounds.size.height > viewport.size.height || bounds.top() < viewport.top() {
+        viewport.top() - bounds.top()
+    } else {
+        (viewport.bottom() - bounds.bottom()).min(px(0.))
+    };
     if delta != px(0.) {
         let mut offset = scroll.offset();
         offset.y += delta;
