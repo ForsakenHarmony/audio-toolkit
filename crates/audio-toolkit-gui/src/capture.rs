@@ -14,8 +14,8 @@ use audio_toolkit_measurement::{
 };
 pub use audio_toolkit_project::Analysis;
 use audio_toolkit_project::{
-    AnalysisJob, AnalysisOutcome, MeasurementDetails, MeasurementId, ProjectData, Recording,
-    SweepResult,
+    AnalysisJob, AnalysisOutcome, MeasurementDetails, MeasurementId, ProjectData, ProjectError,
+    Recording, SweepResult,
 };
 use std::sync::Arc;
 
@@ -202,6 +202,10 @@ impl Project {
 
     fn position(&self, id: usize) -> Option<usize> {
         self.sweeps.binary_search_by_key(&id, |item| item.id).ok()
+    }
+
+    pub fn details(&self, id: usize) -> Result<&MeasurementDetails, ProjectError> {
+        Ok(&self.data.measurement(MeasurementId(id))?.details)
     }
 
     pub fn sweep(&self, id: usize) -> SweepItem<'_> {

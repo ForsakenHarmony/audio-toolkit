@@ -605,3 +605,52 @@ fn assert_distance_error_visible(ui: &mut VisualTestContext) {
         "{editor:?} and {error:?} outside {inspector:?}"
     );
 }
+
+#[test]
+fn clicking_another_field_keeps_a_rejected_edit_open_for_correction() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("1 x enter");
+
+    click(&mut ui, "vertical");
+    assert!(ui.debug_bounds("detail-error").is_some());
+    ui.simulate_keystrokes("backspace 5 enter");
+
+    cx.read(|cx| {
+        let position = &window.read(cx).unwrap().project.sweep(0).details.position;
+        assert_eq!(position.horizontal_degrees, Some(15.));
+        assert_eq!(position.vertical_degrees, None);
+    });
+}
+
+#[test]
+fn blur_discards_a_rejected_edit_if_the_sweep_has_already_been_removed() {
+    let (mut cx, window, mut ui) = setup();
+    ui.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1 enter");
+    assert!(ui.debug_bounds("detail-error").is_some());
+
+    // Simulate removal before the pending blur callback runs.
+    window
+        .update(&mut cx, |view, window, cx| {
+            view.project.delete_selection(None);
+            window.focus(&view.focus, cx);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    cx.read(|cx| {
+        let workspace = window.read(cx).unwrap();
+        assert!(workspace.details.editing.is_none());
+        assert!(workspace.project.sweeps().is_empty());
+    });
+}

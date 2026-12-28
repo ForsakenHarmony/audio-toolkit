@@ -128,7 +128,7 @@ impl MeasurementWorkspace {
             .when_some(streams.minimum_round_trip_frames, |s, frames| {
                 s.child(fields.table("Timing", [("Min. round trip", format!("{frames} frames"))]))
             })
-            .map(audio_toolkit_ui::scrollable)
+            .map(audio_toolkit_ui::scrollable_form_body)
             .into_any_element()
     }
 }

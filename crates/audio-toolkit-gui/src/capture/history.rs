@@ -53,7 +53,7 @@ impl Project {
         id: usize,
         details: MeasurementDetails,
     ) -> Result<(), ProjectError> {
-        if self.sweep(id).details != &details {
+        if self.details(id)? != &details {
             let previous = self.data.set_details(MeasurementId(id), details)?;
             self.history.record(Edit::Details(id, previous));
         }

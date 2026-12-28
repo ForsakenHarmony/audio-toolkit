@@ -18,7 +18,7 @@ fn setup() -> (
     VisualTestContext,
 ) {
     let mut cx = TestAppContext::single();
-    let window = cx.open_window(size(px(1000.), px(610.)), MeasurementWorkspace::new);
+    let window = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
     let ui = VisualTestContext::from_window(window.into(), &cx);
     (cx, window, ui)
 }

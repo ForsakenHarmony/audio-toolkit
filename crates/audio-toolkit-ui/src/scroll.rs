@@ -5,38 +5,50 @@ use gpui::{div, prelude::*, px, rgb, App, Div, Element, ScrollHandle, Stateful, 
 use gpui_base::{Scrollbar, ScrollbarMode};
 
 pub fn scrollable(content: Stateful<Div>) -> Stateful<Div> {
-    scroll_container(content, None)
+    scroll_container(content, ScrollMode::Plain)
+}
+
+/// Reveal focused fields and keep the editor active during scrollbar drags.
+pub fn scrollable_form_body(content: Stateful<Div>) -> Stateful<Div> {
+    scroll_container(content, ScrollMode::Form)
 }
 
 pub fn tracked_scrollable(content: Stateful<Div>, handle: &ScrollHandle) -> Stateful<Div> {
-    scroll_container(content, Some(handle.clone()))
+    scroll_container(content, ScrollMode::Tracked(handle.clone()))
 }
 
-fn scroll_container(content: Stateful<Div>, handle: Option<ScrollHandle>) -> Stateful<Div> {
+enum ScrollMode {
+    Plain,
+    Form,
+    Tracked(ScrollHandle),
+}
+
+fn scroll_container(content: Stateful<Div>, mode: ScrollMode) -> Stateful<Div> {
     // Scope the handle to this copy of the tile and the content it displays.
     div()
         .id(Element::id(&content).expect("scrollable content has an id"))
         .size_full()
         .flex_1()
         .min_h_0()
-        .child(ScrollBody { content, handle })
+        .child(ScrollBody { content, mode })
 }
 
 #[derive(IntoElement)]
 struct ScrollBody {
     content: Stateful<Div>,
-    handle: Option<ScrollHandle>,
+    mode: ScrollMode,
 }
 
 impl RenderOnce for ScrollBody {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let standalone = self.handle.is_none();
-        let handle = self.handle.unwrap_or_else(|| {
-            window
+        let form = matches!(self.mode, ScrollMode::Form);
+        let handle = match self.mode {
+            ScrollMode::Tracked(handle) => handle,
+            ScrollMode::Plain | ScrollMode::Form => window
                 .use_state(cx, |_, _| ScrollHandle::new())
                 .read(cx)
-                .clone()
-        });
+                .clone(),
+        };
         let hover = window.use_state(cx, |_, _| false);
         let hovered = *hover.read(cx);
         let unit = |n| px(n) * interface_scale(window);
@@ -64,7 +76,7 @@ impl RenderOnce for ScrollBody {
             .id("scroll-viewport")
             .relative()
             .size_full()
-            .when(standalone, |viewport| {
+            .when(form, |viewport| {
                 // Keep the focused field open while the scrollbar handles the press.
                 let scroll = handle.clone();
                 viewport.capture_any_mouse_down(move |event, window, _| {
@@ -85,8 +97,8 @@ impl RenderOnce for ScrollBody {
             .child(
                 self.content
                     .size_full()
-                    .when(standalone, |s| {
-                        s.on_action(crate::scrollable_form::reveal_section(handle.clone(), 0))
+                    .when(form, |s| {
+                        s.on_action(crate::scrollable_form::reveal_section(handle.clone(), None))
                     })
                     .overflow_y_scroll()
                     .track_scroll(&handle),

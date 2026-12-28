@@ -207,7 +207,13 @@ impl MeasurementWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let value = field.value(self.project.sweep(id).details);
+        if !self.finish_detail(false, window, cx) {
+            return;
+        }
+        let Ok(details) = self.project.details(id) else {
+            return;
+        };
+        let value = field.value(details);
         let input = cx.new(|cx| {
             InlineEditor::new(
                 "detail-editor",
@@ -246,7 +252,10 @@ impl MeasurementWorkspace {
         if cancel {
             return true;
         }
-        let mut details = self.project.sweep(edit.id).details.clone();
+        // The sweep may have been removed before the editor lost focus.
+        let Ok(mut details) = self.project.details(edit.id).cloned() else {
+            return true;
+        };
         let input = edit.input.read(cx);
         let result = edit
             .field

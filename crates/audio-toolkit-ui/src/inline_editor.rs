@@ -422,36 +422,34 @@ impl Render for InlineEditor {
             .track_focus(&self.focus)
             .aria_label(self.label)
             .aria_value(self.text.clone());
+        let text_input = |editor: gpui::Stateful<gpui::Div>| {
+            editor
+                .role(gpui::Role::TextInput)
+                .flex_none()
+                .h(ui(21.))
+                .rounded(ui(THEME.radius.control))
+                .bg(rgb(THEME.colors.raised))
+                .border_1()
+                .border_color(rgb(THEME.colors.accent))
+        };
         let editor = match self.style {
             EditorStyle::Number => editor.size_full().role(gpui::Role::NumberInput),
-            style => {
-                let editor = if let EditorStyle::Text {
-                    left,
-                    right,
-                    max_width,
-                } = style
-                {
-                    let max =
-                        max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
-                    let width = (line.width + px(left + right) * zoom)
-                        .max(px(60.) * zoom)
-                        .min(max);
-                    editor
-                        .w(width)
-                        .max_w(gpui::relative(1.))
-                        .pl(ui(left - 1.))
-                        .pr(ui(right - 1.))
-                } else {
-                    editor.w_full().px(ui(4.))
-                };
-                editor
-                    .role(gpui::Role::TextInput)
-                    .flex_none()
-                    .h(ui(21.))
-                    .rounded(ui(THEME.radius.control))
-                    .bg(rgb(THEME.colors.raised))
-                    .border_1()
-                    .border_color(rgb(THEME.colors.accent))
+            EditorStyle::Field => text_input(editor.w_full().px(ui(4.))),
+            EditorStyle::Text {
+                left,
+                right,
+                max_width,
+            } => {
+                let max =
+                    max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
+                let width = (line.width + px(left + right) * zoom)
+                    .max(px(60.) * zoom)
+                    .min(max);
+                text_input(editor)
+                    .w(width)
+                    .max_w(gpui::relative(1.))
+                    .pl(ui(left - 1.))
+                    .pr(ui(right - 1.))
             }
         };
         editor

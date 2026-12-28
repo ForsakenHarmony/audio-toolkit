@@ -37,12 +37,12 @@ pub fn report_bounds(row: Div) -> Div {
 // Standalone actions have no field bounds. Reveal their enclosing section instead.
 pub(super) fn reveal_section(
     scroll: ScrollHandle,
-    index: usize,
+    fallback: Option<usize>,
 ) -> impl Fn(&RevealFocus, &mut Window, &mut App) {
     move |request, window, cx| {
         if let Some(bounds) = request.0.get() {
             crate::scroll::reveal(&scroll, bounds, window, cx);
-        } else {
+        } else if let Some(index) = fallback {
             scroll.scroll_to_item(index);
             window.refresh();
         }
@@ -82,7 +82,7 @@ impl RenderOnce for ScrollableForm {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .on_action(reveal_section(scroll, index))
+                    .on_action(reveal_section(scroll, Some(index)))
                     .child(section),
             );
         }

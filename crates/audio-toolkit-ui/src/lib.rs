@@ -44,7 +44,7 @@ pub use popup_menu::{
     menu_chevron, menu_row, menu_surface, menu_trigger, popup_at, MenuItem, MenuSpec, PopupMenu,
 };
 pub use scale::{Linear, Logarithmic, Scale};
-pub use scroll::{scrollable, tracked_scrollable};
+pub use scroll::{scrollable, scrollable_form_body, tracked_scrollable};
 pub use scrollable_fields::scrollable_fields;
 pub use scrollable_form::{
     report_bounds as reveal_on_tab, reveal_focus, scrollable_form, tab_focus,
