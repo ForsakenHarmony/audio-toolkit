@@ -393,3 +393,41 @@ fn both_toggle_labels_fit_the_minimum_window_at_maximum_zoom() {
         assert_eq!(ui.debug_bounds("speaker").is_some(), !expanded);
     }
 }
+
+#[test]
+fn double_clicking_wrapped_text_replaces_only_the_original_field() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let speaker = "Left loudspeaker with a replacement high frequency driver";
+        let notes = "Left loudspeaker with a replacement high frequency driver \
+                     and grille removed from the cabinet";
+        for (field, text, expected) in
+            [("speaker", speaker, ("c", "")), ("notes", notes, ("", "c"))]
+        {
+            let (cx, window, mut ui) = setup();
+            cx.simulate_window_resize(window.into(), size);
+            cx.run_until_parked();
+            click(&mut ui, "capture-sweep");
+            finish_capture(&cx);
+            click(&mut ui, "position-notes");
+            click(&mut ui, "position-name");
+            ui.simulate_input("Front row");
+            ui.simulate_keystrokes("enter");
+            click(&mut ui, field);
+            ui.simulate_input(text);
+            ui.simulate_keystrokes("enter");
+
+            let position = ui.debug_bounds(field).unwrap().center();
+            click(&mut ui, field);
+            second_click(&mut ui, position);
+            ui.simulate_keystrokes("c enter");
+
+            cx.read(|cx| {
+                let project = &window.read(cx).unwrap().project;
+                assert!(!project.busy(), "{field} lost focus at {size:?}");
+                let details = project.sweep(0).details;
+                assert_eq!(details.position.name, "Front row");
+                assert_eq!((details.speaker.as_str(), details.notes.as_str()), expected);
+            });
+        }
+    }
+}

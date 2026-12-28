@@ -53,7 +53,7 @@ impl AudioToolkitApp {
         let Some(edit) = &self.delay_edit else {
             return self.delay_part(tile, 0, cx).into_any_element();
         };
-        let field = Self::editor_container(cx, |this, _, cx| {
+        let field = Self::editor_container(&edit.input, cx, |this, _, cx| {
             this.finish_delay(false, cx);
             true
         });
@@ -81,7 +81,6 @@ impl AudioToolkitApp {
                     cx.stop_propagation();
                 }
             }))
-            .child(edit.input.clone())
             .into_any_element()
     }
 

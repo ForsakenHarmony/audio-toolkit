@@ -116,6 +116,7 @@ pub trait WorkspaceHost: Host {
     /// Finish an inline edit before Settings saves the focus target for dismissal.
     /// A rejected commit keeps focus in the editor for correction or Escape.
     fn editor_container(
+        input: &Entity<InlineEditor>,
         cx: &mut Context<Self>,
         commit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) -> bool + Copy + 'static,
     ) -> Div {
@@ -129,7 +130,15 @@ pub trait WorkspaceHost: Host {
                 false
             }
         };
-        let outside = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+        let form_field = input.read(cx).is_form_field();
+        let outside = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            // Opening a wrapped value can move a different control under the
+            // pointer. The rest of the double-click belongs to the field.
+            if form_field && event.button == MouseButton::Left && event.click_count > 1 {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
             finish(this, window, cx);
         });
         // GPUI's on_mouse_down_out includes the part of a scrolled editor
@@ -151,6 +160,7 @@ pub trait WorkspaceHost: Host {
         .inset_0();
         div()
             .child(probe)
+            .child(input.clone())
             .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
                 if finish(this, window, cx) {
                     cx.propagate();
@@ -182,28 +192,25 @@ pub trait WorkspaceHost: Host {
     ) -> Div {
         let focus = return_focus.clone();
         let editor = input.clone();
-        Self::editor_container(cx, move |this, window, cx| finish(this, false, window, cx))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
-                if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
-                    if finish(this, key == "escape", window, cx) {
-                        if key == "tab" && editor.read(cx).is_form_field() {
-                            audio_toolkit_ui::tab_focus(
-                                event.keystroke.modifiers.shift,
-                                window,
-                                cx,
-                            );
-                        } else {
-                            window.focus(&focus, cx);
-                        }
+        Self::editor_container(input, cx, move |this, window, cx| {
+            finish(this, false, window, cx)
+        })
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+            let key = event.keystroke.key.as_str();
+            if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
+                if finish(this, key == "escape", window, cx) {
+                    if key == "tab" && editor.read(cx).is_form_field() {
+                        audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx);
+                    } else {
+                        window.focus(&focus, cx);
                     }
-                    window.prevent_default();
-                    cx.stop_propagation();
-                } else if matches!(key, "up" | "down") {
-                    cx.stop_propagation();
                 }
-            }))
-            .child(input.clone())
+                window.prevent_default();
+                cx.stop_propagation();
+            } else if matches!(key, "up" | "down") {
+                cx.stop_propagation();
+            }
+        }))
     }
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
