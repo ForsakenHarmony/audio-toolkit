@@ -7,7 +7,7 @@ use gpui::{div, prelude::*, Context, Div};
 impl MeasurementWorkspace {
     fn saved_rate_hz(&self) -> u32 {
         match self.audio.restore {
-            Restore::Choosing { saved_rate_hz } => saved_rate_hz,
+            Restore::Choosing { saved_rate_hz, .. } => saved_rate_hz,
             _ => self.project.routing().unwrap().rate_hz,
         }
     }
@@ -15,9 +15,10 @@ impl MeasurementWorkspace {
     fn restore_candidate(&self) -> Option<Setup> {
         let saved = self.project.routing()?;
         let mut setup = self.project.setup();
-        if !self.audio.reviewing()
+        if !setup.supported_rate()
+            || !self.audio.routing_pending()
             || self.audio.pending.is_some()
-            || setup.rate_hz() != self.saved_rate_hz()
+            || setup.rate_hz != self.saved_rate_hz()
         {
             return None;
         }
@@ -37,9 +38,7 @@ impl MeasurementWorkspace {
     pub(super) fn saved_routing(&self, form: &Form, cx: &Context<Self>) -> Div {
         let saved = self.project.routing().unwrap();
         let saved_rate = self.saved_rate_hz();
-        let rate = Setup::rate_index(saved_rate)
-            .map(|index| Setup::RATES[index].0.to_owned())
-            .unwrap_or_else(|| format!("{saved_rate} Hz"));
+        let rate = Setup::rate_label(saved_rate);
         let candidate = self.restore_candidate();
         let source = format!("{} · {rate}", saved.host);
         let status = if self.audio.pending.is_some() {
@@ -48,7 +47,7 @@ impl MeasurementWorkspace {
             "The saved route is incomplete. Set up manually to choose devices."
         } else if Setup::rate_index(saved_rate).is_none() {
             "The saved rate is unsupported. Set up manually to choose another rate."
-        } else if saved_rate != self.project.setup().rate_hz() {
+        } else if saved_rate != self.project.setup().rate_hz {
             "Choose the saved project rate or set up manually."
         } else {
             "Choose devices that support the saved channels and rate."
@@ -67,6 +66,13 @@ impl MeasurementWorkspace {
         let manual = button("manual-routing", "Set up manually")
             .px(ui(7.))
             .on_click(cx.listener(|this, _, _, cx| {
+                let chose_device = matches!(
+                    this.audio.restore,
+                    Restore::Choosing {
+                        chose_device: true,
+                        ..
+                    }
+                );
                 this.project.edit_setup(|setup| {
                     if let Devices::Hardware(devices) = setup.devices {
                         setup.select_devices(Devices::Hardware(Hardware {
@@ -74,13 +80,18 @@ impl MeasurementWorkspace {
                             ..Hardware::default()
                         }));
                     } else {
-                        setup.select_devices(Devices::default());
+                        if !chose_device {
+                            setup.select_devices(Devices::default());
+                        }
                         setup.input = 0;
                         setup.output = 0;
                     }
                 });
                 this.audio.restore = Restore::Active;
-                if let Some(route) = this.project.setup().routing(&this.audio.hosts) {
+                let setup = this.project.setup();
+                if chose_device && matches!(setup.devices, Devices::Fake(_)) {
+                    this.remember_route(cx);
+                } else if let Some(route) = setup.routing(&this.audio.hosts) {
                     this.project.set_routing(route);
                 }
                 cx.notify();
@@ -127,17 +138,21 @@ impl MeasurementWorkspace {
                     .gap(ui(form.gap))
                     .child(channel("saved-input", "Input", &saved.input))
                     .child(channel("saved-output", "Output", &saved.output))
-                    .when(candidate.is_none(), |group| {
-                        group.child(
-                            div()
-                                .id("restore-status")
-                                .role(gpui::Role::Status)
-                                .aria_label(status)
-                                .text_color(gpui::rgb(THEME.colors.accent))
-                                .whitespace_normal()
-                                .child(status),
-                        )
-                    }),
+                    .when(
+                        candidate.is_none()
+                            && !matches!(self.audio.result, super::ScanResult::Deferred),
+                        |group| {
+                            group.child(
+                                div()
+                                    .id("restore-status")
+                                    .role(gpui::Role::Status)
+                                    .aria_label(status)
+                                    .text_color(gpui::rgb(THEME.colors.accent))
+                                    .whitespace_normal()
+                                    .child(status),
+                            )
+                        },
+                    ),
             )
             .child(row().justify_between().child(manual).child(apply))
             .child(form.heading("Available devices"))

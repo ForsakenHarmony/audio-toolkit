@@ -476,7 +476,7 @@ fn rescan_does_not_interrupt_a_project_rate_edit() {
     click(&mut ui, "project-rate-option-1");
 
     assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
+        cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz),
         44_100
     );
     assert!(ui.debug_bounds("device-scan").is_none());
@@ -505,7 +505,7 @@ fn stalled_discovery_allows_switching_to_fake_audio_and_capturing() {
 
     assert!(ui.debug_bounds("magnitude").is_some());
     assert_eq!(
-        cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
+        cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz),
         44_100
     );
     assert!(ui.debug_bounds("device-scan").is_some());
@@ -552,7 +552,7 @@ fn rescan_invalidates_hardware_channels_but_keeps_the_project_rate() {
     ui.simulate_keystrokes("escape");
 
     let setup = cx.read(|cx| window.read(cx).unwrap().project.setup());
-    assert_eq!(setup.rate_hz(), 44_100);
+    assert_eq!(setup.rate_hz, 44_100);
     assert_eq!((setup.input, setup.output), (0, 0));
     assert!(ui.debug_bounds("output").is_none());
 }
@@ -816,7 +816,7 @@ fn display_scale_keeps_audio_setup_and_the_focused_rate_list_anchored() {
 
         ui.simulate_keystrokes("enter escape");
         assert_eq!(
-            cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz()),
+            cx.read(|cx| window.read(cx).unwrap().project.setup().rate_hz),
             44_100
         );
     }

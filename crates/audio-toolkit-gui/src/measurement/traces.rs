@@ -13,10 +13,10 @@ impl MeasurementWorkspace {
             .visible()
             .map(|(_, _, m)| m.source().config().rate_hz)
             .max()
-            .unwrap_or_else(|| self.project.setup().rate_hz());
+            .unwrap_or_else(|| self.project.setup().rate_hz);
         let frequency = FrequencyPlot {
             cursor_hz: self.cursor_hz,
-            nyquist_hz: rate as f32 / 2.,
+            nyquist_hz: rate.max(1) as f32 / 2.,
             minor_grid: true,
         };
         let traces: Vec<_> = self

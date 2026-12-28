@@ -426,7 +426,7 @@ impl Project {
     }
 
     pub fn start(&mut self, hosts: &[Host]) -> Option<Job> {
-        if self.busy() {
+        if self.busy() || !self.setup.supported_rate() {
             return None;
         }
         let (control, job) = match self.setup.devices {

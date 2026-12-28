@@ -49,12 +49,26 @@ enum Restore {
     Suggest,
     Choosing {
         saved_rate_hz: u32,
+        chose_device: bool,
     },
 }
 
 impl Discovery {
-    pub(super) fn reviewing(&self) -> bool {
+    pub(super) fn routing_pending(&self) -> bool {
         self.restore != Restore::Active
+    }
+
+    pub(super) fn routing_prompt(&self) -> Option<&'static str> {
+        match self.restore {
+            Restore::Active => None,
+            Restore::MatchDefault if matches!(self.result, ScanResult::Deferred) => {
+                Some("Waiting to scan audio devices…")
+            }
+            Restore::MatchDefault => Some("Scanning audio devices…"),
+            Restore::Suggest | Restore::Choosing { .. } => {
+                Some("Review saved routing in Audio setup.")
+            }
+        }
     }
 
     fn close_hardware_picker(&mut self) {
@@ -97,7 +111,7 @@ impl MeasurementWorkspace {
             }
             Devices::Hardware(_) => self.device_name(),
         };
-        format!("{name} · {}", Setup::RATES[setup.rate].0).into()
+        format!("{name} · {}", Setup::rate_label(setup.rate_hz)).into()
     }
 
     pub(super) fn audio_access_changed(&mut self, cx: &mut Context<Self>) {
@@ -250,7 +264,10 @@ impl MeasurementWorkspace {
             .when(matches!(setup.devices, Devices::Hardware(_)), |panel| {
                 panel.min_w(ui(320.))
             });
-        if self.audio.reviewing() {
+        if matches!(
+            self.audio.restore,
+            Restore::Suggest | Restore::Choosing { .. }
+        ) {
             panel = panel.child(self.saved_routing(form, cx));
         }
         let hosts = &self.audio.hosts;
@@ -264,6 +281,13 @@ impl MeasurementWorkspace {
                 names.len() - 1
             }
         };
+        let mut rates = Setup::RATES.map(|(name, _)| name).to_vec();
+        let unavailable;
+        let rate_index = Setup::rate_index(setup.rate_hz).unwrap_or(rates.len());
+        if !setup.supported_rate() {
+            unavailable = format!("{} · Unsupported", Setup::rate_label(setup.rate_hz));
+            rates.push(&unavailable);
+        }
         let mut settings = form
             .group()
             .gap(ui(form.gap))
@@ -290,10 +314,14 @@ impl MeasurementWorkspace {
             .child(self.picker(
                 "project-rate",
                 "Project rate",
-                &Setup::RATES.map(|(name, _)| name),
-                setup.rate,
+                &rates,
+                rate_index,
                 cx,
-                |setup, _, index| setup.rate = index,
+                |setup, _, index| {
+                    if let Some(&(_, hz)) = Setup::RATES.get(index) {
+                        setup.rate_hz = hz;
+                    }
+                },
             ));
         if let Devices::Fake(index) = setup.devices {
             settings = settings.child(self.picker(

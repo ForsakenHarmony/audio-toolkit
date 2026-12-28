@@ -83,6 +83,15 @@ fn offline_project_keeps_its_route_until_the_user_applies_a_valid_replacement() 
             assert_eq!(audio.inputs()[0].channel.index, 1);
             assert_eq!(audio.playback().output.index, 2);
         });
+
+        let new = cx.open_window(size, MeasurementWorkspace::new);
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let setup = new.read(cx).unwrap().project.setup();
+            assert_eq!(setup.rate_hz, 44_100);
+            assert_eq!((setup.input, setup.output), (1, 2));
+            assert_eq!(new.read(cx).unwrap().device_name(), "USB");
+        });
     }
 }
 
@@ -314,4 +323,95 @@ fn changing_devices_cannot_substitute_a_supported_rate_for_an_unknown_saved_rate
     assert!(ui.debug_bounds("saved-routing").is_some());
     let tree = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(tree.contains("32000 Hz"));
+    click(&mut ui, "manual-routing");
+    click(&mut ui, "audio-host");
+    click(&mut ui, "audio-host-option-0");
+    ui.simulate_keystrokes("escape c");
+    assert!(ui.debug_bounds("stop-sweep").is_none());
+    cx.read(|cx| {
+        let view = window.read(cx).unwrap();
+        assert_eq!(view.project.routing().unwrap().rate_hz, 32_000);
+        assert!(view.device_summary().contains("32000 Hz"));
+    });
+
+    select_project_rate(&cx, &mut ui, "project-rate-option-0");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("48,000 Hz").is_some());
+}
+
+#[test]
+fn changing_host_during_rescan_updates_only_the_project() {
+    let (mut cx, window, mut ui) = setup();
+    devices::select_hardware(&cx, &mut ui);
+    click(&mut ui, "audio-device");
+    devices::start_delayed_rescan(&mut cx, window);
+
+    click(&mut ui, "audio-host");
+    click(&mut ui, "audio-host-option-2");
+    finish_capture(&cx);
+
+    let new = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let saved = window.read(cx).unwrap().project.routing().unwrap();
+        assert_eq!(saved.host, "WASAPI");
+        assert!(saved.input.is_none() && saved.output.is_none());
+        let default = new.read(cx).unwrap().project.routing().unwrap();
+        assert_eq!(default.host, "CoreAudio");
+        assert_eq!(default.input.as_ref().unwrap().device_id, "usb-42");
+    });
+}
+
+#[test]
+fn choosing_fake_audio_during_review_sets_the_new_window_default() {
+    let mut cx = TestAppContext::single();
+    let size = shell::minimum_window_size();
+    let window = cx.open_window(size, |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, project_with_missing_interface())
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+
+    for id in [
+        "audio-device",
+        "audio-host",
+        "audio-host-option-0",
+        "device",
+        "device-option-1",
+        "project-rate",
+        "project-rate-option-3",
+        "manual-routing",
+    ] {
+        click(&mut ui, id);
+    }
+
+    let new = cx.open_window(size, MeasurementWorkspace::new);
+    cx.read(|cx| {
+        for handle in [window, new] {
+            let setup = handle.read(cx).unwrap().project.setup();
+            assert_eq!(setup.rate_hz, 96_000);
+            assert!(setup.devices == crate::capture::Devices::Fake(1));
+        }
+    });
+}
+
+#[test]
+fn a_new_window_waits_for_discovery_before_requesting_a_match() {
+    let (mut cx, _, mut first) = setup();
+    devices::select_hardware(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+
+    let new = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
+    let mut second = VisualTestContext::from_window(new.into(), &cx);
+    click(&mut second, "audio-device");
+    assert!(second.debug_bounds("device-scan-waiting").is_some());
+    assert!(second.debug_bounds("saved-routing").is_none());
+
+    finish_capture(&cx);
+    assert!(second.debug_bounds("device-scan-waiting").is_none());
+    second.simulate_keystrokes("escape");
+    click(&mut second, "capture-sweep");
+    assert!(second.debug_bounds("stop-sweep").is_some());
 }

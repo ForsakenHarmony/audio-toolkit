@@ -57,7 +57,7 @@ mod tests {
         let path = dir.path().join("audio-toolkit/routing.json");
         let setup = Setup {
             devices: Devices::Fake(1),
-            rate: 3,
+            rate_hz: 96_000,
             output: 1,
             ..Setup::default()
         };

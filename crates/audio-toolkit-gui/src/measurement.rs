@@ -145,7 +145,7 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
-        if self.audio.reviewing() {
+        if self.audio.routing_pending() {
             return;
         }
         let Some(job) = AudioAccess::start(self.project.setup(), cx, || {

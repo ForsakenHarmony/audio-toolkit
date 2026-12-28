@@ -22,13 +22,13 @@ impl MeasurementWorkspace {
             Ok(route) => route,
             Err(error) => return group.child(Self::route_warning(error, "setup-route-error")),
         };
-        if self.audio.reviewing() {
+        if self.audio.routing_pending() {
             return group;
         }
         let group = group
             .child(format!(
                 "Use Pro Audio. Set graph and interface to {}.",
-                Setup::RATES[setup.rate].0
+                Setup::rate_label(setup.rate_hz)
             ))
             .child(
                 div()

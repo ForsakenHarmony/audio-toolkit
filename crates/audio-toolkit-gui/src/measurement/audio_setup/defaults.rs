@@ -15,16 +15,19 @@ impl MeasurementWorkspace {
             return;
         };
         let saved = self.project.routing().unwrap();
-        if saved.host == "Fake audio" {
-            self.match_routing();
-            return;
-        }
-        let rate = Setup::rate_index(saved.rate_hz).unwrap_or_default();
+        let fake = saved.host == "Fake audio";
+        let rate_hz = saved.rate_hz;
         self.project.edit_setup(|setup| {
-            setup.rate = rate;
-            setup.select_devices(Devices::Hardware(Hardware::default()));
+            setup.rate_hz = rate_hz;
+            if !fake {
+                setup.select_devices(Devices::Hardware(Hardware::default()));
+            }
         });
-        self.ensure_discovered(cx);
+        if fake {
+            self.match_routing();
+        } else {
+            self.ensure_discovered(cx);
+        }
     }
 
     pub(super) fn match_routing(&mut self) {
@@ -61,35 +64,48 @@ impl MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) {
         let setup = self.project.setup();
-        if (before.devices, before.rate, before.input, before.output)
-            == (setup.devices, setup.rate, setup.input, setup.output)
+        if (before.devices, before.rate_hz, before.input, before.output)
+            == (setup.devices, setup.rate_hz, setup.input, setup.output)
         {
             return;
         }
         if matches!(self.audio.restore, Restore::MatchDefault | Restore::Suggest) {
             self.audio.restore = Restore::Choosing {
                 saved_rate_hz: self.project.routing().unwrap().rate_hz,
+                chose_device: false,
             };
         }
-        if before.rate != setup.rate {
-            self.project.set_project_rate(setup.rate_hz());
+        if let Restore::Choosing { chose_device, .. } = &mut self.audio.restore {
+            *chose_device |= before.devices != setup.devices;
         }
-        if !self.audio.reviewing() {
-            self.remember_route(cx);
+        if before.rate_hz != setup.rate_hz {
+            self.project.set_project_rate(setup.rate_hz);
         }
+        if self.audio.routing_pending() {
+            return;
+        }
+        if let Devices::Hardware(devices) = setup.devices {
+            // The host picker clears both endpoints. Ignore other changes to
+            // the old device list while its replacement is pending.
+            if self.audio.pending.is_some()
+                && matches!(before.devices, Devices::Hardware(old) if old.host == devices.host)
+            {
+                return;
+            }
+        }
+        self.remember_route(cx);
     }
 
     pub(super) fn remember_route(&mut self, cx: &mut Context<Self>) {
         let setup = self.project.setup();
-        if self.audio.pending.is_some() && matches!(setup.devices, Devices::Hardware(_)) {
-            return;
-        }
         let Some(route) = setup.routing(&self.audio.hosts) else {
             return;
         };
         self.project.set_routing(route.clone());
-        if matches!(setup.devices, Devices::Fake(_))
-            || self.project.hardware_route(&self.audio.hosts).is_some()
+        if setup.supported_rate()
+            && (matches!(setup.devices, Devices::Fake(_))
+                || (self.audio.pending.is_none()
+                    && self.project.hardware_route(&self.audio.hosts).is_some()))
         {
             cx.default_global::<AudioDefaults>().remember(route);
         }

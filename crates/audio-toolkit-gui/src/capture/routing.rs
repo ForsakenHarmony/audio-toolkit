@@ -42,13 +42,14 @@ impl Setup {
         };
         Some(AudioRouting {
             host,
-            rate_hz: self.rate_hz(),
+            rate_hz: self.rate_hz,
             input,
             output,
         })
     }
 
     pub fn matched(saved: &AudioRouting, hosts: &[Host]) -> Option<Self> {
+        Self::rate_index(saved.rate_hz)?;
         let input = saved.input.as_ref()?;
         let output = saved.output.as_ref()?;
         let devices = match saved.host.as_str() {
@@ -82,7 +83,7 @@ impl Setup {
             devices,
             input: input.channel,
             output: output.channel,
-            rate: Self::rate_index(saved.rate_hz)?,
+            rate_hz: saved.rate_hz,
             ..Self::default()
         };
         if matches!(devices, Devices::Hardware(_)) {

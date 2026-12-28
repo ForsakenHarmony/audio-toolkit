@@ -95,11 +95,15 @@ impl MeasurementWorkspace {
         let fake = matches!(setup.devices, Devices::Fake(_));
 
         let pipewire = matches!(setup.devices, Devices::Hardware(d) if self.hardware_host(d).is_some_and(|h| h.name == "PipeWire"));
-        let signal = setup.stimulus();
-        let frequency = format!(
-            "{} Hz – {}",
-            Sweep::START_HZ,
-            audio_toolkit_plots::format_hz(signal.end_hz() as f32)
+        let frequency = setup.stimulus().map_or_else(
+            || "Unavailable".to_owned(),
+            |signal| {
+                format!(
+                    "{} Hz – {}",
+                    Sweep::START_HZ,
+                    audio_toolkit_plots::format_hz(signal.end_hz() as f32)
+                )
+            },
         );
         let stimulus = form
             .group()
@@ -145,7 +149,8 @@ impl MeasurementWorkspace {
 
         let route_ready = self.project.hardware_route(&self.audio.hosts).is_some();
         let can_stop = self.project.can_stop();
-        let unavailable = self.audio.reviewing()
+        let unavailable = !setup.supported_rate()
+            || self.audio.routing_pending()
             || self.project.busy()
             || super::AudioAccess::unavailable(setup, cx);
         let action = if can_stop {

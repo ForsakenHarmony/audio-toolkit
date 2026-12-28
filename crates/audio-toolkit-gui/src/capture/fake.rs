@@ -35,7 +35,7 @@ impl Setup {
                 host: "Fake audio".into(),
                 input_device: device.into(),
                 output_device: device.into(),
-                rate_hz: self.rate_hz(),
+                rate_hz: self.rate_hz,
             },
             inputs: vec![channel(Self::INPUTS, self.input)],
             output: channel(Self::OUTPUTS, self.output),
@@ -49,7 +49,7 @@ impl Setup {
         };
         let context = super::report::route_summary(
             Self::DEVICES[index].0,
-            self.rate_hz(),
+            self.rate_hz,
             self.output,
             self.input,
         );

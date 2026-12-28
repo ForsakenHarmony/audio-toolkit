@@ -68,7 +68,7 @@ fn cable() -> Setup {
         }),
         input: 1,
         output: 2,
-        rate: 1,
+        rate_hz: 44_100,
         ..Setup::default()
     }
 }
