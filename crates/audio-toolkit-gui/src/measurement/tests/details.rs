@@ -553,3 +553,29 @@ fn dragging_the_inspector_scrollbar_keeps_notes_open() {
         });
     }
 }
+
+#[test]
+fn resizing_to_minimum_keeps_the_rejected_distance_and_error_visible() {
+    let (cx, window, mut ui) = setup();
+    cx.simulate_window_resize(window.into(), shell::default_window_size());
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    set_maximum_zoom(&mut ui);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1 enter");
+    assert!(ui.debug_bounds("detail-error").is_some());
+
+    cx.simulate_window_resize(window.into(), shell::minimum_window_size());
+    cx.run_until_parked();
+
+    let inspector = ui.debug_bounds("pane-inspector").unwrap();
+    let editor = ui.debug_bounds("detail-editor").unwrap();
+    let error = ui.debug_bounds("detail-error").unwrap();
+    assert!(editor.top() >= inspector.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT));
+    assert!(
+        error.top() >= editor.bottom() && error.bottom() <= inspector.bottom(),
+        "{editor:?} and {error:?} outside {inspector:?}"
+    );
+}

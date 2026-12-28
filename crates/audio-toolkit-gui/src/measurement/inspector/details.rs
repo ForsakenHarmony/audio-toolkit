@@ -22,6 +22,7 @@ pub(in crate::measurement) struct Editing {
     input: Entity<InlineEditor>,
     error: Option<&'static str>,
     _blur: Subscription,
+    _resize: Subscription,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -214,6 +215,14 @@ impl MeasurementWorkspace {
                 this.finish_detail(false, window, cx);
             }
         });
+        let mut size = window.viewport_size();
+        let resize = cx.observe_window_bounds(window, move |this, window, cx| {
+            if size != window.viewport_size() {
+                size = window.viewport_size();
+                this.details.reveal.set(true);
+                cx.notify();
+            }
+        });
         self.details.editing = Some(Editing {
             tile,
             field,
@@ -221,6 +230,7 @@ impl MeasurementWorkspace {
             input,
             error: None,
             _blur: blur,
+            _resize: resize,
         });
         self.details.reveal.set(true);
         window.focus(&focus, cx);
