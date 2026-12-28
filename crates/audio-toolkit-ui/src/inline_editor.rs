@@ -486,6 +486,12 @@ impl Render for InlineEditor {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 && this.is_form_field() {
+                        this.selecting = false;
+                        this.anchor = 0;
+                        this.select(this.text.len(), true, window, cx);
+                        return;
+                    }
                     this.selecting = true;
                     this.select(
                         this.index_at(event.position.x),

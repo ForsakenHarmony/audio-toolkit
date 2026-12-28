@@ -115,9 +115,8 @@ fn tab_commits_and_moves_between_fields_in_a_scrolled_inspector() {
 
     ui.simulate_keystrokes("tab");
 
-    let field = ui.debug_bounds("horizontal").unwrap();
+    let field = ui.debug_bounds("detail-editor").unwrap();
     assert!(field.top() >= inspector.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT));
-    press_space(&mut ui);
     ui.simulate_keystrokes("0 enter");
     cx.read(|cx| {
         let details = window.read(cx).unwrap().project.sweep(0).details;
@@ -237,12 +236,11 @@ fn tab_reveals_the_next_field_after_a_position_name_wraps_at_maximum_zoom() {
     ui.simulate_keystrokes("tab");
 
     let inspector = ui.debug_bounds("pane-inspector").unwrap();
-    let horizontal = ui.debug_bounds("horizontal").unwrap();
+    let horizontal = ui.debug_bounds("detail-editor").unwrap();
     assert!(
         horizontal.bottom() <= inspector.bottom(),
         "{horizontal:?} outside {inspector:?}"
     );
-    press_space(&mut ui);
     ui.simulate_keystrokes("3 enter");
     cx.read(|cx| {
         let details = window.read(cx).unwrap().project.sweep(0).details;
@@ -292,4 +290,106 @@ fn dragging_inside_an_open_editor_selects_text_for_replacement() {
             "Right"
         );
     });
+}
+
+#[test]
+fn a_scrolled_editor_cannot_hide_an_invalid_edit_behind_another_sweep() {
+    let (cx, window, mut ui) = setup();
+    for _ in 0..2 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1");
+    let inspector = ui.debug_bounds("pane-inspector").unwrap();
+    let editor = ui.debug_bounds("detail-editor").unwrap();
+    let sweep = ui.debug_bounds("sweep-1").unwrap();
+    let target = gpui::point(editor.left() + px(10.), sweep.center().y);
+    scroll_project(
+        &cx,
+        &mut ui,
+        inspector.center(),
+        (target.y - editor.center().y).into(),
+    );
+    let hidden = ui.debug_bounds("detail-editor").unwrap();
+    assert!(
+        hidden.contains(&target) && sweep.contains(&target),
+        "{target:?} {hidden:?} {sweep:?}"
+    );
+
+    ui.simulate_mouse_down(target, gpui::MouseButton::Right, Default::default());
+    ui.simulate_mouse_up(target, gpui::MouseButton::Right, Default::default());
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(1)
+    );
+    assert!(ui.debug_bounds("detail-error").unwrap().top() >= inspector.top());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "sweep-1");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(0)
+    );
+}
+
+#[test]
+fn double_clicking_an_angle_selects_the_value_for_replacement() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("1 5 enter");
+
+    let position = ui.debug_bounds("horizontal").unwrap().center();
+    click(&mut ui, "horizontal");
+    second_click(&mut ui, position);
+    ui.simulate_keystrokes("3 0 enter");
+
+    cx.read(|cx| {
+        let details = window.read(cx).unwrap().project.sweep(0).details;
+        assert_eq!(details.position.horizontal_degrees, Some(30.));
+    });
+}
+
+#[test]
+fn typing_after_tab_and_shift_tab_edits_fields_without_starting_capture() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "speaker");
+
+    ui.simulate_keystrokes("l tab c e n t e r shift-tab r shift-tab");
+    assert!(ui.debug_bounds("detail-editor").is_none());
+    ui.simulate_keystrokes("tab tab tab tab tab tab n tab");
+    assert!(ui.debug_bounds("detail-editor").is_none());
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert!(!project.busy());
+        let details = project.sweep(0).details;
+        assert_eq!(details.position.name, "center");
+        assert_eq!(details.speaker, "r");
+        assert_eq!(details.notes, "n");
+    });
+}
+
+#[test]
+fn both_toggle_labels_fit_the_minimum_window_at_maximum_zoom() {
+    let (cx, _, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    set_maximum_zoom(&mut ui);
+
+    let inspector = ui.debug_bounds("pane-inspector").unwrap();
+    for expanded in [false, true] {
+        let toggle = ui.debug_bounds("position-notes").unwrap();
+        assert!(toggle.right() <= inspector.right() && toggle.bottom() <= inspector.bottom());
+        click(&mut ui, "position-notes");
+        assert_eq!(ui.debug_bounds("speaker").is_some(), !expanded);
+    }
 }

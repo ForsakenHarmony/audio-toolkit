@@ -383,33 +383,34 @@ fn c_starts_one_fake_sweep_and_escape_stops_it_before_restoring_a_tile() {
     assert!(ui.debug_bounds("capture-sweep").is_some());
 }
 
+fn second_click(ui: &mut VisualTestContext, position: gpui::Point<gpui::Pixels>) {
+    ui.simulate_event(gpui::MouseDownEvent {
+        position,
+        button: gpui::MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    ui.simulate_event(gpui::MouseUpEvent {
+        position,
+        button: gpui::MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+}
+
 #[test]
 fn double_clicking_the_sweep_button_never_triggers_the_opposite_action() {
     let (cx, window, mut ui) = setup();
     let position = ui.debug_bounds("capture-sweep").unwrap().center();
-    let second_click = |ui: &mut VisualTestContext| {
-        ui.simulate_event(gpui::MouseDownEvent {
-            position,
-            button: gpui::MouseButton::Left,
-            click_count: 2,
-            ..Default::default()
-        });
-        ui.simulate_event(gpui::MouseUpEvent {
-            position,
-            button: gpui::MouseButton::Left,
-            click_count: 2,
-            ..Default::default()
-        });
-    };
 
     click(&mut ui, "capture-sweep");
-    second_click(&mut ui);
+    second_click(&mut ui, position);
     assert!(ui.debug_bounds("stop-sweep").is_some());
 
     click(&mut ui, "stop-sweep");
     finish_capture(&cx);
     assert!(ui.debug_bounds("capture-sweep").is_some());
-    second_click(&mut ui);
+    second_click(&mut ui, position);
     assert_eq!(
         cx.read(|cx| window.read(cx).unwrap().project.status()),
         "Cancelled"

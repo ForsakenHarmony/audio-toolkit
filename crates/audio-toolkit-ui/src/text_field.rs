@@ -2,6 +2,10 @@ use crate::button;
 use audio_toolkit_theme::{ui, THEME};
 use gpui::{div, prelude::*, rgb, ClickEvent, Context, Div, MouseButton, Window};
 
+#[derive(gpui::Action, Clone, PartialEq)]
+#[action(no_json, no_register)]
+pub(super) struct EditField;
+
 /// Show the saved value until the user activates the inline editor.
 pub fn text_field<V: 'static>(
     id: &'static str,
@@ -29,9 +33,11 @@ pub fn text_field<V: 'static>(
         }));
     // Committing the previous field can move this row before mouse-up.
     div().child(trigger).when(!disabled, |field| {
-        field.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, _, window, cx| edit(view, window, cx)),
-        )
+        field
+            .on_action(cx.listener(move |view, _: &EditField, window, cx| edit(view, window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, window, cx| edit(view, window, cx)),
+            )
     })
 }

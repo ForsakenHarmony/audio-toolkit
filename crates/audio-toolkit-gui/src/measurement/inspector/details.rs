@@ -106,6 +106,7 @@ impl MeasurementWorkspace {
             .unwrap_or_else(|_| "Unavailable".into());
         let header = fields
             .header("Position and notes")
+            .when(fields.stacked, |s| s.flex_col().items_start())
             .justify_between()
             .child(toggle);
         details_table(reveal_on_tab(header))

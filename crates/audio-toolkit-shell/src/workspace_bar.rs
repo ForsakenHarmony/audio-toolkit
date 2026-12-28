@@ -129,10 +129,28 @@ pub trait WorkspaceHost: Host {
                 false
             }
         };
+        let outside = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            finish(this, window, cx);
+        });
+        // GPUI's on_mouse_down_out includes the part of a scrolled editor
+        // hidden behind other panes. Only presses on visible text stay inside.
+        let probe = gpui::canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase == gpui::DispatchPhase::Capture
+                        && !window.has_active_prompt()
+                        && !hitbox.is_hovered_at(event.position, window)
+                    {
+                        outside(event, window, cx);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0();
         div()
-            .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
-                finish(this, window, cx);
-            }))
+            .child(probe)
             .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
                 if finish(this, window, cx) {
                     cx.propagate();

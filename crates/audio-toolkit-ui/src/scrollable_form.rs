@@ -14,6 +14,8 @@ pub fn tab_focus(backwards: bool, window: &mut Window, cx: &mut App) {
     } else {
         window.focus_next(cx);
     }
+    // A user tabbing into a text field can start typing immediately.
+    window.dispatch_action(Box::new(crate::text_field::EditField), cx);
     reveal_focus(window, cx);
 }
 
