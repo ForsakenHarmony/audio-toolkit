@@ -591,27 +591,34 @@ fn a_rate_edit_before_discovery_keeps_a_saved_route_available_for_review() {
 }
 
 #[test]
-fn switching_picker_layout_after_a_rescan_keeps_the_saved_channels() {
-    let (mut cx, window, mut ui) = setup();
-    devices::select_hardware(&cx, &mut ui);
-    devices::select_test_cable(&mut ui);
-    let saved = cx.read(|cx| window.read(cx).unwrap().project.routing().unwrap().clone());
-    click(&mut ui, "audio-device");
-    click(&mut ui, "rescan");
-    cx.run_until_parked();
-    window
-        .update(&mut cx, |view, _, cx| {
-            let extra_input = view.audio.hosts[1].devices.remove(0);
-            view.audio.hosts[0].devices.push(extra_input);
-            cx.notify();
-        })
-        .unwrap();
-    cx.run_until_parked();
+fn switching_picker_layout_keeps_the_saved_channels_before_and_after_a_rescan() {
+    for rescan in [false, true] {
+        let (mut cx, window, mut ui) = setup();
+        devices::select_hardware(&cx, &mut ui);
+        devices::select_test_cable(&mut ui);
+        let saved = cx.read(|cx| window.read(cx).unwrap().project.routing().unwrap().clone());
+        click(&mut ui, "audio-device");
+        if rescan {
+            click(&mut ui, "rescan");
+        }
+        cx.run_until_parked();
+        window
+            .update(&mut cx, |view, _, cx| {
+                let extra_input = view.audio.hosts[1].devices.remove(0);
+                view.audio.hosts[0].devices.push(extra_input);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
 
-    click(&mut ui, "separate");
+        click(&mut ui, "separate");
 
-    assert!(ui.debug_bounds("input-device").is_some());
-    cx.read(|cx| assert_eq!(window.read(cx).unwrap().project.routing(), Some(&saved)));
+        assert!(ui.debug_bounds("input-device").is_some());
+        cx.read(|cx| assert_eq!(window.read(cx).unwrap().project.routing(), Some(&saved)));
+        click(&mut ui, "separate");
+        assert!(ui.debug_bounds("shared-device").is_some());
+        cx.read(|cx| assert_eq!(window.read(cx).unwrap().project.routing(), Some(&saved)));
+    }
 }
 
 #[test]
@@ -670,4 +677,95 @@ fn manual_setup_keeps_only_the_host_and_rate_regardless_of_scan_timing() {
         click(&mut ui, "capture-sweep");
         assert!(ui.debug_bounds("stop-sweep").is_none());
     }
+}
+
+#[test]
+fn incomplete_and_unknown_fake_routes_keep_the_host_and_need_a_choice() {
+    for replacement in [None, Some("device-option-0"), Some("device-option-1")] {
+        let mut cx = TestAppContext::single();
+        let mut data = project_with_missing_interface();
+        let route = data.routing.as_mut().unwrap();
+        route.host = "Fake audio".into();
+        route.output.as_mut().unwrap().channel = 1;
+        if replacement.is_none() {
+            route.input = None;
+        }
+        let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+            MeasurementWorkspace::from_project(window, cx, data)
+        });
+        let mut ui = VisualTestContext::from_window(window.into(), &cx);
+        click(&mut ui, "audio-device");
+        cx.run_until_parked();
+
+        assert!(ui.debug_bounds("device").is_some());
+        click(&mut ui, "restore-routing");
+        assert!(ui.debug_bounds("saved-routing").is_some());
+        if let Some(device) = replacement {
+            click(&mut ui, "device");
+            click(&mut ui, device);
+            click(&mut ui, "restore-routing");
+        } else {
+            click(&mut ui, "manual-routing");
+            assert!(ui.debug_bounds("device").is_some());
+        }
+
+        assert!(ui.debug_bounds("saved-routing").is_none());
+        ui.simulate_keystrokes("escape");
+        assert!(ui.debug_bounds("stop-sweep").is_none());
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        let channels = if replacement.is_none() {
+            "Output 1 → Input 1"
+        } else {
+            "Output 2 → Input 2"
+        };
+        assert!(ui.debug_bounds(channels).is_some());
+    }
+}
+
+#[test]
+fn opening_and_undoing_a_deletion_preserve_project_measurement_order() {
+    let mut cx = TestAppContext::single();
+    let mut data = project_with_missing_interface();
+    let first = add_analyzed_sweep(&mut data);
+    let second = add_analyzed_sweep(&mut data);
+    let average = data.add_average(vec![first, second]).unwrap();
+    let last = add_analyzed_sweep(&mut data);
+    data.move_to(average, 1).unwrap();
+    data.move_to(last, 0).unwrap();
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+    let order = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project
+                .sweeps()
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>()
+        })
+    };
+
+    assert_eq!(order(), [last.0, first.0, second.0]);
+    click(&mut ui, "sweep-4");
+    ui.simulate_keystrokes("down");
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(first.0)
+    );
+    ui.simulate_keystrokes("up delete");
+    assert_eq!(order(), [first.0, second.0]);
+
+    ui.dispatch_action(shell::Undo);
+
+    assert_eq!(order(), [last.0, first.0, second.0]);
+    assert_eq!(
+        cx.read(|cx| window.read(cx).unwrap().project.selection()),
+        Some(last.0)
+    );
 }

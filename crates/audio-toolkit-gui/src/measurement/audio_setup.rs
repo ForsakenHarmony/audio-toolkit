@@ -230,7 +230,7 @@ impl MeasurementWorkspace {
         options: &[&str],
         selected: usize,
         cx: &Context<Self>,
-        choose: impl Fn(&mut Setup, &[Host], usize) + Copy + 'static,
+        choose: impl Fn(&mut Setup, &mut Discovery, usize) + Copy + 'static,
     ) -> Div {
         let dropdown = Dropdown::new(id, label, options, selected)
             .in_popup(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
@@ -245,7 +245,7 @@ impl MeasurementWorkspace {
                 cx,
                 |this, menu| this.audio.menu = menu,
                 move |this, index, cx| {
-                    this.edit_audio_setup(cx, |setup, hosts| choose(setup, hosts, index));
+                    this.edit_audio_setup(cx, |setup, audio| choose(setup, audio, index));
                 },
             ),
         )
@@ -342,7 +342,14 @@ impl MeasurementWorkspace {
                 &Setup::DEVICES.map(|(name, _)| name),
                 index,
                 cx,
-                |setup, _, i| setup.select_devices(Devices::Fake(i)),
+                |setup, audio, i| {
+                    // Selecting the fallback for an unknown device confirms it
+                    // even when the displayed index stays the same.
+                    if let Restore::Suggest { chose_device, .. } = &mut audio.restore {
+                        *chose_device = true;
+                    }
+                    setup.select_devices(Devices::Fake(i));
+                },
             ));
         }
         panel = panel.child(settings);

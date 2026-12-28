@@ -5,6 +5,16 @@ use audio_toolkit_ui::{button, field, row, Form};
 use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
+    fn chose_device(&self) -> bool {
+        matches!(
+            self.audio.restore,
+            Restore::Suggest {
+                chose_device: true,
+                ..
+            }
+        )
+    }
+
     fn waiting_for_devices(&self) -> bool {
         matches!(self.project.setup().devices, Devices::Hardware(_))
             && (self.audio.pending.is_some()
@@ -27,7 +37,10 @@ impl MeasurementWorkspace {
                 setup.route(&self.audio.hosts).ok()?;
             }
             Devices::Fake(_) => {
-                setup.routing(&[])?;
+                let route = setup.routing(&[])?;
+                if route != *saved && !self.chose_device() {
+                    return None;
+                }
             }
         }
         Some(setup)
@@ -46,6 +59,8 @@ impl MeasurementWorkspace {
             "The saved rate is unsupported. Set up manually to choose another rate."
         } else if saved_rate != self.project.setup().rate_hz {
             "Choose the saved project rate or set up manually."
+        } else if matches!(self.project.setup().devices, Devices::Fake(_)) {
+            "Select a fake device or set up manually."
         } else {
             "Choose devices that support the saved channels and rate."
         };
@@ -63,13 +78,7 @@ impl MeasurementWorkspace {
         let manual = button("manual-routing", "Set up manually")
             .px(ui(7.))
             .on_click(cx.listener(|this, _, _, cx| {
-                let chose_device = matches!(
-                    this.audio.restore,
-                    Restore::Suggest {
-                        chose_device: true,
-                        ..
-                    }
-                );
+                let chose_device = this.chose_device();
                 this.project.edit_setup(|setup| {
                     if let Devices::Hardware(devices) = setup.devices {
                         setup.select_devices(Devices::Hardware(Hardware {

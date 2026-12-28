@@ -216,7 +216,23 @@ fn jobs_and_undo_cannot_cross_projects_even_when_the_audio_is_shared() {
 #[test]
 fn project_routing_can_change_without_retuning_an_earlier_recording() {
     let mut project = ProjectData::default();
-    let recording = project.add_recording(Recording::Sweep(capture(44_100)));
+    let audio = capture(44_100);
+    let original = audio.config().clone();
+    project.routing = Some(AudioRouting {
+        host: original.host.clone(),
+        rate_hz: original.rate_hz,
+        input: Some(RoutedChannel {
+            device_id: original.input_device.clone(),
+            device_name: "Mic".into(),
+            channel: audio.inputs()[0].channel.index,
+        }),
+        output: Some(RoutedChannel {
+            device_id: original.output_device.clone(),
+            device_name: "Speakers".into(),
+            channel: audio.playback().output.index,
+        }),
+    });
+    let recording = project.add_recording(Recording::Sweep(audio));
     let route = AudioRouting {
         host: "CoreAudio".into(),
         rate_hz: 96_000,
@@ -239,4 +255,5 @@ fn project_routing_can_change_without_retuning_an_earlier_recording() {
         panic!()
     };
     assert_eq!(audio.config().rate_hz, 44_100);
+    assert_eq!(audio.config(), &original);
 }

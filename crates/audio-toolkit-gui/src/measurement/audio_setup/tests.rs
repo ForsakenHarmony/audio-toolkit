@@ -114,20 +114,51 @@ fn saved_routing_requires_unambiguous_identity_and_current_capabilities() {
     assert!(Setup::matched(&saved, &scan).is_none());
 }
 
-#[test]
-fn saved_routing_never_trusts_a_reused_alsa_card_number() {
-    let mut scan = hosts();
-    scan[3].devices[0].output = Ok(vec![layout(2, 48_000)]);
-    let setup = Setup {
+fn alsa_scan(name: &str) -> Vec<Host> {
+    let mut host = hosts().into_iter().find(|h| h.name == "ALSA").unwrap();
+    host.devices[0].name = name.into();
+    host.devices[0].output = Ok(vec![layout(2, 48_000)]);
+    vec![host]
+}
+
+fn alsa_setup() -> Setup {
+    Setup {
         devices: Devices::Hardware(Hardware {
-            host: 3,
             input: Some(0),
             output: Some(0),
-            separate: false,
+            ..Hardware::default()
         }),
         ..Setup::default()
-    };
-    let saved = setup.routing(&scan).unwrap();
+    }
+}
 
+#[test]
+fn an_identical_alsa_scan_still_requires_a_device_choice() {
+    let setup = alsa_setup();
+    let saved = setup.routing(&alsa_scan("Analog")).unwrap();
+
+    let scan = alsa_scan("Analog");
+
+    assert!(setup.route(&scan).is_ok());
+    assert_eq!(setup.routing(&scan).unwrap(), saved);
     assert!(Setup::matched(&saved, &scan).is_none());
+}
+
+#[test]
+fn saved_routing_never_trusts_a_reused_alsa_card_number() {
+    let setup = alsa_setup();
+    let saved = setup.routing(&alsa_scan("Analog")).unwrap();
+    let mut disconnected = alsa_scan("Analog");
+    disconnected[0].devices[0].alsa = None;
+    assert!(setup.route(&disconnected).is_err());
+    assert!(Setup::matched(&saved, &disconnected).is_none());
+
+    let replacement = alsa_scan("USB Mixer");
+
+    let device = &replacement[0].devices[0];
+    let input = saved.input.as_ref().unwrap();
+    assert_eq!(device.id, input.device_id);
+    assert_ne!(device.name, input.device_name);
+    assert!(setup.route(&replacement).is_ok());
+    assert!(Setup::matched(&saved, &replacement).is_none());
 }

@@ -6,17 +6,6 @@ pub enum Devices {
     Hardware(Hardware),
 }
 
-impl Devices {
-    pub fn same_endpoints(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::Hardware(a), Self::Hardware(b)) => {
-                (a.host, a.input, a.output) == (b.host, b.input, b.output)
-            }
-            _ => self == other,
-        }
-    }
-}
-
 impl Default for Devices {
     fn default() -> Self {
         Self::Fake(0)

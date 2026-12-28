@@ -165,6 +165,10 @@ impl ProjectData {
         self.measurements.values()
     }
 
+    pub fn measurement_position(&self, id: MeasurementId) -> Option<usize> {
+        self.measurements.get_index_of(&id)
+    }
+
     pub fn measurement(&self, id: MeasurementId) -> Result<&MeasurementEntry, ProjectError> {
         self.measurements
             .get(&id)
@@ -185,8 +189,7 @@ impl ProjectData {
 
     pub fn move_to(&mut self, id: MeasurementId, position: usize) -> Result<(), ProjectError> {
         let old = self
-            .measurements
-            .get_index_of(&id)
+            .measurement_position(id)
             .ok_or(ProjectError::MissingMeasurement(id))?;
         if position >= self.measurements.len() {
             return Err(ProjectError::InvalidPosition);

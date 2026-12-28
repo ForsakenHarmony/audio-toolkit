@@ -140,7 +140,8 @@ impl Project {
                     self.data.restore_sweep(removed).unwrap();
                     self.sweeps.push(row);
                 }
-                self.sweeps.sort_by_key(|s| s.id);
+                self.sweeps
+                    .sort_by_key(|row| row.project_position(&self.data));
                 self.select_many(primary, ids.clone());
                 Delete(ids, next)
             }

@@ -1,4 +1,4 @@
-use super::{Devices, Hardware, Host, MeasurementWorkspace, Restore, Setup};
+use super::{Devices, Discovery, Hardware, MeasurementWorkspace, Restore, Setup};
 use crate::audio_defaults::AudioDefaults;
 use gpui::Context;
 
@@ -76,13 +76,13 @@ impl MeasurementWorkspace {
     pub(in crate::measurement) fn edit_audio_setup(
         &mut self,
         cx: &mut Context<Self>,
-        edit: impl FnOnce(&mut Setup, &[Host]),
+        edit: impl FnOnce(&mut Setup, &mut Discovery),
     ) {
         let before = self.project.setup();
         self.project
-            .edit_setup(|setup| edit(setup, &self.audio.hosts));
+            .edit_setup(|setup| edit(setup, &mut self.audio));
         let setup = self.project.setup();
-        let devices_changed = !before.devices.same_endpoints(setup.devices);
+        let devices_changed = before.devices != setup.devices;
         let endpoints_changed =
             devices_changed || (before.input, before.output) != (setup.input, setup.output);
         if !endpoints_changed && before.rate_hz == setup.rate_hz {

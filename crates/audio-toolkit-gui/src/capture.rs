@@ -118,6 +118,12 @@ pub struct SweepRow {
     pub hidden: bool,
 }
 
+impl SweepRow {
+    fn project_position(&self, data: &ProjectData) -> usize {
+        data.measurement_position(MeasurementId(self.id)).unwrap()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct SweepItem<'a> {
     row: &'a SweepRow,
@@ -198,7 +204,6 @@ impl Project {
                 project.add_sweep_row(entry.id.0);
             }
         }
-        project.sweeps.sort_by_key(|row| row.id);
         project.data = data;
         project
     }
@@ -228,7 +233,14 @@ impl Project {
     }
 
     fn position(&self, id: usize) -> Option<usize> {
-        self.sweeps.binary_search_by_key(&id, |item| item.id).ok()
+        // Sweep rows follow project order, skipping other measurement types.
+        let position = self.data.measurement_position(MeasurementId(id))?;
+        if self.sweeps.get(position).is_some_and(|row| row.id == id) {
+            return Some(position);
+        }
+        self.sweeps
+            .binary_search_by_key(&position, |row| row.project_position(&self.data))
+            .ok()
     }
 
     pub fn sweep(&self, id: usize) -> SweepItem<'_> {

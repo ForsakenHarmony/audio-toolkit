@@ -45,7 +45,8 @@ impl MeasurementWorkspace {
                 || Direction::Output.devices(host).count() > 1)
         {
             let toggle = cx.listener(move |this, _, _, cx| {
-                this.edit_audio_setup(cx, |setup, _| {
+                // Keep the saved route until the user picks a device.
+                this.project.edit_setup(|setup| {
                     setup.select_devices(Devices::Hardware(Hardware {
                         host: devices.host,
                         separate: !devices.separate,
@@ -129,11 +130,11 @@ impl MeasurementWorkspace {
             &names,
             current,
             cx,
-            move |setup, hosts, index| {
+            move |setup, audio, index| {
                 if index == current {
                     return;
                 }
-                let Some(host) = hosts.get(devices.host) else {
+                let Some(host) = audio.hosts.get(devices.host) else {
                     return;
                 };
                 let device = index

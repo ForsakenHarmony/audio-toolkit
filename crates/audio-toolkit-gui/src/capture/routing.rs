@@ -57,6 +57,9 @@ impl Setup {
         if let Some(setup) = Self::match_devices(saved, hosts) {
             return setup.devices;
         }
+        if saved.host == "Fake audio" {
+            return Devices::default();
+        }
         Devices::Hardware(Hardware {
             host: unique_host(&saved.host, hosts).unwrap_or(hosts.len()),
             ..Hardware::default()
