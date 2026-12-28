@@ -25,7 +25,7 @@ impl MeasurementWorkspace {
         if self.project.busy() || cx.global::<ProjectWindows>().exporting_frd {
             return None;
         }
-        match &self.project.sweep(id).analysis {
+        match self.project.sweep(id).analysis() {
             Analysis::Complete(measurement) => Some((id, measurement)),
             _ => None,
         }
