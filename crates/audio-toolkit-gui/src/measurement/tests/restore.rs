@@ -515,3 +515,146 @@ fn opening_an_average_protects_its_sources_in_a_mixed_selection() {
     assert!(ui.debug_bounds("sweep-1").is_none());
     assert!(ui.debug_bounds("sweep-2").is_some());
 }
+
+#[test]
+fn a_rate_edit_before_discovery_keeps_the_new_window_on_its_default_device() {
+    let (mut cx, _, mut first) = setup();
+    devices::select_hardware(&cx, &mut first);
+    click(&mut first, "output");
+    click(&mut first, "output-option-2");
+    click(&mut first, "capture-sweep");
+    let size = shell::minimum_window_size();
+    let new = cx.open_window(size, MeasurementWorkspace::new);
+    let mut ui = VisualTestContext::from_window(new.into(), &cx);
+    click(&mut ui, "audio-device");
+    assert!(ui.debug_bounds("device-scan-waiting").is_some());
+
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("saved-routing").is_none());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("Output 3 → Input 1").is_some());
+    assert!(ui.debug_bounds("44,100 Hz").is_some());
+    let other = cx.open_window(size, MeasurementWorkspace::new);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let view = other.read(cx).unwrap();
+        assert_eq!(view.device_name(), "USB");
+        assert_eq!(view.project.setup().rate_hz, 44_100);
+    });
+}
+
+fn project_waiting_for_discovery() -> (
+    TestAppContext,
+    WindowHandle<MeasurementWorkspace>,
+    VisualTestContext,
+) {
+    let (mut cx, _, mut first) = setup();
+    devices::select_hardware(&cx, &mut first);
+    click(&mut first, "capture-sweep");
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, project_with_connected_interface())
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    click(&mut ui, "audio-device");
+    assert!(ui.debug_bounds("device-scan-waiting").is_some());
+    (cx, window, ui)
+}
+
+#[test]
+fn a_rate_edit_before_discovery_keeps_a_saved_route_available_for_review() {
+    let (cx, window, mut ui) = project_waiting_for_discovery();
+
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-0");
+    finish_capture(&cx);
+    click(&mut ui, "restore-routing");
+
+    assert!(ui.debug_bounds("saved-routing").is_some());
+    cx.read(|cx| {
+        let view = window.read(cx).unwrap();
+        assert_eq!(view.device_name(), "USB");
+        assert_eq!(view.project.setup().rate_hz, 48_000);
+    });
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-1");
+    click(&mut ui, "restore-routing");
+    assert!(ui.debug_bounds("saved-routing").is_none());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("Output 3 → Input 2").is_some());
+}
+
+#[test]
+fn switching_picker_layout_after_a_rescan_keeps_the_saved_channels() {
+    let (mut cx, window, mut ui) = setup();
+    devices::select_hardware(&cx, &mut ui);
+    devices::select_test_cable(&mut ui);
+    let saved = cx.read(|cx| window.read(cx).unwrap().project.routing().unwrap().clone());
+    click(&mut ui, "audio-device");
+    click(&mut ui, "rescan");
+    cx.run_until_parked();
+    window
+        .update(&mut cx, |view, _, cx| {
+            let extra_input = view.audio.hosts[1].devices.remove(0);
+            view.audio.hosts[0].devices.push(extra_input);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    click(&mut ui, "separate");
+
+    assert!(ui.debug_bounds("input-device").is_some());
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().project.routing(), Some(&saved)));
+}
+
+#[test]
+fn an_unsupported_fake_rate_keeps_the_host_but_blocks_capture() {
+    let mut cx = TestAppContext::single();
+    let mut data = ProjectData::default();
+    data.routing = Setup {
+        devices: crate::capture::Devices::Fake(1),
+        rate_hz: 32_000,
+        ..Setup::default()
+    }
+    .routing(&[]);
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+
+    click(&mut ui, "restore-routing");
+    assert!(ui.debug_bounds("saved-routing").is_some());
+    assert!(ui.debug_bounds("device").is_some());
+    cx.read(|cx| assert_eq!(window.read(cx).unwrap().device_name(), "Loopback"));
+    click(&mut ui, "manual-routing");
+    assert!(ui.debug_bounds("device").is_some());
+    ui.simulate_keystrokes("escape c");
+    assert!(ui.debug_bounds("stop-sweep").is_none());
+
+    select_44_1_khz(&cx, &mut ui);
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("44,100 Hz").is_some());
+}
+
+#[test]
+fn manual_setup_before_discovery_keeps_the_host_without_activating_devices() {
+    let (cx, _, mut ui) = project_waiting_for_discovery();
+
+    click(&mut ui, "manual-routing");
+    finish_capture(&cx);
+
+    assert!(ui.debug_bounds("shared-device").is_some());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "capture-sweep");
+    assert!(ui.debug_bounds("stop-sweep").is_none());
+}

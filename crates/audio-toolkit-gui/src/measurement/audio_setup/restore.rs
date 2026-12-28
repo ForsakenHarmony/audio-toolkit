@@ -5,13 +5,6 @@ use audio_toolkit_ui::{button, field, row, Form};
 use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
-    fn saved_rate_hz(&self) -> u32 {
-        match self.audio.restore {
-            Restore::Choosing { saved_rate_hz, .. } => saved_rate_hz,
-            _ => self.project.routing().unwrap().rate_hz,
-        }
-    }
-
     fn waiting_for_devices(&self) -> bool {
         matches!(self.project.setup().devices, Devices::Hardware(_))
             && (self.audio.pending.is_some()
@@ -22,9 +15,8 @@ impl MeasurementWorkspace {
         let saved = self.project.routing()?;
         let mut setup = self.project.setup();
         if !setup.supported_rate()
-            || !self.audio.routing_pending()
             || self.waiting_for_devices()
-            || setup.rate_hz != self.saved_rate_hz()
+            || setup.rate_hz != self.audio.restore.saved_rate_hz()?
         {
             return None;
         }
@@ -41,9 +33,8 @@ impl MeasurementWorkspace {
         Some(setup)
     }
 
-    pub(super) fn saved_routing(&self, form: &Form, cx: &Context<Self>) -> Div {
+    pub(super) fn saved_routing(&self, saved_rate: u32, form: &Form, cx: &Context<Self>) -> Div {
         let saved = self.project.routing().unwrap();
-        let saved_rate = self.saved_rate_hz();
         let rate = Setup::rate_label(saved_rate);
         let candidate = self.restore_candidate();
         let source = format!("{} · {rate}", saved.host);
@@ -74,7 +65,7 @@ impl MeasurementWorkspace {
             .on_click(cx.listener(|this, _, _, cx| {
                 let chose_device = matches!(
                     this.audio.restore,
-                    Restore::Choosing {
+                    Restore::Suggest {
                         chose_device: true,
                         ..
                     }

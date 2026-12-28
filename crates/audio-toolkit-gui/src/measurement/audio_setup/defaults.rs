@@ -4,11 +4,15 @@ use gpui::Context;
 
 impl MeasurementWorkspace {
     pub(in crate::measurement) fn initialize_routing(&mut self, cx: &mut Context<Self>) {
-        self.audio.restore = if self.project.routing().is_some() {
-            Restore::Suggest
+        self.audio.restore = if let Some(saved) = self.project.routing() {
+            Restore::Suggest {
+                saved_rate_hz: saved.rate_hz,
+                chose_device: false,
+            }
         } else if let Some(saved) = cx.default_global::<AudioDefaults>().routing.clone() {
+            let saved_rate_hz = saved.rate_hz;
             self.project.set_routing(saved);
-            Restore::MatchDefault
+            Restore::MatchDefault { saved_rate_hz }
         } else {
             self.project
                 .set_routing(self.project.setup().routing(&[]).unwrap());
@@ -24,37 +28,48 @@ impl MeasurementWorkspace {
             }
         });
         if fake {
-            self.match_routing();
+            self.match_routing(cx);
         } else {
             self.ensure_discovered(cx);
         }
     }
 
-    pub(super) fn match_routing(&mut self) {
-        if !matches!(self.audio.restore, Restore::MatchDefault | Restore::Suggest) {
-            return;
-        }
-        let saved = self.project.routing().unwrap();
+    pub(super) fn match_routing(&mut self, cx: &mut Context<Self>) {
+        let (saved_rate_hz, is_default) = match self.audio.restore {
+            Restore::MatchDefault { saved_rate_hz } => (saved_rate_hz, true),
+            Restore::Suggest {
+                saved_rate_hz,
+                chose_device: false,
+            } => (saved_rate_hz, false),
+            _ => return,
+        };
+        let mut saved = self.project.routing().unwrap().clone();
         let hosts = &self.audio.hosts;
-        let matched = Setup::matched(saved, hosts);
-        let mut next = self.project.setup();
-        if let Some(setup) = matched {
-            next = Setup {
-                sweep: next.sweep,
-                ..setup
-            };
-        } else {
-            let host = crate::capture::unique_host(&saved.host, hosts).unwrap_or(hosts.len());
-            next.select_devices(Devices::Hardware(Hardware {
-                host,
-                ..Hardware::default()
-            }));
+        if is_default {
+            // A new project's rate can change while we wait for the first scan.
+            if let Some(setup) = Setup::matched(&saved, hosts) {
+                self.project.edit_setup(|current| {
+                    *current = Setup {
+                        sweep: current.sweep,
+                        ..setup
+                    };
+                });
+                self.audio.restore = Restore::Active;
+                if saved.rate_hz != saved_rate_hz {
+                    self.remember_route(cx);
+                }
+                return;
+            }
         }
-        self.project.edit_setup(|setup| *setup = next);
-        self.audio.restore = if matched.is_some() && self.audio.restore == Restore::MatchDefault {
-            Restore::Active
-        } else {
-            Restore::Suggest
+
+        // Match the original suggestion without reverting a rate edit.
+        saved.rate_hz = saved_rate_hz;
+        let devices = Setup::suggested_devices(&saved, hosts);
+        self.project
+            .edit_setup(|setup| setup.select_devices(devices));
+        self.audio.restore = Restore::Suggest {
+            saved_rate_hz,
+            chose_device: false,
         };
     }
 
@@ -67,24 +82,22 @@ impl MeasurementWorkspace {
         self.project
             .edit_setup(|setup| edit(setup, &self.audio.hosts));
         let setup = self.project.setup();
-        let endpoints_changed = (before.devices, before.input, before.output)
-            != (setup.devices, setup.input, setup.output);
+        let devices_changed = !before.devices.same_endpoints(setup.devices);
+        let endpoints_changed =
+            devices_changed || (before.input, before.output) != (setup.input, setup.output);
         if !endpoints_changed && before.rate_hz == setup.rate_hz {
             return;
-        }
-        if matches!(self.audio.restore, Restore::MatchDefault | Restore::Suggest) {
-            self.audio.restore = Restore::Choosing {
-                saved_rate_hz: self.project.routing().unwrap().rate_hz,
-                chose_device: false,
-            };
-        }
-        if let Restore::Choosing { chose_device, .. } = &mut self.audio.restore {
-            *chose_device |= before.devices != setup.devices;
         }
         if before.rate_hz != setup.rate_hz {
             self.project.set_project_rate(setup.rate_hz);
         }
-        if self.audio.routing_pending() {
+        if let Some(saved_rate_hz) = self.audio.restore.saved_rate_hz() {
+            if devices_changed {
+                self.audio.restore = Restore::Suggest {
+                    saved_rate_hz,
+                    chose_device: true,
+                };
+            }
             return;
         }
         if let Devices::Hardware(devices) = setup.devices {

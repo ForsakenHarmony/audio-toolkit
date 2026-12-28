@@ -45,12 +45,24 @@ struct PendingScan {
 enum Restore {
     #[default]
     Active,
-    MatchDefault,
-    Suggest,
-    Choosing {
+    MatchDefault {
+        saved_rate_hz: u32,
+    },
+    Suggest {
         saved_rate_hz: u32,
         chose_device: bool,
     },
+}
+
+impl Restore {
+    fn saved_rate_hz(&self) -> Option<u32> {
+        match *self {
+            Self::Active => None,
+            Self::MatchDefault { saved_rate_hz } | Self::Suggest { saved_rate_hz, .. } => {
+                Some(saved_rate_hz)
+            }
+        }
+    }
 }
 
 impl Discovery {
@@ -61,13 +73,11 @@ impl Discovery {
     pub(super) fn routing_prompt(&self) -> Option<&'static str> {
         match self.restore {
             Restore::Active => None,
-            Restore::MatchDefault if matches!(self.result, ScanResult::Deferred) => {
+            Restore::MatchDefault { .. } if matches!(self.result, ScanResult::Deferred) => {
                 Some("Waiting to scan audio devices…")
             }
-            Restore::MatchDefault => Some("Scanning audio devices…"),
-            Restore::Suggest | Restore::Choosing { .. } => {
-                Some("Review saved routing in Audio setup.")
-            }
+            Restore::MatchDefault { .. } => Some("Scanning audio devices…"),
+            Restore::Suggest { .. } => Some("Review saved routing in Audio setup."),
         }
     }
 
@@ -171,7 +181,15 @@ impl MeasurementWorkspace {
                     let hosts = result.as_deref().unwrap_or_default();
                     let host = this
                         .hardware_host(devices)
-                        .and_then(|old| crate::capture::unique_host(&old.name, hosts))
+                        .map(|host| &host.name)
+                        .or_else(|| {
+                            // Manual setup may have started before the first scan.
+                            this.project
+                                .routing()
+                                .filter(|_| !this.audio.routing_pending())
+                                .map(|route| &route.host)
+                        })
+                        .and_then(|name| crate::capture::unique_host(name, hosts))
                         .unwrap_or(hosts.len());
                     this.project.edit_setup(|setup| {
                         setup.select_devices(Devices::Hardware(Hardware {
@@ -194,7 +212,7 @@ impl MeasurementWorkspace {
                         ScanResult::Failed(format!("Could not scan audio devices: {error}"))
                     }
                 };
-                this.match_routing();
+                this.match_routing(cx);
                 cx.notify();
             });
         })
@@ -261,11 +279,8 @@ impl MeasurementWorkspace {
             .when(matches!(setup.devices, Devices::Hardware(_)), |panel| {
                 panel.min_w(ui(320.))
             });
-        if matches!(
-            self.audio.restore,
-            Restore::Suggest | Restore::Choosing { .. }
-        ) {
-            panel = panel.child(self.saved_routing(form, cx));
+        if let Restore::Suggest { saved_rate_hz, .. } = self.audio.restore {
+            panel = panel.child(self.saved_routing(saved_rate_hz, form, cx));
         }
         let hosts = &self.audio.hosts;
         let mut names = vec!["Fake audio"];

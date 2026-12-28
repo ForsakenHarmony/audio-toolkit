@@ -50,6 +50,22 @@ impl Setup {
 
     pub fn matched(saved: &AudioRouting, hosts: &[Host]) -> Option<Self> {
         Self::rate_index(saved.rate_hz)?;
+        Self::match_devices(saved, hosts)
+    }
+
+    pub fn suggested_devices(saved: &AudioRouting, hosts: &[Host]) -> Devices {
+        if let Some(setup) = Self::match_devices(saved, hosts) {
+            return setup.devices;
+        }
+        Devices::Hardware(Hardware {
+            host: unique_host(&saved.host, hosts).unwrap_or(hosts.len()),
+            ..Hardware::default()
+        })
+    }
+
+    // Fake devices have no hardware clock. They can still be identified for
+    // display when the saved rate is outside the capture menu.
+    fn match_devices(saved: &AudioRouting, hosts: &[Host]) -> Option<Self> {
         let input = saved.input.as_ref()?;
         let output = saved.output.as_ref()?;
         let devices = match saved.host.as_str() {

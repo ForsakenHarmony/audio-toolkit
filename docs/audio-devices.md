@@ -32,7 +32,7 @@ If a direct ALSA device is busy during discovery, you can still select it in **A
 
 Only one window can scan devices at a time. During a scan or a hardware sweep, **Rescan** is disabled in every window. If you open **Audio setup** for the first time in another window, its scan starts automatically when the hardware is free.
 
-A scan runs on a dedicated thread. You can close its window without waiting for the driver. If the driver stops responding, hardware sweeps and further scans stay blocked in all windows until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep.
+A scan runs on a dedicated thread. You can close its window without waiting for the driver. If the driver stops responding, hardware sweeps and further scans stay blocked in all windows until the scan finishes. You can still change the project rate, switch to **Fake audio** and run a simulated sweep. If **Saved routing** appears, choose **Restore routing** to reuse compatible channels or **Set up manually** to choose new ones.
 
 When you close the recording window during a sweep, Audio Toolkit waits for the audio stream to close. On macOS, choosing **Quit Audio Toolkit** in the application menu or pressing **Cmd+Q** also waits for the stream. An unresponsive driver can delay these actions. System shutdown can bypass this cleanup.
 
