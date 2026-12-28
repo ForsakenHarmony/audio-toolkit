@@ -11,8 +11,19 @@ use gpui::{div, prelude::*, rgb, Context, Div, Entity, Focusable, Subscription, 
 #[derive(Default)]
 pub(in crate::measurement) struct Details {
     expanded: bool,
+    workspace_size: gpui::Size<gpui::Pixels>,
     reveal: std::cell::Cell<bool>,
     pub(in crate::measurement) editing: Option<Editing>,
+}
+
+impl Details {
+    // The workspace size accounts for both window resizing and global interface zoom.
+    pub(in crate::measurement) fn update_workspace_size(&mut self, size: gpui::Size<gpui::Pixels>) {
+        if self.editing.is_some() && size != self.workspace_size {
+            self.reveal.set(true);
+        }
+        self.workspace_size = size;
+    }
 }
 
 pub(in crate::measurement) struct Editing {
@@ -22,7 +33,6 @@ pub(in crate::measurement) struct Editing {
     input: Entity<InlineEditor>,
     error: Option<&'static str>,
     _blur: Subscription,
-    _resize: Subscription,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -215,14 +225,6 @@ impl MeasurementWorkspace {
                 this.finish_detail(false, window, cx);
             }
         });
-        let mut size = window.viewport_size();
-        let resize = cx.observe_window_bounds(window, move |this, window, cx| {
-            if size != window.viewport_size() {
-                size = window.viewport_size();
-                this.details.reveal.set(true);
-                cx.notify();
-            }
-        });
         self.details.editing = Some(Editing {
             tile,
             field,
@@ -230,7 +232,6 @@ impl MeasurementWorkspace {
             input,
             error: None,
             _blur: blur,
-            _resize: resize,
         });
         self.details.reveal.set(true);
         window.focus(&focus, cx);

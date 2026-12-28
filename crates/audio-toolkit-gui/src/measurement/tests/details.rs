@@ -570,6 +570,32 @@ fn resizing_to_minimum_keeps_the_rejected_distance_and_error_visible() {
     cx.simulate_window_resize(window.into(), shell::minimum_window_size());
     cx.run_until_parked();
 
+    assert_distance_error_visible(&mut ui);
+}
+
+#[test]
+fn zooming_in_another_window_keeps_the_rejected_distance_visible() {
+    let (cx, _, mut ui) = setup();
+    let mut other = windows::second_window(&cx, &mut ui);
+    ui.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1 enter");
+    assert!(ui.debug_bounds("detail-error").is_some());
+
+    other.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    set_maximum_zoom(&mut other);
+    ui.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+
+    assert_distance_error_visible(&mut ui);
+}
+
+fn assert_distance_error_visible(ui: &mut VisualTestContext) {
     let inspector = ui.debug_bounds("pane-inspector").unwrap();
     let editor = ui.debug_bounds("detail-editor").unwrap();
     let error = ui.debug_bounds("detail-error").unwrap();

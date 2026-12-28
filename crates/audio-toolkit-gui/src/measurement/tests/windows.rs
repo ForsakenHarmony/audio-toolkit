@@ -1,6 +1,9 @@
 use super::*;
 
-fn second_window(cx: &TestAppContext, first: &mut VisualTestContext) -> VisualTestContext {
+pub(super) fn second_window(
+    cx: &TestAppContext,
+    first: &mut VisualTestContext,
+) -> VisualTestContext {
     let original = cx.windows()[0];
     click(first, "project-menu");
     click(first, "New window");

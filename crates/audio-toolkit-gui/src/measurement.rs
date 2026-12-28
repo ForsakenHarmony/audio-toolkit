@@ -236,6 +236,7 @@ impl Drop for MeasurementWorkspace {
 impl Render for MeasurementWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = audio_toolkit_shell::workspace_size(window, cx);
+        self.details.update_workspace_size(size);
         let viewport = Viewport {
             width: size.width.into(),
             height: size.height.into(),
