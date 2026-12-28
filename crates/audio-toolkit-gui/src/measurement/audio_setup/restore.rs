@@ -21,29 +21,38 @@ impl MeasurementWorkspace {
                 || matches!(self.audio.result, super::ScanResult::Deferred))
     }
 
-    fn restore_candidate(&self) -> Option<Setup> {
-        let saved = self.project.routing()?;
-        let mut setup = self.project.setup();
-        if !setup.supported_rate()
-            || self.waiting_for_devices()
-            || setup.rate_hz != self.audio.restore.saved_rate_hz()?
-        {
-            return None;
+    fn restore_candidate(&self) -> Result<Setup, &'static str> {
+        const INCOMPLETE: &str =
+            "The saved route is incomplete. Set up manually to choose devices.";
+        const INCOMPATIBLE: &str = "Choose devices that support the saved channels and rate.";
+
+        if self.waiting_for_devices() {
+            return Err("Scanning audio devices…");
         }
-        setup.input = saved.input.as_ref()?.channel;
-        setup.output = saved.output.as_ref()?.channel;
+        let saved = self.project.routing().ok_or(INCOMPLETE)?;
+        let mut setup = self.project.setup();
+        setup.input = saved.input.as_ref().ok_or(INCOMPLETE)?.channel;
+        setup.output = saved.output.as_ref().ok_or(INCOMPLETE)?.channel;
+        let saved_rate = self.audio.restore.saved_rate_hz().ok_or(INCOMPLETE)?;
+        if Setup::rate_index(saved_rate).is_none() {
+            return Err("The saved rate is unsupported. Set up manually to choose another rate.");
+        }
+        if setup.rate_hz != saved_rate {
+            return Err("Choose the saved project rate or set up manually.");
+        }
+
         match setup.devices {
             Devices::Hardware(_) => {
-                setup.route(&self.audio.hosts).ok()?;
+                setup.route(&self.audio.hosts).map_err(|_| INCOMPATIBLE)?;
             }
             Devices::Fake(_) => {
-                let route = setup.routing(&[])?;
+                let route = setup.routing(&[]).ok_or(INCOMPATIBLE)?;
                 if route != *saved && !self.chose_device() {
-                    return None;
+                    return Err("Select a fake device or set up manually.");
                 }
             }
         }
-        Some(setup)
+        Ok(setup)
     }
 
     pub(super) fn saved_routing(&self, saved_rate: u32, form: &Form, cx: &Context<Self>) -> Div {
@@ -51,24 +60,15 @@ impl MeasurementWorkspace {
         let rate = Setup::rate_label(saved_rate);
         let candidate = self.restore_candidate();
         let source = format!("{} · {rate}", saved.host);
-        let status = if self.waiting_for_devices() {
-            "Scanning audio devices…"
-        } else if saved.input.is_none() || saved.output.is_none() {
-            "The saved route is incomplete. Set up manually to choose devices."
-        } else if Setup::rate_index(saved_rate).is_none() {
-            "The saved rate is unsupported. Set up manually to choose another rate."
-        } else if saved_rate != self.project.setup().rate_hz {
-            "Choose the saved project rate or set up manually."
-        } else if matches!(self.project.setup().devices, Devices::Fake(_)) {
-            "Select a fake device or set up manually."
-        } else {
-            "Choose devices that support the saved channels and rate."
-        };
+        let status = candidate.err().filter(|_| {
+            !(self.waiting_for_devices()
+                && matches!(self.audio.result, super::ScanResult::Deferred))
+        });
         let apply = button("restore-routing", "Restore routing")
             .px(ui(7.))
-            .disabled(candidate.is_none())
+            .disabled(candidate.is_err())
             .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(setup) = this.restore_candidate() {
+                if let Ok(setup) = this.restore_candidate() {
                     this.project.edit_setup(|current| *current = setup);
                     this.audio.restore = Restore::Active;
                     this.remember_route(cx);
@@ -147,22 +147,17 @@ impl MeasurementWorkspace {
                     .gap(ui(form.gap))
                     .child(channel("saved-input", "Input", &saved.input))
                     .child(channel("saved-output", "Output", &saved.output))
-                    .when(
-                        candidate.is_none()
-                            && !(self.waiting_for_devices()
-                                && matches!(self.audio.result, super::ScanResult::Deferred)),
-                        |group| {
-                            group.child(
-                                div()
-                                    .id("restore-status")
-                                    .role(gpui::Role::Status)
-                                    .aria_label(status)
-                                    .text_color(gpui::rgb(THEME.colors.accent))
-                                    .whitespace_normal()
-                                    .child(status),
-                            )
-                        },
-                    ),
+                    .when_some(status, |group, status| {
+                        group.child(
+                            div()
+                                .id("restore-status")
+                                .role(gpui::Role::Status)
+                                .aria_label(status)
+                                .text_color(gpui::rgb(THEME.colors.accent))
+                                .whitespace_normal()
+                                .child(status),
+                        )
+                    }),
             )
             .child(row().justify_between().child(manual).child(apply))
             .child(form.heading("Available devices"))

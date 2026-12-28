@@ -19,7 +19,7 @@ impl MeasurementWorkspace {
             return;
         };
         let saved = self.project.routing().unwrap();
-        let fake = saved.host == "Fake audio";
+        let fake = saved.host == Setup::FAKE_HOST;
         let rate_hz = saved.rate_hz;
         self.project.edit_setup(|setup| {
             setup.rate_hz = rate_hz;

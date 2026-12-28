@@ -22,7 +22,7 @@ impl Setup {
                 }
                 let name = Self::DEVICES.get(index)?.0;
                 (
-                    "Fake audio".into(),
+                    Self::FAKE_HOST.into(),
                     Some(endpoint(name, name, self.input)),
                     Some(endpoint(name, name, self.output)),
                 )
@@ -57,7 +57,7 @@ impl Setup {
         if let Some(setup) = Self::match_devices(saved, hosts) {
             return setup.devices;
         }
-        if saved.host == "Fake audio" {
+        if saved.host == Self::FAKE_HOST {
             return Devices::default();
         }
         Devices::Hardware(Hardware {
@@ -72,7 +72,7 @@ impl Setup {
         let input = saved.input.as_ref()?;
         let output = saved.output.as_ref()?;
         let devices = match saved.host.as_str() {
-            "Fake audio" => Devices::Fake(
+            Self::FAKE_HOST => Devices::Fake(
                 Self::DEVICES
                     .iter()
                     .position(|&(name, _)| name == input.device_id)?,

@@ -115,7 +115,7 @@ impl MeasurementWorkspace {
     pub(super) fn device_summary(&self) -> SharedString {
         let setup = self.project.setup();
         let name = match setup.devices {
-            Devices::Fake(_) => "Fake audio",
+            Devices::Fake(_) => Setup::FAKE_HOST,
             Devices::Hardware(d) if d.input != d.output => {
                 self.hardware_host(d).map_or("Hardware", |host| &host.name)
             }
@@ -283,7 +283,7 @@ impl MeasurementWorkspace {
             panel = panel.child(self.saved_routing(saved_rate_hz, form, cx));
         }
         let hosts = &self.audio.hosts;
-        let mut names = vec!["Fake audio"];
+        let mut names = vec![Setup::FAKE_HOST];
         names.extend(hosts.iter().map(|h| h.name.as_str()));
         let current = match setup.devices {
             Devices::Fake(_) => 0,

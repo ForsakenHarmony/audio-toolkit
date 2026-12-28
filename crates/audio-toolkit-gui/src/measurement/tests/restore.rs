@@ -377,6 +377,7 @@ fn choosing_fake_audio_during_review_sets_the_new_window_default() {
         MeasurementWorkspace::from_project(window, cx, project_with_missing_interface())
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    ui.simulate_accessibility_activation();
     cx.run_until_parked();
 
     for id in [
@@ -385,12 +386,18 @@ fn choosing_fake_audio_during_review_sets_the_new_window_default() {
         "audio-host-option-0",
         "device",
         "device-option-1",
-        "project-rate",
-        "project-rate-option-3",
-        "manual-routing",
     ] {
         click(&mut ui, id);
     }
+
+    click(&mut ui, "restore-routing");
+    assert!(ui.debug_bounds("saved-routing").is_some());
+    let tree = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("Choose devices that support the saved channels and rate."));
+
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-3");
+    click(&mut ui, "manual-routing");
 
     let new = cx.open_window(size, MeasurementWorkspace::new);
     cx.read(|cx| {
