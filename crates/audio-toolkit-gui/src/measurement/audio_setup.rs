@@ -227,10 +227,7 @@ impl MeasurementWorkspace {
                 cx,
                 |this, menu| this.audio.menu = menu,
                 move |this, index, cx| {
-                    let before = this.project.setup();
-                    this.project
-                        .edit_setup(|setup| choose(setup, &this.audio.hosts, index));
-                    this.remember_changes(before, cx);
+                    this.edit_audio_setup(cx, |setup, hosts| choose(setup, hosts, index));
                 },
             ),
         )

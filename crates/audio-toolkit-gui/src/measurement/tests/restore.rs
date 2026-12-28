@@ -17,22 +17,27 @@ fn project_with_missing_interface() -> ProjectData {
     data
 }
 
+fn add_analyzed_sweep(data: &mut ProjectData) -> audio_toolkit_project::MeasurementId {
+    let recording = Project::default()
+        .start(&[])
+        .unwrap()
+        .run(|_| {})
+        .ok()
+        .unwrap();
+    let id = data.add_recording(audio_toolkit_project::Recording::Sweep(recording));
+    let original = data
+        .add_sweep(id, audio_toolkit_analysis::SweepAnalysis::new(0))
+        .unwrap();
+    data.finish(data.analysis(original).unwrap().run()).unwrap();
+    original
+}
+
 #[test]
 fn offline_project_keeps_its_route_until_the_user_applies_a_valid_replacement() {
     for size in [shell::minimum_window_size(), shell::default_window_size()] {
         let mut cx = TestAppContext::single();
         let mut data = project_with_missing_interface();
-        let recording = Project::default()
-            .start(&[])
-            .unwrap()
-            .run(|_| {})
-            .ok()
-            .unwrap();
-        let id = data.add_recording(audio_toolkit_project::Recording::Sweep(recording));
-        let original = data
-            .add_sweep(id, audio_toolkit_analysis::SweepAnalysis::new(0))
-            .unwrap();
-        data.finish(data.analysis(original).unwrap().run()).unwrap();
+        let original = add_analyzed_sweep(&mut data);
         let window = cx.open_window(size, |window, cx| {
             MeasurementWorkspace::from_project(window, cx, data)
         });
@@ -414,4 +419,99 @@ fn a_new_window_waits_for_discovery_before_requesting_a_match() {
     second.simulate_keystrokes("escape");
     click(&mut second, "capture-sweep");
     assert!(second.debug_bounds("stop-sweep").is_some());
+}
+
+#[test]
+fn a_stalled_driver_does_not_block_restoring_fake_audio() {
+    let mut cx = TestAppContext::single();
+    let mut data = ProjectData::default();
+    data.routing = Setup {
+        devices: crate::capture::Devices::Fake(1),
+        input: 1,
+        output: 1,
+        rate_hz: 96_000,
+        ..Setup::default()
+    }
+    .routing(&[]);
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    window
+        .update(&mut cx, |view, _, cx| {
+            view.refresh(std::future::pending(), cx)
+        })
+        .unwrap();
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "restore-routing");
+    assert!(ui.debug_bounds("saved-routing").is_none());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+
+    cx.read(|cx| {
+        let audio = window
+            .read(cx)
+            .unwrap()
+            .project
+            .measurement()
+            .unwrap()
+            .source();
+        assert_eq!(audio.config().input_device, "Loopback");
+        assert_eq!(audio.config().rate_hz, 96_000);
+        assert_eq!(audio.inputs()[0].channel.index, 1);
+        assert_eq!(audio.playback().output.index, 1);
+    });
+}
+
+#[test]
+fn changing_rate_after_a_rescan_keeps_the_saved_endpoints_offline() {
+    let (cx, window, mut ui) = setup();
+    devices::select_hardware(&cx, &mut ui);
+    devices::select_test_cable(&mut ui);
+    let mut expected = cx.read(|cx| window.read(cx).unwrap().project.routing().unwrap().clone());
+    click(&mut ui, "audio-device");
+    click(&mut ui, "rescan");
+    cx.run_until_parked();
+
+    click(&mut ui, "project-rate");
+    click(&mut ui, "project-rate-option-3");
+    ui.simulate_keystrokes("escape");
+
+    expected.rate_hz = 96_000;
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert_eq!(project.routing(), Some(&expected));
+    });
+    assert!(ui.debug_bounds("input").is_none());
+}
+
+#[test]
+fn opening_an_average_protects_its_sources_in_a_mixed_selection() {
+    let mut cx = TestAppContext::single();
+    let mut data = project_with_missing_interface();
+    add_analyzed_sweep(&mut data);
+    let first = add_analyzed_sweep(&mut data);
+    let second = add_analyzed_sweep(&mut data);
+    data.add_average(vec![first, second]).unwrap();
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+
+    click(&mut ui, "sweep-2");
+    ui.simulate_keystrokes("shift-up delete");
+
+    assert!(ui.debug_bounds("sweep-1").is_some());
+    assert!(ui.debug_bounds("sweep-2").is_some());
+    ui.simulate_keystrokes("shift-f10");
+    assert!(ui.debug_bounds("Move to…").is_some());
+    assert!(ui.debug_bounds("Delete sweeps").is_none());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("delete");
+    assert!(ui.debug_bounds("sweep-1").is_none());
+    assert!(ui.debug_bounds("sweep-2").is_some());
 }

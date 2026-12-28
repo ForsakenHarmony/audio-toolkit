@@ -45,15 +45,13 @@ impl MeasurementWorkspace {
                 || Direction::Output.devices(host).count() > 1)
         {
             let toggle = cx.listener(move |this, _, _, cx| {
-                let before = this.project.setup();
-                this.project.edit_setup(|setup| {
+                this.edit_audio_setup(cx, |setup, _| {
                     setup.select_devices(Devices::Hardware(Hardware {
                         host: devices.host,
                         separate: !devices.separate,
                         ..Hardware::default()
                     }))
                 });
-                this.remember_changes(before, cx);
                 cx.notify();
             });
             group = group.child(field(

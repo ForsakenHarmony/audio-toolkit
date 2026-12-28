@@ -47,8 +47,17 @@ impl Project {
         }
     }
 
+    pub fn can_delete_selection(&self) -> bool {
+        !self.busy()
+            && !self.selected_ids.is_empty()
+            && !self
+                .selected_ids
+                .iter()
+                .any(|&id| self.data.is_average_source(MeasurementId(id)))
+    }
+
     pub fn delete_selection(&mut self, next: Option<usize>) {
-        if self.busy() || self.selected_ids.is_empty() {
+        if !self.can_delete_selection() {
             return;
         }
         let restore = self.apply_edit(Edit::Delete(self.selected_ids.clone(), next));

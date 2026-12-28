@@ -39,9 +39,7 @@ impl MeasurementWorkspace {
                 menu.field_trigger(0.50).min_w(ui(minimum_width)),
                 cx,
                 move |this, index, cx| {
-                    let before = this.project.setup();
-                    this.project.edit_setup(|setup| choose(setup, index));
-                    this.remember_changes(before, cx);
+                    this.edit_audio_setup(cx, |setup, _| choose(setup, index));
                 },
             ),
         )

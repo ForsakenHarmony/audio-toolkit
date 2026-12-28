@@ -1,4 +1,4 @@
-use super::{Devices, Hardware, MeasurementWorkspace, Restore, Setup};
+use super::{Devices, Hardware, Host, MeasurementWorkspace, Restore, Setup};
 use crate::audio_defaults::AudioDefaults;
 use gpui::Context;
 
@@ -58,15 +58,18 @@ impl MeasurementWorkspace {
         };
     }
 
-    pub(in crate::measurement) fn remember_changes(
+    pub(in crate::measurement) fn edit_audio_setup(
         &mut self,
-        before: Setup,
         cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut Setup, &[Host]),
     ) {
+        let before = self.project.setup();
+        self.project
+            .edit_setup(|setup| edit(setup, &self.audio.hosts));
         let setup = self.project.setup();
-        if (before.devices, before.rate_hz, before.input, before.output)
-            == (setup.devices, setup.rate_hz, setup.input, setup.output)
-        {
+        let endpoints_changed = (before.devices, before.input, before.output)
+            != (setup.devices, setup.input, setup.output);
+        if !endpoints_changed && before.rate_hz == setup.rate_hz {
             return;
         }
         if matches!(self.audio.restore, Restore::MatchDefault | Restore::Suggest) {
@@ -85,6 +88,10 @@ impl MeasurementWorkspace {
             return;
         }
         if let Devices::Hardware(devices) = setup.devices {
+            // A rescan clears the pickers. A rate edit must leave the saved endpoints intact.
+            if !endpoints_changed && (devices.input.is_none() || devices.output.is_none()) {
+                return;
+            }
             // The host picker clears both endpoints. Ignore other changes to
             // the old device list while its replacement is pending.
             if self.audio.pending.is_some()

@@ -12,12 +12,18 @@ impl MeasurementWorkspace {
         }
     }
 
+    fn waiting_for_devices(&self) -> bool {
+        matches!(self.project.setup().devices, Devices::Hardware(_))
+            && (self.audio.pending.is_some()
+                || matches!(self.audio.result, super::ScanResult::Deferred))
+    }
+
     fn restore_candidate(&self) -> Option<Setup> {
         let saved = self.project.routing()?;
         let mut setup = self.project.setup();
         if !setup.supported_rate()
             || !self.audio.routing_pending()
-            || self.audio.pending.is_some()
+            || self.waiting_for_devices()
             || setup.rate_hz != self.saved_rate_hz()
         {
             return None;
@@ -41,7 +47,7 @@ impl MeasurementWorkspace {
         let rate = Setup::rate_label(saved_rate);
         let candidate = self.restore_candidate();
         let source = format!("{} · {rate}", saved.host);
-        let status = if self.audio.pending.is_some() {
+        let status = if self.waiting_for_devices() {
             "Scanning audio devices…"
         } else if saved.input.is_none() || saved.output.is_none() {
             "The saved route is incomplete. Set up manually to choose devices."
@@ -140,7 +146,8 @@ impl MeasurementWorkspace {
                     .child(channel("saved-output", "Output", &saved.output))
                     .when(
                         candidate.is_none()
-                            && !matches!(self.audio.result, super::ScanResult::Deferred),
+                            && !(self.waiting_for_devices()
+                                && matches!(self.audio.result, super::ScanResult::Deferred)),
                         |group| {
                             group.child(
                                 div()
