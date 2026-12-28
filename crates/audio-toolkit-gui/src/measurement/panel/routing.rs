@@ -34,6 +34,13 @@ impl MeasurementWorkspace {
             .debug_selector(|| "capture-routing".into())
             .gap(ui(form.gap))
             .child(field("Device", shortcut));
+        if self.audio.reviewing() {
+            return group.child(
+                div()
+                    .whitespace_normal()
+                    .child("Review saved routing in Audio setup."),
+            );
+        }
         let (inputs, outputs, status) = match setup.devices {
             Devices::Fake(_) => (
                 Setup::INPUTS.len() as u16,

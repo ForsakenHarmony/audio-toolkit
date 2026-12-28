@@ -16,6 +16,10 @@ fn layout(channels: u16, rate: u32) -> SupportedStreamConfigRange {
 }
 
 pub(super) async fn discover() -> io::Result<Vec<Host>> {
+    Ok(hosts())
+}
+
+fn hosts() -> Vec<Host> {
     let device = |id: &str, input, output| Device {
         name: id.into(),
         id: id.into(),
@@ -41,7 +45,7 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
     analog.name = "Analog".into();
     analog.alsa = Some(Default::default());
     analog.output = Err(ErrorKind::DeviceBusy.into());
-    Ok(vec![
+    vec![
         Host::new("CoreAudio", vec![usb]),
         Host::new(
             "WASAPI",
@@ -52,5 +56,78 @@ pub(super) async fn discover() -> io::Result<Vec<Host>> {
         ),
         Host::new("PipeWire", vec![source, sink]),
         Host::new("ALSA", vec![analog]),
-    ])
+    ]
+}
+
+fn cable() -> Setup {
+    Setup {
+        devices: Devices::Hardware(Hardware {
+            input: Some(0),
+            output: Some(0),
+            ..Hardware::default()
+        }),
+        input: 1,
+        output: 2,
+        rate: 1,
+        ..Setup::default()
+    }
+}
+
+#[test]
+fn saved_routing_follows_the_device_after_both_lists_move() {
+    let mut scan = hosts();
+    let saved = cable().routing(&scan).unwrap();
+    let mut other = hosts().remove(0).devices.remove(0);
+    other.id = "usb-99".into();
+    scan[0].devices.insert(0, other);
+    scan.reverse();
+
+    let matched = Setup::matched(&saved, &scan).unwrap();
+    let route = matched.route(&scan).unwrap();
+
+    assert_eq!(route.config.input_device, "usb-42");
+    assert_eq!(route.config.output_device, "usb-42");
+    assert_eq!(route.config.rate_hz, 44_100);
+    assert_eq!((matched.input, matched.output), (1, 2));
+}
+
+#[test]
+fn saved_routing_requires_unambiguous_identity_and_current_capabilities() {
+    let saved = cable().routing(&hosts()).unwrap();
+    let mut scan = hosts();
+    assert!(Setup::matched(&saved, &[]).is_none());
+    scan[0].devices[0].id = "replacement".into();
+    assert!(Setup::matched(&saved, &scan).is_none());
+
+    let mut scan = hosts();
+    scan[0].devices.push(hosts().remove(0).devices.remove(0));
+    assert!(Setup::matched(&saved, &scan).is_none());
+
+    let mut scan = hosts();
+    scan[0].devices[0].output = Ok(vec![layout(2, 44_100)]);
+    assert!(Setup::matched(&saved, &scan).is_none());
+    scan[0].devices[0].output = Ok(vec![layout(4, 48_000)]);
+    assert!(Setup::matched(&saved, &scan).is_none());
+
+    let mut scan = hosts();
+    scan.push(hosts().remove(0));
+    assert!(Setup::matched(&saved, &scan).is_none());
+}
+
+#[test]
+fn saved_routing_never_trusts_a_reused_alsa_card_number() {
+    let mut scan = hosts();
+    scan[3].devices[0].output = Ok(vec![layout(2, 48_000)]);
+    let setup = Setup {
+        devices: Devices::Hardware(Hardware {
+            host: 3,
+            input: Some(0),
+            output: Some(0),
+            separate: false,
+        }),
+        ..Setup::default()
+    };
+    let saved = setup.routing(&scan).unwrap();
+
+    assert!(Setup::matched(&saved, &scan).is_none());
 }

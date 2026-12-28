@@ -33,7 +33,7 @@ impl MeasurementWorkspace {
                 setup.input + 1,
                 setup.sweep.peak_dbfs
             ));
-        if self.project.busy() || self.audio.pending.is_some() {
+        if self.project.busy() || self.audio.pending.is_some() || self.audio.reviewing() {
             return group;
         }
         let confirmed = self.project.pipewire_confirmed(&route);
@@ -42,6 +42,9 @@ impl MeasurementWorkspace {
             {
                 this.project
                     .confirm_pipewire((!confirmed).then(|| route.clone()));
+                if !confirmed {
+                    this.remember_route(cx);
+                }
                 cx.notify();
             }
         });

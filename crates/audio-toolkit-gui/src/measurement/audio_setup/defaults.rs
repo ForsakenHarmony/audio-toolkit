@@ -1,0 +1,92 @@
+use super::{Devices, Hardware, MeasurementWorkspace, Restore, Setup};
+use crate::audio_defaults::AudioDefaults;
+use gpui::Context;
+
+impl MeasurementWorkspace {
+    pub(in crate::measurement) fn initialize_routing(&mut self, cx: &mut Context<Self>) {
+        self.audio.restore = if self.project.routing().is_some() {
+            Restore::MatchProject
+        } else if let Some(saved) = cx.default_global::<AudioDefaults>().routing.clone() {
+            self.project.set_routing(saved);
+            Restore::MatchDefault
+        } else {
+            self.project
+                .set_routing(self.project.setup().routing(&[]).unwrap());
+            return;
+        };
+        let saved = self.project.routing().unwrap();
+        if saved.host == "Fake audio" {
+            self.match_routing();
+            return;
+        }
+        let rate = Setup::rate_index(saved.rate_hz).unwrap_or_default();
+        self.project.edit_setup(|setup| {
+            setup.rate = rate;
+            setup.select_devices(Devices::Hardware(Hardware::default()));
+        });
+        self.ensure_discovered(cx);
+    }
+
+    pub(super) fn match_routing(&mut self) {
+        if !matches!(
+            self.audio.restore,
+            Restore::MatchDefault | Restore::MatchProject
+        ) {
+            return;
+        }
+        let saved = self.project.routing().unwrap();
+        let hosts = &self.audio.hosts;
+        let matched = Setup::matched(saved, hosts);
+        let mut next = self.project.setup();
+        if let Some(setup) = matched {
+            next = Setup {
+                sweep: next.sweep,
+                ..setup
+            };
+        } else {
+            let host = crate::capture::unique_host(&saved.host, hosts).unwrap_or(hosts.len());
+            next.select_devices(Devices::Hardware(Hardware {
+                host,
+                ..Hardware::default()
+            }));
+        }
+        self.project.edit_setup(|setup| *setup = next);
+        self.audio.restore = if matched.is_some() && self.audio.restore == Restore::MatchDefault {
+            Restore::Active
+        } else {
+            Restore::Review
+        };
+    }
+
+    pub(in crate::measurement) fn remember_changes(
+        &mut self,
+        before: Setup,
+        cx: &mut Context<Self>,
+    ) {
+        let setup = self.project.setup();
+        if (before.devices, before.rate, before.input, before.output)
+            == (setup.devices, setup.rate, setup.input, setup.output)
+        {
+            return;
+        }
+        if self.audio.reviewing() {
+            self.audio.restore = Restore::Review;
+            return;
+        }
+        self.remember_route(cx);
+    }
+
+    pub(super) fn remember_route(&mut self, cx: &mut Context<Self>) {
+        let setup = self.project.setup();
+        if self.audio.pending.is_some() && matches!(setup.devices, Devices::Hardware(_)) {
+            return;
+        }
+        let Some(route) = setup.routing(&self.audio.hosts) else {
+            return;
+        };
+        self.project.set_routing(route.clone());
+        if route.host != "PipeWire" || self.project.hardware_route(&self.audio.hosts).is_some() {
+            cx.default_global::<AudioDefaults>().remember(route);
+        }
+    }
+}

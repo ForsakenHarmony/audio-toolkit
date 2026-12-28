@@ -3,6 +3,7 @@ mod folders;
 mod hardware;
 mod history;
 mod report;
+mod routing;
 mod setup;
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,7 @@ use std::sync::Arc;
 pub use fake::{on_fake_stream_close, FakeInput};
 pub use folders::{FolderId, Row};
 pub use report::Report;
+pub use routing::unique_host;
 pub use setup::{Devices, Hardware, Setup};
 
 pub enum Job {
@@ -189,6 +191,34 @@ enum State {
 }
 
 impl Project {
+    pub fn from_data(data: ProjectData) -> Self {
+        let mut project = Self::default();
+        for entry in data.measurements() {
+            if matches!(entry.source, audio_toolkit_project::Source::Sweep(_)) {
+                project.add_sweep_row(entry.id.0);
+            }
+        }
+        project.sweeps.sort_by_key(|row| row.id);
+        project.data = data;
+        project
+    }
+
+    fn add_sweep_row(&mut self, index: usize) {
+        // Every sweep has a visible swatch, including failed analyses.
+        let color = audio_toolkit_theme::palette::distinct_color(
+            self.sweeps
+                .iter()
+                .map(|item| (item.color, true))
+                .chain(self.deleted_colors()),
+        );
+        self.sweeps.push(SweepRow {
+            id: index,
+            folder: FolderId::DEFAULT,
+            color,
+            hidden: false,
+        });
+    }
+
     pub fn is_empty(&self) -> bool {
         self.sweeps.is_empty() && self.folders().len() == 1
     }
@@ -359,6 +389,14 @@ impl Project {
         self.confirmed_pipewire = route.map(|route| (self.setup, route));
     }
 
+    pub fn routing(&self) -> Option<&audio_toolkit_project::AudioRouting> {
+        self.data.routing.as_ref()
+    }
+
+    pub fn set_routing(&mut self, routing: audio_toolkit_project::AudioRouting) {
+        self.data.routing = Some(routing);
+    }
+
     pub fn setup(&self) -> Setup {
         self.setup
     }
@@ -445,19 +483,7 @@ impl Project {
                     .add_sweep(source, settings)
                     .expect("captured input");
                 let index = id.0;
-                // Every sweep has a visible swatch, including failed analyses.
-                let color = audio_toolkit_theme::palette::distinct_color(
-                    self.sweeps
-                        .iter()
-                        .map(|item| (item.color, true))
-                        .chain(self.deleted_colors()),
-                );
-                self.sweeps.push(SweepRow {
-                    id: index,
-                    folder: FolderId::DEFAULT,
-                    color,
-                    hidden: false,
-                });
+                self.add_sweep_row(index);
                 self.select_many(index, vec![index]);
                 self.state = State::Analyzing;
                 Some(self.data.analysis(id).unwrap())

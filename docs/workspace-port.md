@@ -24,7 +24,7 @@ To work on a separate project, choose **New window** in the project menu or pres
 
 Only one project can run a sweep at a time, including with fake audio. You can inspect earlier recordings in other windows while a sweep runs. Their status bars name the project using audio, even when the Capture tile is hidden.
 
-Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Keep **Fake audio** selected to try a sweep without playing sound. On Linux, check the [experimental PipeWire route](audio-devices.md#native-pipewire-on-linux) before enabling playback.
+Click the device name in **Capture** or the title bar to open [Audio setup](audio-devices.md). Choose the host, devices and project rate there, then select the input and output channels in **Capture**. These settings apply across layouts. Select **Fake audio** to try a sweep without playing sound. On Linux, check the [experimental PipeWire route](audio-devices.md#native-pipewire-on-linux) before enabling playback.
 
 1. Check the playback peak, then choose **Capture sweep** to run a five-second logarithmic sweep. With **Fake audio**, you can also press **C**. The simulated filtered return adds 10 ms of delay.
 2. Watch progress in the center of the status bar. To cancel during capture, choose **Stop sweep** or press **Esc**. You can also click **Esc Stop sweep** on the left of the status bar, even when the Capture tile is hidden.

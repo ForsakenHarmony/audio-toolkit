@@ -90,7 +90,9 @@ impl MeasurementWorkspace {
                         })
                         .child(shell::shortcut("Alt-drag", "Copy tile"))
                     })
-                    .when(fake, |row| row.child(shell::shortcut("C", "Capture sweep")))
+                    .when(fake && !self.audio.reviewing(), |row| {
+                        row.child(shell::shortcut("C", "Capture sweep"))
+                    })
                     .when(active == Some(View::Magnitude), |row| {
                         row.child(shell::shortcut(
                             "Click",

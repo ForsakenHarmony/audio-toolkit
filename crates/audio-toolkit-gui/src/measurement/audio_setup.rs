@@ -1,5 +1,7 @@
 mod capabilities;
+mod defaults;
 mod pipewire;
+mod restore;
 mod routing;
 #[cfg(test)]
 mod tests;
@@ -21,6 +23,7 @@ use tests::discover;
 pub(super) struct Discovery {
     pub(super) hosts: Vec<Host>,
     result: ScanResult,
+    restore: Restore,
     pending: Option<PendingScan>,
     pub(super) menu: Option<OpenDropdown>,
 }
@@ -38,7 +41,20 @@ struct PendingScan {
     progress_delay: Option<Task<()>>,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Restore {
+    #[default]
+    Active,
+    MatchDefault,
+    MatchProject,
+    Review,
+}
+
 impl Discovery {
+    pub(super) fn reviewing(&self) -> bool {
+        self.restore != Restore::Active
+    }
+
     fn close_hardware_picker(&mut self) {
         self.menu
             .take_if(|menu| !matches!(menu.id(), "project-rate" | "device"));
@@ -139,7 +155,7 @@ impl MeasurementWorkspace {
                     let hosts = result.as_deref().unwrap_or_default();
                     let host = this
                         .hardware_host(devices)
-                        .and_then(|old| hosts.iter().position(|h| h.name == old.name))
+                        .and_then(|old| crate::capture::unique_host(&old.name, hosts))
                         .unwrap_or(hosts.len());
                     this.project.edit_setup(|setup| {
                         setup.select_devices(Devices::Hardware(Hardware {
@@ -162,6 +178,7 @@ impl MeasurementWorkspace {
                         ScanResult::Failed(format!("Could not scan audio devices: {error}"))
                     }
                 };
+                this.match_routing();
                 cx.notify();
             });
         })
@@ -193,9 +210,11 @@ impl MeasurementWorkspace {
                 self.audio.menu.as_ref(),
                 cx,
                 |this, menu| this.audio.menu = menu,
-                move |this, index, _| {
+                move |this, index, cx| {
+                    let before = this.project.setup();
                     this.project
-                        .edit_setup(|setup| choose(setup, &this.audio.hosts, index))
+                        .edit_setup(|setup| choose(setup, &this.audio.hosts, index));
+                    this.remember_changes(before, cx);
                 },
             ),
         )
@@ -229,6 +248,9 @@ impl MeasurementWorkspace {
             .when(matches!(setup.devices, Devices::Hardware(_)), |panel| {
                 panel.min_w(ui(320.))
             });
+        if self.audio.reviewing() {
+            panel = panel.child(self.saved_routing(form, cx));
+        }
         let hosts = &self.audio.hosts;
         let mut names = vec!["Fake audio"];
         names.extend(hosts.iter().map(|h| h.name.as_str()));

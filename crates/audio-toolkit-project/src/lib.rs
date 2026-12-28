@@ -41,8 +41,27 @@ pub struct MeasurementEntry {
     pub source: Source,
 }
 
+/// The setup for new recordings. Opening a project does not activate this route.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AudioRouting {
+    pub host: String,
+    pub rate_hz: u32,
+    pub input: RoutedChannel,
+    pub output: RoutedChannel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RoutedChannel {
+    /// A host-specific identifier. Some hosts reuse IDs after a reconnect.
+    pub device_id: String,
+    pub device_name: String,
+    /// Zero-based index within the device stream.
+    pub channel: u16,
+}
+
 #[derive(Default, Debug)]
 pub struct ProjectData {
+    pub routing: Option<AudioRouting>,
     recordings: BTreeMap<RecordingId, Recording>,
     measurements: IndexMap<MeasurementId, MeasurementEntry>,
     // Jobs and undo handles may outlive their project. Local IDs alone cannot identify it.

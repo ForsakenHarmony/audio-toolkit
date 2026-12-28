@@ -38,7 +38,11 @@ impl MeasurementWorkspace {
                 menu,
                 menu.field_trigger(0.50).min_w(ui(minimum_width)),
                 cx,
-                move |this, index, _| this.project.edit_setup(|setup| choose(setup, index)),
+                move |this, index, cx| {
+                    let before = this.project.setup();
+                    this.project.edit_setup(|setup| choose(setup, index));
+                    this.remember_changes(before, cx);
+                },
             ),
         )
     }
@@ -141,7 +145,9 @@ impl MeasurementWorkspace {
 
         let route_ready = self.project.hardware_route(&self.audio.hosts).is_some();
         let can_stop = self.project.can_stop();
-        let unavailable = self.project.busy() || super::AudioAccess::unavailable(setup, cx);
+        let unavailable = self.audio.reviewing()
+            || self.project.busy()
+            || super::AudioAccess::unavailable(setup, cx);
         let action = if can_stop {
             shortcut_button("stop-sweep", "Stop sweep", "Esc").aria_keyshortcuts("Escape")
         } else if fake {

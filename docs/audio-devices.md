@@ -2,11 +2,21 @@
 
 Open **Audio setup** by clicking the device name in **Capture** or in the title bar. You can also choose **Settings → Audio setup**. The host, devices and project rate are shared by all layouts.
 
-1. Choose a host and project rate. **Fake audio** is the default. It runs a simulated sweep without opening streams.
+1. Choose a host and project rate. The first project starts with **Fake audio**. It runs a simulated sweep without opening streams.
 2. Choose **Audio device** for a shared device. If the interface has separate entries, use **Input device** and **Output device**. Turn on **Separate entries** when the host offers both arrangements. **Supported formats** shows what each selected device reports.
 3. Close Audio setup and choose **Input channel** and **Output channel** in **Capture**. These choices determine the measurement path for the sweep. **Capture sweep** stays disabled if the devices or channels cannot be used together at the project rate.
 4. Check the output channel and playback peak before choosing **Capture sweep**. The default is −30 dBFS. The app sends silence to all other output channels. [PipeWire](#native-pipewire-on-linux) can remix those channels and requires manual confirmation. **C** starts a simulated sweep only.
 5. Choose **Stop sweep** to cancel. The status bar keeps progress and **Stop sweep** visible even if the Capture tile is hidden. Cancellation discards partial samples. Once the status reads **Finishing**, the recording is complete and stays in the project.
+
+### Reuse a setup
+
+New projects remember the last valid host, devices, channels and project rate on this computer. You can configure them without running a sweep. Each new project starts with the default playback peak. Changing the project rate leaves earlier recordings at their original rates.
+
+If **Saved routing** appears in **Audio setup**, compare it with **Available devices**. Hover over a saved device to check its ID. Select a compatible device and choose **Restore routing** to use the saved channels and rate. Choose **Set up manually** to pick a different route. You can inspect recordings with the interface disconnected. Neither opening a project nor restoring its route plays audio.
+
+Audio Toolkit can match a unique CoreAudio device UID and name after checking its channels and rate. Select the devices again on ALSA, PipeWire and WASAPI because their IDs can refer to a different connection. PipeWire also requires a fresh check of the ports and sample rate.
+
+### Stop and troubleshoot a sweep
 
 After Stop, **Sweep cancelled** appears in the center of the status bar. If setup or streaming fails, the same area shows a short reason such as **Input device unavailable**. Hover over the message for the failed operation, route, device IDs and full error. Screen readers can access the same details. Check the settings, rescan if the device disconnected, then choose **Capture sweep** again. Earlier recordings stay in the project.
 
