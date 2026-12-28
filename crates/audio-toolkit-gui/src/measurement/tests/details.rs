@@ -223,3 +223,73 @@ fn clicking_position_opens_it_even_when_the_speaker_name_wraps_on_commit() {
         assert!(!project.busy());
     });
 }
+
+#[test]
+fn tab_reveals_the_next_field_after_a_position_name_wraps_at_maximum_zoom() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    set_maximum_zoom(&mut ui);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "position-name");
+    ui.simulate_input("Rear balcony centre, first row above the main listening area");
+
+    ui.simulate_keystrokes("tab");
+
+    let inspector = ui.debug_bounds("pane-inspector").unwrap();
+    let horizontal = ui.debug_bounds("horizontal").unwrap();
+    assert!(
+        horizontal.bottom() <= inspector.bottom(),
+        "{horizontal:?} outside {inspector:?}"
+    );
+    press_space(&mut ui);
+    ui.simulate_keystrokes("3 enter");
+    cx.read(|cx| {
+        let details = window.read(cx).unwrap().project.sweep(0).details;
+        assert_eq!(details.position.horizontal_degrees, Some(3.));
+    });
+}
+
+#[test]
+fn moving_the_pointer_during_activation_keeps_the_whole_value_selected() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("1 5 enter");
+
+    let field = ui.debug_bounds("horizontal").unwrap();
+    let start = gpui::point(field.left() + px(9.), field.center().y);
+    let end = start + gpui::point(px(1.), px(0.));
+    history::drag(&mut ui, start, end);
+    ui.simulate_keystrokes("3 0 enter");
+
+    cx.read(|cx| {
+        let details = window.read(cx).unwrap().project.sweep(0).details;
+        assert_eq!(details.position.horizontal_degrees, Some(30.));
+    });
+}
+
+#[test]
+fn dragging_inside_an_open_editor_selects_text_for_replacement() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "speaker");
+    ui.simulate_input("Left");
+
+    let editor = ui.debug_bounds("detail-editor").unwrap();
+    let start = gpui::point(editor.left() + px(3.), editor.center().y);
+    history::drag(&mut ui, start, editor.center());
+    ui.simulate_input("Right");
+    ui.simulate_keystrokes("enter");
+
+    cx.read(|cx| {
+        assert_eq!(
+            window.read(cx).unwrap().project.sweep(0).details.speaker,
+            "Right"
+        );
+    });
+}

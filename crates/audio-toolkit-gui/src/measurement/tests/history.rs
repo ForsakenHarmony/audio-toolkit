@@ -1,6 +1,6 @@
 use super::*;
 
-fn drag(
+pub(super) fn drag(
     ui: &mut VisualTestContext,
     start: gpui::Point<gpui::Pixels>,
     end: gpui::Point<gpui::Pixels>,

@@ -3,8 +3,8 @@ use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
     DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ShapedLine, TextAlign,
-    UTF16Selection, Window,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ShapedLine,
+    TextAlign, UTF16Selection, Window,
 };
 use std::{cell::Cell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -92,6 +92,7 @@ pub struct InlineEditor {
     anchor: usize,
     caret: usize,
     marked: Option<Range<usize>>,
+    selecting: bool,
     line: Option<ShapedLine>,
     origin: Rc<Cell<Point<Pixels>>>,
 }
@@ -127,6 +128,7 @@ impl InlineEditor {
             anchor: 0,
             caret: text.len(),
             marked: None,
+            selecting: false,
             line: None,
             origin: Rc::default(),
         }
@@ -403,6 +405,9 @@ impl Render for InlineEditor {
         );
         self.line = Some(line.clone());
         let id = self.id;
+        let release = |this: &mut Self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>| {
+            this.selecting = false;
+        };
         let editor = div()
             .id(id)
             .debug_selector(move || id.into())
@@ -481,6 +486,7 @@ impl Render for InlineEditor {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.selecting = true;
                     this.select(
                         this.index_at(event.position.x),
                         event.modifiers.shift,
@@ -490,10 +496,13 @@ impl Render for InlineEditor {
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if event.dragging() {
+                // The press that opened the editor belongs to the field underneath.
+                if this.selecting && event.dragging() {
                     this.select(this.index_at(event.position.x), true, window, cx);
                 }
             }))
+            .on_mouse_up(MouseButton::Left, cx.listener(release))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(release))
             .child(
                 div()
                     .size_full()

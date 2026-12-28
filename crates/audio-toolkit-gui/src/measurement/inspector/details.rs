@@ -11,6 +11,7 @@ use gpui::{div, prelude::*, rgb, Context, Div, Entity, Focusable, Subscription, 
 #[derive(Default)]
 pub(in crate::measurement) struct Details {
     expanded: bool,
+    reveal: std::cell::Cell<bool>,
     pub(in crate::measurement) editing: Option<Editing>,
 }
 
@@ -20,7 +21,6 @@ pub(in crate::measurement) struct Editing {
     field: Field,
     input: Entity<InlineEditor>,
     error: Option<&'static str>,
-    reveal: std::cell::Cell<bool>,
     _blur: Subscription,
 }
 
@@ -117,6 +117,12 @@ impl MeasurementWorkspace {
                         .map(|field| self.detail_field(tile, item, field, fields.stacked, cx)),
                 )
             })
+            // Saved text and validation errors can move the focused field.
+            .when(self.details.reveal.take(), |table| {
+                table.on_children_prepainted(|_, window, cx| {
+                    audio_toolkit_ui::reveal_focus(window, cx);
+                })
+            })
     }
 
     fn detail_field(
@@ -168,12 +174,7 @@ impl MeasurementWorkspace {
                     .child(error);
                 row = div().child(row).child(message);
             }
-            // Wait for the new row height, including any validation message.
-            return reveal_on_tab(row).when(edit.reveal.take(), |row| {
-                row.on_children_prepainted(|_, window, cx| {
-                    audio_toolkit_ui::reveal_focus(window, cx);
-                })
-            });
+            return reveal_on_tab(row);
         }
         let trigger = text_field(
             key,
@@ -215,9 +216,9 @@ impl MeasurementWorkspace {
             id,
             input,
             error: None,
-            reveal: std::cell::Cell::new(true),
             _blur: blur,
         });
+        self.details.reveal.set(true);
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -246,11 +247,12 @@ impl MeasurementWorkspace {
             });
         if let Err(message) = result {
             edit.error = Some(message);
-            edit.reveal.set(true);
+            self.details.reveal.set(true);
             window.focus(&input.focus_handle(cx), cx);
             self.details.editing = Some(edit);
             return false;
         }
+        self.details.reveal.set(window.last_input_was_keyboard());
         true
     }
 }

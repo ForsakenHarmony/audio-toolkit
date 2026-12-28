@@ -89,7 +89,7 @@ pub enum ProjectError {
     InvalidDistance,
     #[error("angles must be finite")]
     InvalidAngle,
-    #[error("invalid measurement position")]
+    #[error("invalid index in measurement order")]
     InvalidPosition,
 }
 
