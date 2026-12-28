@@ -150,12 +150,23 @@ impl InlineEditor {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 
-    fn select(&mut self, index: usize, extend: bool, window: &Window, cx: &mut Context<Self>) {
+    fn text_changed(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.notify_text_input_changed(&self.focus);
+        if self.is_form_field() {
+            crate::reveal_focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn select(&mut self, index: usize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.caret = index;
         if !extend {
             self.anchor = index;
         }
         window.notify_text_selection_changed(&self.focus);
+        if self.is_form_field() && !self.selecting {
+            crate::reveal_focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -224,12 +235,11 @@ impl InlineEditor {
         }
     }
 
-    fn restore(&mut self, snapshot: Snapshot, window: &Window, cx: &mut Context<Self>) {
+    fn restore(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
         self.text = snapshot.text;
         self.anchor = snapshot.anchor;
         self.caret = snapshot.caret;
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.text_changed(window, cx);
     }
 
     fn undo(&mut self, _: &edit::Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -339,8 +349,7 @@ impl EntityInputHandler for InlineEditor {
     ) {
         self.replace(range, text);
         self.finish_edit();
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.text_changed(window, cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -362,8 +371,7 @@ impl EntityInputHandler for InlineEditor {
         } else {
             self.marked = Some(inserted);
         }
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.text_changed(window, cx);
     }
 
     fn bounds_for_range(

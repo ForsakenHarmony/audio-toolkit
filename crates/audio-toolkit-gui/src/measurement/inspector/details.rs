@@ -209,7 +209,10 @@ impl MeasurementWorkspace {
         });
         let focus = input.read(cx).focus_handle(cx);
         let blur = Self::on_name_blur(&focus, window, cx, |this, window, cx| {
-            this.finish_detail(false, window, cx);
+            // GPUI keeps the field focused when the user switches apps.
+            if window.is_window_active() {
+                this.finish_detail(false, window, cx);
+            }
         });
         self.details.editing = Some(Editing {
             tile,

@@ -431,3 +431,63 @@ fn double_clicking_wrapped_text_replaces_only_the_original_field() {
         }
     }
 }
+
+#[test]
+fn resuming_an_edit_reveals_the_field_after_scrolling_away() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        click(&mut ui, "position-notes");
+        click(&mut ui, "speaker");
+        ui.simulate_input("Left");
+        ui.simulate_keystrokes("enter");
+        click(&mut ui, "speaker");
+        let inspector = ui.debug_bounds("pane-inspector").unwrap();
+
+        for key in ["backspace", "ctrl-z", "left", "r"] {
+            scroll_project(&cx, &mut ui, inspector.center(), -300.);
+            assert!(ui.debug_bounds("detail-editor").unwrap().bottom() < inspector.top());
+            ui.simulate_keystrokes(key);
+            cx.run_until_parked();
+
+            let editor = ui.debug_bounds("detail-editor").unwrap();
+            assert!(
+                editor.top() >= inspector.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT),
+                "{key} left {editor:?} outside {inspector:?}"
+            );
+            assert!(editor.bottom() <= inspector.bottom());
+        }
+
+        ui.simulate_keystrokes("enter");
+        cx.read(|cx| {
+            let details = window.read(cx).unwrap().project.sweep(0).details;
+            assert_eq!(details.speaker, "rLeft");
+        });
+    }
+}
+
+#[test]
+fn returning_to_the_app_resumes_notes_without_triggering_capture() {
+    let (cx, window, mut ui) = setup();
+    ui.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "notes");
+    ui.simulate_keystrokes("a");
+
+    ui.deactivate_window();
+    ui.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    ui.simulate_keystrokes("b c enter");
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert!(!project.busy());
+        assert_eq!(project.sweep(0).details.notes, "abc");
+    });
+}
