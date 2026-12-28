@@ -3,7 +3,9 @@ use audio_toolkit_project::{MeasurementDetails, ProjectError};
 use audio_toolkit_shell::WorkspaceHost;
 use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::TileId;
-use audio_toolkit_ui::{button, details_table, reveal_on_tab, EditorStyle, InlineEditor};
+use audio_toolkit_ui::{
+    button, details_table, reveal_on_tab, text_field, EditorStyle, InlineEditor,
+};
 use gpui::{div, prelude::*, rgb, Context, Div, Entity, Focusable, Subscription, Window};
 
 #[derive(Default)]
@@ -18,6 +20,7 @@ pub(in crate::measurement) struct Editing {
     field: Field,
     input: Entity<InlineEditor>,
     error: Option<&'static str>,
+    reveal: std::cell::Cell<bool>,
     _blur: Subscription,
 }
 
@@ -90,15 +93,14 @@ impl MeasurementWorkspace {
     ) -> Div {
         use Field::*;
         let expanded = self.details.expanded;
-        let toggle = button(
-            "position-notes",
-            if expanded { "Collapse" } else { "Expand" },
-        )
-        .px(ui(4.))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.details.expanded = !this.details.expanded;
-            cx.notify();
-        }));
+        let action = if expanded { "Collapse" } else { "Expand" };
+        let toggle = button("position-notes", action)
+            .accessibility_label(format!("{action} position and notes"))
+            .px(ui(4.))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.details.expanded = !this.details.expanded;
+                cx.notify();
+            }));
         let captured = jiff::Timestamp::try_from(item.captured_at)
             .map(|t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
             .unwrap_or_else(|_| "Unavailable".into());
@@ -156,31 +158,31 @@ impl MeasurementWorkspace {
                 cx,
             )));
             if let Some(error) = edit.error {
-                return div().child(row).child(
-                    div()
-                        .px(ui(6.))
-                        .whitespace_normal()
-                        .text_color(rgb(THEME.plot.reference))
-                        .child(error),
-                );
+                let message = div()
+                    .id("detail-error")
+                    .role(gpui::Role::Alert)
+                    .debug_selector(|| "detail-error".into())
+                    .px(ui(6.))
+                    .whitespace_normal()
+                    .text_color(rgb(THEME.plot.reference))
+                    .child(error);
+                row = div().child(row).child(message);
             }
-            return row;
+            // Wait for the new row height, including any validation message.
+            return reveal_on_tab(row).when(edit.reveal.take(), |row| {
+                row.on_children_prepainted(|_, window, cx| {
+                    audio_toolkit_ui::reveal_focus(window, cx);
+                })
+            });
         }
-        let value = field.value(item.details);
-        let trigger = button(key, "")
-            .accessibility_label(format!("{label} {value}"))
-            .disabled(self.project.busy())
-            .w_full()
-            .h_auto()
-            .min_h(ui(21.))
-            .px(ui(4.))
-            .justify_start()
-            .bg(rgb(THEME.colors.field))
-            .cursor_text()
-            .child(div().min_w_0().whitespace_normal().child(value))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.begin_detail(tile, id, field, window, cx)
-            }));
+        let trigger = text_field(
+            key,
+            label,
+            field.value(item.details),
+            self.project.busy(),
+            cx,
+            move |this, window, cx| this.begin_detail(tile, id, field, window, cx),
+        );
         reveal_on_tab(row.child(control.child(trigger)))
     }
 
@@ -213,6 +215,7 @@ impl MeasurementWorkspace {
             id,
             input,
             error: None,
+            reveal: std::cell::Cell::new(true),
             _blur: blur,
         });
         window.focus(&focus, cx);
@@ -243,6 +246,7 @@ impl MeasurementWorkspace {
             });
         if let Err(message) = result {
             edit.error = Some(message);
+            edit.reveal.set(true);
             window.focus(&input.focus_handle(cx), cx);
             self.details.editing = Some(edit);
             return false;

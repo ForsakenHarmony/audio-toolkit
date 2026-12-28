@@ -14,6 +14,10 @@ pub fn tab_focus(backwards: bool, window: &mut Window, cx: &mut App) {
     } else {
         window.focus_next(cx);
     }
+    reveal_focus(window, cx);
+}
+
+pub fn reveal_focus(window: &mut Window, cx: &mut App) {
     window.dispatch_action(Box::<RevealFocus>::default(), cx);
 }
 

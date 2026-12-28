@@ -21,6 +21,7 @@ mod scrollable_form;
 mod slider;
 mod swatch;
 mod switch;
+mod text_field;
 mod tooltip;
 mod tooltip_label;
 mod tree;
@@ -45,10 +46,13 @@ pub use popup_menu::{
 pub use scale::{Linear, Logarithmic, Scale};
 pub use scroll::{scrollable, tracked_scrollable};
 pub use scrollable_fields::scrollable_fields;
-pub use scrollable_form::{report_bounds as reveal_on_tab, scrollable_form, tab_focus};
+pub use scrollable_form::{
+    report_bounds as reveal_on_tab, reveal_focus, scrollable_form, tab_focus,
+};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
+pub use text_field::text_field;
 pub use tooltip::tooltip;
 pub use tooltip_label::{tooltip_label, TooltipLabel};
 pub use tree::{

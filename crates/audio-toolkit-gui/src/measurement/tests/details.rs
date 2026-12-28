@@ -155,3 +155,71 @@ fn invalid_distance_does_not_follow_selection_or_block_the_next_capture() {
             .is_none()));
     });
 }
+
+#[test]
+fn rejected_edit_reveals_the_field_and_error_after_scrolling_away() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1");
+    let inspector = ui.debug_bounds("pane-inspector").unwrap();
+    scroll_project(&cx, &mut ui, inspector.center(), -300.);
+    assert!(ui.debug_bounds("detail-editor").unwrap().bottom() < inspector.top());
+
+    click(&mut ui, "capture-sweep");
+    cx.run_until_parked();
+
+    let editor = ui.debug_bounds("detail-editor").unwrap();
+    assert!(editor.top() >= inspector.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT));
+    let error = ui.debug_bounds("detail-error").unwrap();
+    assert!(error.top() >= editor.bottom() && error.bottom() <= inspector.bottom());
+    ui.simulate_keystrokes("ctrl-a 2 enter");
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert!(!project.busy());
+        assert_eq!(project.sweep(0).details.position.distance_m, Some(2.));
+    });
+}
+
+#[test]
+fn clicking_the_next_field_commits_a_correction_before_the_error_disappears() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("x enter backspace 5");
+
+    click(&mut ui, "vertical");
+    ui.simulate_keystrokes("3 enter");
+
+    cx.read(|cx| {
+        let position = &window.read(cx).unwrap().project.sweep(0).details.position;
+        assert_eq!(position.horizontal_degrees, Some(5.));
+        assert_eq!(position.vertical_degrees, Some(3.));
+    });
+}
+
+#[test]
+fn clicking_position_opens_it_even_when_the_speaker_name_wraps_on_commit() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "speaker");
+    let speaker = "Left loudspeaker with a replacement high frequency driver";
+    ui.simulate_input(speaker);
+
+    click(&mut ui, "position-name");
+    ui.simulate_keystrokes("c enter");
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        let details = project.sweep(0).details;
+        assert_eq!(details.speaker, speaker);
+        assert_eq!(details.position.name, "c");
+        assert!(!project.busy());
+    });
+}
