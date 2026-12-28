@@ -10,8 +10,8 @@ fn project_with_missing_interface() -> ProjectData {
     let mut data = ProjectData::default();
     data.routing = Some(AudioRouting {
         host: "CoreAudio".into(),
-        input: endpoint(1),
-        output: endpoint(2),
+        input: Some(endpoint(1)),
+        output: Some(endpoint(2)),
         rate_hz: 44_100,
     });
     data
@@ -120,15 +120,20 @@ fn rescan_invalidates_a_replacement_without_overwriting_new_project_defaults() {
     });
 }
 
-#[test]
-fn choosing_manual_setup_does_not_activate_a_suggested_hardware_route() {
-    let mut cx = TestAppContext::single();
+fn project_with_connected_interface() -> ProjectData {
     let mut data = project_with_missing_interface();
     let saved = data.routing.as_mut().unwrap();
-    for channel in [&mut saved.input, &mut saved.output] {
+    for channel in [&mut saved.input, &mut saved.output].into_iter().flatten() {
         channel.device_id = "usb-42".into();
         channel.device_name = "USB".into();
     }
+    data
+}
+
+#[test]
+fn choosing_manual_setup_does_not_activate_a_suggested_hardware_route() {
+    let mut cx = TestAppContext::single();
+    let data = project_with_connected_interface();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
         MeasurementWorkspace::from_project(window, cx, data)
     });
@@ -168,10 +173,12 @@ fn pipewire_defaults_keep_the_channels_but_require_fresh_matching_and_consent() 
         "input-device-option-1",
         "output-device",
         "output-device-option-1",
-        "restore-routing",
     ] {
         click(&mut second, id);
     }
+    assert!(second.debug_bounds("pipewire-channels").is_none());
+    click(&mut second, "restore-routing");
+    assert!(second.debug_bounds("pipewire-channels").is_some());
     second.simulate_keystrokes("escape");
     click(&mut second, "capture-sweep");
     assert!(second.debug_bounds("stop-sweep").is_none());
@@ -183,4 +190,128 @@ fn pipewire_defaults_keep_the_channels_but_require_fresh_matching_and_consent() 
 
     assert!(second.debug_bounds("Output 3 → Input 2").is_some());
     assert!(second.debug_bounds("pipewire-warning").is_some());
+}
+
+#[test]
+fn declining_fake_routing_keeps_the_hardware_default_for_new_windows() {
+    let (mut cx, _, mut first) = setup();
+    devices::select_hardware(&cx, &mut first);
+    devices::select_test_cable(&mut first);
+    let mut data = ProjectData::default();
+    data.routing = Setup {
+        devices: crate::capture::Devices::Fake(1),
+        output: 1,
+        ..Setup::default()
+    }
+    .routing(&[]);
+    let size = shell::minimum_window_size();
+    let window = cx.open_window(size, |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    click(&mut ui, "manual-routing");
+
+    let new = cx.open_window(size, MeasurementWorkspace::new);
+    cx.run_until_parked();
+
+    cx.read(|cx| {
+        let project = &new.read(cx).unwrap().project;
+        let saved = project.routing().unwrap();
+        assert_eq!(saved.host, "CoreAudio");
+        assert_eq!(saved.rate_hz, 44_100);
+        assert_eq!((project.setup().input, project.setup().output), (1, 2));
+        let manual = window.read(cx).unwrap().project.setup();
+        assert_eq!((manual.input, manual.output), (0, 0));
+    });
+}
+
+#[test]
+fn reconnecting_a_saved_interface_offers_its_channels_without_activating_them() {
+    let mut cx = TestAppContext::single();
+    let data = project_with_connected_interface();
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+    devices::start_delayed_rescan(&mut cx, window);
+    finish_capture(&cx);
+    click(&mut ui, "audio-device");
+    assert!(ui.debug_bounds("shared-device").is_none());
+
+    click(&mut ui, "rescan");
+    cx.run_until_parked();
+
+    assert!(ui.debug_bounds("saved-routing").is_some());
+    click(&mut ui, "restore-routing");
+    assert!(ui.debug_bounds("saved-routing").is_none());
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    assert!(ui.debug_bounds("Output 3 → Input 2").is_some());
+}
+
+#[test]
+fn the_project_keeps_its_host_and_rate_before_devices_are_available() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "audio-device");
+    cx.run_until_parked();
+    for id in [
+        "audio-host",
+        "audio-host-option-1",
+        "project-rate",
+        "project-rate-option-3",
+    ] {
+        click(&mut ui, id);
+    }
+
+    cx.read(|cx| {
+        let saved = window.read(cx).unwrap().project.routing().unwrap();
+        assert_eq!(saved.host, "CoreAudio");
+        assert_eq!(saved.rate_hz, 96_000);
+    });
+}
+
+#[test]
+fn an_unavailable_default_stays_inspectable_in_a_new_window() {
+    let (mut cx, _, mut first) = setup();
+    let saved = project_with_missing_interface().routing.unwrap();
+    first.update(|_, cx| {
+        cx.default_global::<crate::audio_defaults::AudioDefaults>()
+            .remember(saved.clone())
+    });
+
+    let new = cx.open_window(shell::minimum_window_size(), MeasurementWorkspace::new);
+    let mut ui = VisualTestContext::from_window(new.into(), &cx);
+    cx.run_until_parked();
+    click(&mut ui, "capture-sweep");
+    click(&mut ui, "audio-device");
+
+    assert!(ui.debug_bounds("saved-routing").is_some());
+    assert!(ui.debug_bounds("stop-sweep").is_none());
+    cx.read(|cx| assert_eq!(new.read(cx).unwrap().project.routing(), Some(&saved)));
+}
+
+#[test]
+fn changing_devices_cannot_substitute_a_supported_rate_for_an_unknown_saved_rate() {
+    let mut cx = TestAppContext::single();
+    let mut data = project_with_missing_interface();
+    data.routing.as_mut().unwrap().rate_hz = 32_000;
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    ui.simulate_accessibility_activation();
+    cx.run_until_parked();
+
+    click(&mut ui, "audio-device");
+    click(&mut ui, "shared-device");
+    click(&mut ui, "shared-device-option-1");
+    click(&mut ui, "restore-routing");
+
+    assert!(ui.debug_bounds("saved-routing").is_some());
+    let tree = ui.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("32000 Hz"));
 }

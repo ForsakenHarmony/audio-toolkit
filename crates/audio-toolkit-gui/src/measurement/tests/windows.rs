@@ -595,11 +595,16 @@ fn retry_stays_in_the_center_group_when_another_project_uses_audio() {
 
 #[test]
 fn new_window_uses_the_last_valid_route_even_after_an_unsupported_edit() {
-    let (cx, _, mut first) = setup();
+    let (cx, original, mut first) = setup();
     devices::select_hardware(&cx, &mut first);
     devices::select_test_cable(&mut first);
     select_project_rate(&cx, &mut first, "project-rate-option-3");
 
+    cx.read(|cx| {
+        let saved = original.read(cx).unwrap().project.routing().unwrap();
+        assert_eq!(saved.host, "CoreAudio");
+        assert_eq!(saved.rate_hz, 96_000);
+    });
     let mut second = second_window(&cx, &mut first);
     assert!(second.debug_bounds("stop-sweep").is_none());
     click(&mut second, "capture-sweep");

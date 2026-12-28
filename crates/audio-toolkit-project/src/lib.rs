@@ -41,13 +41,14 @@ pub struct MeasurementEntry {
     pub source: Source,
 }
 
-/// The setup for new recordings. Opening a project does not activate this route.
+/// The project rate and host remain meaningful before either device is selected.
+/// Opening a project does not activate this route.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AudioRouting {
     pub host: String,
     pub rate_hz: u32,
-    pub input: RoutedChannel,
-    pub output: RoutedChannel,
+    pub input: Option<RoutedChannel>,
+    pub output: Option<RoutedChannel>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -23,21 +23,20 @@ impl Setup {
                 let name = Self::DEVICES.get(index)?.0;
                 (
                     "Fake audio".into(),
-                    endpoint(name, name, self.input),
-                    endpoint(name, name, self.output),
+                    Some(endpoint(name, name, self.input)),
+                    Some(endpoint(name, name, self.output)),
                 )
             }
             Devices::Hardware(devices) => {
-                let route = self.route(hosts).ok()?;
-                let host = &hosts[devices.host];
-                let channel = |index: usize, channel| {
-                    let device = &host.devices[index];
-                    endpoint(&device.id, &device.name, channel)
+                let host = hosts.get(devices.host)?;
+                let channel = |index: Option<usize>, channel| {
+                    let device = host.devices.get(index?)?;
+                    Some(endpoint(&device.id, &device.name, channel))
                 };
                 (
-                    route.config.host,
-                    channel(devices.input?, self.input),
-                    channel(devices.output?, self.output),
+                    host.name.clone(),
+                    channel(devices.input, self.input),
+                    channel(devices.output, self.output),
                 )
             }
         };
@@ -50,11 +49,13 @@ impl Setup {
     }
 
     pub fn matched(saved: &AudioRouting, hosts: &[Host]) -> Option<Self> {
+        let input = saved.input.as_ref()?;
+        let output = saved.output.as_ref()?;
         let devices = match saved.host.as_str() {
             "Fake audio" => Devices::Fake(
                 Self::DEVICES
                     .iter()
-                    .position(|&(name, _)| name == saved.input.device_id)?,
+                    .position(|&(name, _)| name == input.device_id)?,
             ),
             "CoreAudio" => {
                 let host = unique_host(&saved.host, hosts)?;
@@ -64,8 +65,8 @@ impl Setup {
                         .iter()
                         .position(|d| d.id == channel.device_id)
                 };
-                let input = find(&saved.input)?;
-                let output = find(&saved.output)?;
+                let input = find(input)?;
+                let output = find(output)?;
                 Devices::Hardware(Hardware {
                     host,
                     input: Some(input),
@@ -79,11 +80,14 @@ impl Setup {
         };
         let setup = Self {
             devices,
-            input: saved.input.channel,
-            output: saved.output.channel,
+            input: input.channel,
+            output: output.channel,
             rate: Self::rate_index(saved.rate_hz)?,
             ..Self::default()
         };
+        if matches!(devices, Devices::Hardware(_)) {
+            setup.route(hosts).ok()?;
+        }
         (setup.routing(hosts)? == *saved).then_some(setup)
     }
 }

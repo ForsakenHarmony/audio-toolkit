@@ -5,31 +5,50 @@ use audio_toolkit_ui::{button, field, row, Form};
 use gpui::{div, prelude::*, Context, Div};
 
 impl MeasurementWorkspace {
+    fn saved_rate_hz(&self) -> u32 {
+        match self.audio.restore {
+            Restore::Choosing { saved_rate_hz } => saved_rate_hz,
+            _ => self.project.routing().unwrap().rate_hz,
+        }
+    }
+
     fn restore_candidate(&self) -> Option<Setup> {
         let saved = self.project.routing()?;
         let mut setup = self.project.setup();
-        if self.audio.restore != Restore::Review
+        if !self.audio.reviewing()
             || self.audio.pending.is_some()
-            || setup.rate_hz() != saved.rate_hz
+            || setup.rate_hz() != self.saved_rate_hz()
         {
             return None;
         }
-        setup.input = saved.input.channel;
-        setup.output = saved.output.channel;
-        setup.routing(&self.audio.hosts)?;
+        setup.input = saved.input.as_ref()?.channel;
+        setup.output = saved.output.as_ref()?.channel;
+        match setup.devices {
+            Devices::Hardware(_) => {
+                setup.route(&self.audio.hosts).ok()?;
+            }
+            Devices::Fake(_) => {
+                setup.routing(&[])?;
+            }
+        }
         Some(setup)
     }
 
     pub(super) fn saved_routing(&self, form: &Form, cx: &Context<Self>) -> Div {
         let saved = self.project.routing().unwrap();
-        let rate = Setup::rate_index(saved.rate_hz)
+        let saved_rate = self.saved_rate_hz();
+        let rate = Setup::rate_index(saved_rate)
             .map(|index| Setup::RATES[index].0.to_owned())
-            .unwrap_or_else(|| format!("{} Hz", saved.rate_hz));
+            .unwrap_or_else(|| format!("{saved_rate} Hz"));
         let candidate = self.restore_candidate();
         let source = format!("{} · {rate}", saved.host);
         let status = if self.audio.pending.is_some() {
             "Scanning audio devices…"
-        } else if saved.rate_hz != self.project.setup().rate_hz() {
+        } else if saved.input.is_none() || saved.output.is_none() {
+            "The saved route is incomplete. Set up manually to choose devices."
+        } else if Setup::rate_index(saved_rate).is_none() {
+            "The saved rate is unsupported. Set up manually to choose another rate."
+        } else if saved_rate != self.project.setup().rate_hz() {
             "Choose the saved project rate or set up manually."
         } else {
             "Choose devices that support the saved channels and rate."
@@ -54,13 +73,22 @@ impl MeasurementWorkspace {
                             host: devices.host,
                             ..Hardware::default()
                         }));
+                    } else {
+                        setup.select_devices(Devices::default());
+                        setup.input = 0;
+                        setup.output = 0;
                     }
                 });
                 this.audio.restore = Restore::Active;
-                this.remember_route(cx);
+                if let Some(route) = this.project.setup().routing(&this.audio.hosts) {
+                    this.project.set_routing(route);
+                }
                 cx.notify();
             }));
-        let channel = |id: &'static str, direction: &str, endpoint: &RoutedChannel| {
+        let channel = |id: &'static str, direction: &str, endpoint: &Option<RoutedChannel>| {
+            let Some(endpoint) = endpoint else {
+                return field(direction.to_owned(), "Unassigned");
+            };
             let label = format!("{direction} {}", u32::from(endpoint.channel) + 1);
             let details = format!(
                 "{label} · {} · {}",

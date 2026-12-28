@@ -5,7 +5,7 @@ use gpui::Context;
 impl MeasurementWorkspace {
     pub(in crate::measurement) fn initialize_routing(&mut self, cx: &mut Context<Self>) {
         self.audio.restore = if self.project.routing().is_some() {
-            Restore::MatchProject
+            Restore::Suggest
         } else if let Some(saved) = cx.default_global::<AudioDefaults>().routing.clone() {
             self.project.set_routing(saved);
             Restore::MatchDefault
@@ -28,10 +28,7 @@ impl MeasurementWorkspace {
     }
 
     pub(super) fn match_routing(&mut self) {
-        if !matches!(
-            self.audio.restore,
-            Restore::MatchDefault | Restore::MatchProject
-        ) {
+        if !matches!(self.audio.restore, Restore::MatchDefault | Restore::Suggest) {
             return;
         }
         let saved = self.project.routing().unwrap();
@@ -54,7 +51,7 @@ impl MeasurementWorkspace {
         self.audio.restore = if matched.is_some() && self.audio.restore == Restore::MatchDefault {
             Restore::Active
         } else {
-            Restore::Review
+            Restore::Suggest
         };
     }
 
@@ -69,11 +66,17 @@ impl MeasurementWorkspace {
         {
             return;
         }
-        if self.audio.reviewing() {
-            self.audio.restore = Restore::Review;
-            return;
+        if matches!(self.audio.restore, Restore::MatchDefault | Restore::Suggest) {
+            self.audio.restore = Restore::Choosing {
+                saved_rate_hz: self.project.routing().unwrap().rate_hz,
+            };
         }
-        self.remember_route(cx);
+        if before.rate != setup.rate {
+            self.project.set_project_rate(setup.rate_hz());
+        }
+        if !self.audio.reviewing() {
+            self.remember_route(cx);
+        }
     }
 
     pub(super) fn remember_route(&mut self, cx: &mut Context<Self>) {
@@ -85,7 +88,9 @@ impl MeasurementWorkspace {
             return;
         };
         self.project.set_routing(route.clone());
-        if route.host != "PipeWire" || self.project.hardware_route(&self.audio.hosts).is_some() {
+        if matches!(setup.devices, Devices::Fake(_))
+            || self.project.hardware_route(&self.audio.hosts).is_some()
+        {
             cx.default_global::<AudioDefaults>().remember(route);
         }
     }

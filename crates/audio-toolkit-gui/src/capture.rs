@@ -397,6 +397,12 @@ impl Project {
         self.data.routing = Some(routing);
     }
 
+    pub fn set_project_rate(&mut self, rate_hz: u32) {
+        if let Some(saved) = &mut self.data.routing {
+            saved.rate_hz = rate_hz;
+        }
+    }
+
     pub fn setup(&self) -> Setup {
         self.setup
     }

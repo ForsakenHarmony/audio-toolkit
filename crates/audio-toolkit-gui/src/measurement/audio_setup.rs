@@ -46,8 +46,10 @@ enum Restore {
     #[default]
     Active,
     MatchDefault,
-    MatchProject,
-    Review,
+    Suggest,
+    Choosing {
+        saved_rate_hz: u32,
+    },
 }
 
 impl Discovery {

@@ -220,16 +220,16 @@ fn project_routing_can_change_without_retuning_an_earlier_recording() {
     let route = AudioRouting {
         host: "CoreAudio".into(),
         rate_hz: 96_000,
-        input: RoutedChannel {
+        input: Some(RoutedChannel {
             device_id: "usb-42".into(),
             device_name: "Studio".into(),
             channel: 1,
-        },
-        output: RoutedChannel {
+        }),
+        output: Some(RoutedChannel {
             device_id: "usb-42".into(),
             device_name: "Studio".into(),
             channel: 2,
-        },
+        }),
     };
 
     project.routing = Some(route.clone());
