@@ -12,7 +12,9 @@ Open **Audio setup** by clicking the device name in **Capture** or in the title 
 
 New projects remember the last valid host, devices, channels and project rate on this computer. You can configure them without running a sweep. Each new project starts with the default playback peak. Changing the project rate leaves earlier recordings at their original rates.
 
-If **Saved routing** appears in **Audio setup**, compare it with **Available devices**. Hover over a saved device to check its ID. Select a compatible device and choose **Restore routing** to use the saved channels and rate. Choose **Set up manually** to pick a different route. You can inspect recordings with the interface disconnected. Neither opening a project nor restoring its route plays audio.
+If **Saved routing** appears in **Audio setup**, compare it with **Available devices**. Hover over a saved device to check its ID. Select a compatible device and choose **Restore routing** to use the saved channels and rate. To pick a different hardware route, choose **Set up manually** first. This keeps the host and project rate and clears both hardware device selections.
+
+You can inspect recordings with the interface disconnected. Neither opening a project nor restoring its route plays audio.
 
 Audio Toolkit can match a unique CoreAudio device UID and name after checking its channels and rate. Select the devices again on ALSA, PipeWire and WASAPI because their IDs can refer to a different connection. PipeWire also requires a fresh check of the ports and sample rate.
 

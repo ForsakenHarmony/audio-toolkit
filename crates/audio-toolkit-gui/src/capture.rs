@@ -397,6 +397,13 @@ impl Project {
         self.data.routing = Some(routing);
     }
 
+    pub fn clear_routed_devices(&mut self) {
+        if let Some(saved) = &mut self.data.routing {
+            saved.input = None;
+            saved.output = None;
+        }
+    }
+
     pub fn set_project_rate(&mut self, rate_hz: u32) {
         if let Some(saved) = &mut self.data.routing {
             saved.rate_hz = rate_hz;

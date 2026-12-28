@@ -647,14 +647,27 @@ fn an_unsupported_fake_rate_keeps_the_host_but_blocks_capture() {
 }
 
 #[test]
-fn manual_setup_before_discovery_keeps_the_host_without_activating_devices() {
-    let (cx, _, mut ui) = project_waiting_for_discovery();
+fn manual_setup_keeps_only_the_host_and_rate_regardless_of_scan_timing() {
+    for before_scan in [true, false] {
+        let (cx, window, mut ui) = project_waiting_for_discovery();
+        if !before_scan {
+            finish_capture(&cx);
+        }
 
-    click(&mut ui, "manual-routing");
-    finish_capture(&cx);
+        click(&mut ui, "manual-routing");
+        if before_scan {
+            finish_capture(&cx);
+        }
 
-    assert!(ui.debug_bounds("shared-device").is_some());
-    ui.simulate_keystrokes("escape");
-    click(&mut ui, "capture-sweep");
-    assert!(ui.debug_bounds("stop-sweep").is_none());
+        cx.read(|cx| {
+            let route = window.read(cx).unwrap().project.routing().unwrap();
+            assert_eq!(route.host, "CoreAudio");
+            assert_eq!(route.rate_hz, 44_100);
+            assert!(route.input.is_none() && route.output.is_none());
+        });
+        assert!(ui.debug_bounds("shared-device").is_some());
+        ui.simulate_keystrokes("escape");
+        click(&mut ui, "capture-sweep");
+        assert!(ui.debug_bounds("stop-sweep").is_none());
+    }
 }

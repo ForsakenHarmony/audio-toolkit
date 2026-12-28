@@ -90,6 +90,9 @@ impl MeasurementWorkspace {
                     this.remember_route(cx);
                 } else if let Some(route) = setup.routing(&this.audio.hosts) {
                     this.project.set_routing(route);
+                } else {
+                    // The saved host may still be waiting for its first scan.
+                    this.project.clear_routed_devices();
                 }
                 cx.notify();
             }));
