@@ -1,0 +1,157 @@
+use super::*;
+use std::time::SystemTime;
+
+#[test]
+fn capture_then_describe_two_sweeps_independently() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        let start = SystemTime::now();
+        for _ in 0..2 {
+            click(&mut ui, "capture-sweep");
+            finish_capture(&cx);
+            assert!(ui.debug_bounds("Captured").is_some());
+            assert!(ui.debug_bounds("position-name").is_none());
+        }
+        let end = SystemTime::now();
+
+        click(&mut ui, "position-notes");
+        for (field, keys) in [
+            ("speaker", "r enter"),
+            ("position-name", "o f f enter"),
+            ("vertical", "1 5 enter"),
+            ("distance", "2 . 5 enter"),
+            ("notes", "c a b"),
+        ] {
+            click(&mut ui, field);
+            ui.simulate_keystrokes(keys);
+        }
+        click(&mut ui, "sweep-1");
+        click(&mut ui, "speaker");
+        ui.simulate_keystrokes("l enter");
+        click(&mut ui, "horizontal");
+        ui.simulate_keystrokes("0 enter");
+        click(&mut ui, "notes");
+        ui.simulate_keystrokes("a x i s enter");
+        click(&mut ui, "sweep-1");
+        ui.simulate_keystrokes("f2 a enter");
+        folders::drag_to(&mut ui, "sweep-1", "drop-new-folder");
+        ui.simulate_keystrokes("n e a r enter");
+
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            assert_eq!(project.sweeps().len(), 2);
+            let one = project.sweep(0);
+            let two = project.sweep(1);
+            for item in [one, two] {
+                assert!((start..=end).contains(&item.captured_at));
+            }
+            assert_eq!(project.folder(one.folder).name, "near");
+            assert_eq!(one.name.as_deref(), Some("a"));
+            assert_eq!(one.details.speaker, "l");
+            assert_eq!(one.details.position.horizontal_degrees, Some(0.));
+            assert_eq!(one.details.position.vertical_degrees, None);
+            assert_eq!(one.details.notes, "axis");
+            assert_eq!(two.details.speaker, "r");
+            assert_eq!(two.details.position.name, "off");
+            assert_eq!(two.details.position.horizontal_degrees, None);
+            assert_eq!(two.details.position.vertical_degrees, Some(15.));
+            assert_eq!(two.details.position.distance_m, Some(2.5));
+            assert_eq!(two.details.notes, "cab");
+        });
+    }
+}
+
+#[test]
+fn angles_accept_signed_decimals_and_distinguish_zero_from_a_cleared_value() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    let angle = || {
+        cx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project
+                .sweep(0)
+                .details
+                .position
+                .horizontal_degrees
+        })
+    };
+
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("- 1 5 , 5 enter");
+    assert_eq!(angle(), Some(-15.5));
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("n a n enter");
+    assert!(ui.debug_bounds("detail-editor").is_some());
+    ui.simulate_keystrokes("escape");
+    assert_eq!(angle(), Some(-15.5));
+
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("0 enter");
+    click(&mut ui, "horizontal");
+    ui.simulate_keystrokes("backspace enter");
+    assert_eq!(angle(), None);
+    ui.dispatch_action(shell::Undo);
+    assert_eq!(angle(), Some(0.));
+    ui.dispatch_action(shell::Redo);
+    assert_eq!(angle(), None);
+}
+
+#[test]
+fn tab_commits_and_moves_between_fields_in_a_scrolled_inspector() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "speaker");
+    ui.simulate_keystrokes("a tab");
+    let inspector = ui.debug_bounds("pane-inspector").unwrap();
+    scroll_project(&cx, &mut ui, inspector.center(), -260.);
+
+    ui.simulate_keystrokes("tab");
+
+    let field = ui.debug_bounds("horizontal").unwrap();
+    assert!(field.top() >= inspector.top() + px(audio_toolkit_tiling::TILE_HEADER_HEIGHT));
+    press_space(&mut ui);
+    ui.simulate_keystrokes("0 enter");
+    cx.read(|cx| {
+        let details = window.read(cx).unwrap().project.sweep(0).details;
+        assert_eq!(details.speaker, "a");
+        assert_eq!(details.position.horizontal_degrees, Some(0.));
+    });
+}
+
+#[test]
+fn invalid_distance_does_not_follow_selection_or_block_the_next_capture() {
+    let (cx, window, mut ui) = setup();
+    for _ in 0..2 {
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+    }
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1 enter");
+    assert!(ui.debug_bounds("detail-editor").is_some());
+
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("escape");
+    click(&mut ui, "sweep-1");
+    ui.simulate_keystrokes("c");
+    finish_capture(&cx);
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert_eq!(project.sweeps().len(), 3);
+        assert!(project.sweeps().iter().all(|row| project
+            .sweep(row.id)
+            .details
+            .position
+            .distance_m
+            .is_none()));
+    });
+}

@@ -169,7 +169,15 @@ pub trait WorkspaceHost: Host {
                 let key = event.keystroke.key.as_str();
                 if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
                     if finish(this, key == "escape", window, cx) {
-                        window.focus(&focus, cx);
+                        if key == "tab" && editor.read(cx).is_form_field() {
+                            audio_toolkit_ui::tab_focus(
+                                event.keystroke.modifiers.shift,
+                                window,
+                                cx,
+                            );
+                        } else {
+                            window.focus(&focus, cx);
+                        }
                     }
                     window.prevent_default();
                     cx.stop_propagation();

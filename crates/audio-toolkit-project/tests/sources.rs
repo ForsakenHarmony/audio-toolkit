@@ -212,3 +212,72 @@ fn jobs_and_undo_cannot_cross_projects_even_when_the_audio_is_shared() {
         Analysis::Pending
     ));
 }
+
+#[test]
+fn measurement_details_survive_rename_move_and_restore_without_reanalysis() {
+    use std::time::{Duration, SystemTime};
+    let mut project = ProjectData::default();
+    let mut saved = Vec::new();
+    for (i, speaker, angle, note) in [
+        (0, "Left", Some(0.), "Grille off"),
+        (1, "Right", None, "On stand"),
+    ] {
+        let captured = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + i);
+        let recording = project.add_recording_at(Recording::Sweep(capture(48_000)), captured);
+        let id = project.add_sweep(recording, SweepAnalysis::new(1)).unwrap();
+        project.finish(project.analysis(id).unwrap().run()).unwrap();
+        let result = project.sweep(id).unwrap().result().unwrap().clone();
+        let details = MeasurementDetails {
+            speaker: speaker.into(),
+            notes: note.into(),
+            position: MeasurementPosition {
+                name: format!("Seat {i}"),
+                horizontal_degrees: angle,
+                vertical_degrees: Some(-7.5),
+                distance_m: Some(1.25),
+            },
+        };
+
+        project.set_details(id, details.clone()).unwrap();
+        project.rename(id, Some("Same name".into())).unwrap();
+        project.move_to(id, 0).unwrap();
+        saved.push((id, captured, details, result));
+    }
+    let removed: Vec<_> = saved
+        .iter()
+        .map(|(id, ..)| project.remove_sweep(*id).unwrap())
+        .collect();
+    for sweep in removed.into_iter().rev() {
+        project.restore_sweep(sweep).unwrap();
+    }
+
+    for (id, captured, details, result) in saved {
+        let sweep = project.sweep(id).unwrap();
+        assert_eq!(project.captured_at(sweep.recording).unwrap(), captured);
+        assert_eq!(project.measurement(id).unwrap().details, details);
+        assert!(Arc::ptr_eq(sweep.result().unwrap(), &result));
+        assert!(Arc::ptr_eq(
+            project.sweep_audio(id).unwrap(),
+            result.source()
+        ));
+    }
+}
+
+#[test]
+fn measurement_details_reject_invalid_coordinates_without_replacing_saved_values() {
+    let mut project = ProjectData::default();
+    let recording = project.add_recording(Recording::Sweep(capture(48_000)));
+    let id = project.add_sweep(recording, SweepAnalysis::new(1)).unwrap();
+    let mut details = MeasurementDetails::default();
+    details.position.distance_m = Some(0.);
+    project.set_details(id, details.clone()).unwrap();
+
+    for (angle, distance) in [(0., -1.), (f64::NAN, 1.), (0., f64::INFINITY)] {
+        let mut invalid = details.clone();
+        invalid.position.horizontal_degrees = Some(angle);
+        invalid.position.distance_m = Some(distance);
+
+        assert!(project.set_details(id, invalid).is_err());
+        assert_eq!(project.measurement(id).unwrap().details, details);
+    }
+}

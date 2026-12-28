@@ -1,7 +1,6 @@
 use crate::{
-    MeasurementEntry, MeasurementId, ProjectData, ProjectError, Recording, RecordingId, Source,
+    MeasurementEntry, MeasurementId, ProjectData, ProjectError, RecordingEntry, RecordingId, Source,
 };
-use audio_toolkit_measurement::SweepRecording;
 use std::sync::Arc;
 
 pub struct RemovedSweep {
@@ -9,7 +8,7 @@ pub struct RemovedSweep {
     position: usize,
     entry: MeasurementEntry,
     recording: RecordingId,
-    audio: Arc<SweepRecording>,
+    audio: RecordingEntry,
 }
 
 impl ProjectData {
@@ -21,7 +20,7 @@ impl ProjectData {
         {
             return Err(ProjectError::WrongSource);
         }
-        let audio = self.sweep_audio(id)?.clone();
+        let audio = self.recording_entry(recording)?.clone();
         let (position, _, entry) = self.measurements.shift_remove_full(&id).unwrap();
         if !self
             .measurements()
@@ -44,7 +43,7 @@ impl ProjectData {
         }
         self.recordings
             .entry(removed.recording)
-            .or_insert(Recording::Sweep(removed.audio));
+            .or_insert(removed.audio);
         let position = removed.position.min(self.measurements.len());
         self.measurements
             .shift_insert(position, removed.entry.id, removed.entry);

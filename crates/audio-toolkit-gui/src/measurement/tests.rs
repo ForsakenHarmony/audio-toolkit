@@ -1,3 +1,4 @@
+mod details;
 mod devices;
 mod export;
 mod folders;

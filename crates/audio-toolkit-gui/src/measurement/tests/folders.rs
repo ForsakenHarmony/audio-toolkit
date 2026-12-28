@@ -64,7 +64,7 @@ pub(super) fn begin_drag(ui: &mut VisualTestContext, source: &'static str) {
     );
 }
 
-fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static str) {
+pub(super) fn drag_to(ui: &mut VisualTestContext, source: &'static str, target: &'static str) {
     begin_drag(ui, source);
     let end = ui
         .debug_bounds(target)

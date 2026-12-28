@@ -28,6 +28,8 @@ pub enum EditorStyle {
         right: f32,
         max_width: DefiniteLength,
     },
+    /// A full-width text field in a form.
+    Field,
     /// A centered number that fills the available space in a composite control.
     Number,
 }
@@ -119,7 +121,7 @@ impl InlineEditor {
             max_utf16,
             focus: cx
                 .focus_handle()
-                .tab_stop(matches!(style, EditorStyle::Number)),
+                .tab_stop(!matches!(style, EditorStyle::Text { .. })),
             text: text.into(),
             style,
             anchor: 0,
@@ -128,6 +130,10 @@ impl InlineEditor {
             line: None,
             origin: Rc::default(),
         }
+    }
+
+    pub fn is_form_field(&self) -> bool {
+        matches!(self.style, EditorStyle::Field)
     }
 
     pub fn text(&self) -> &str {
@@ -405,23 +411,29 @@ impl Render for InlineEditor {
             .aria_value(self.text.clone());
         let editor = match self.style {
             EditorStyle::Number => editor.size_full().role(gpui::Role::NumberInput),
-            EditorStyle::Text {
-                left,
-                right,
-                max_width,
-            } => {
-                let max =
-                    max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
-                let width = (line.width + px(left + right) * zoom)
-                    .max(px(60.) * zoom)
-                    .min(max);
+            style => {
+                let editor = if let EditorStyle::Text {
+                    left,
+                    right,
+                    max_width,
+                } = style
+                {
+                    let max =
+                        max_width.to_pixels(window.viewport_size().width.into(), window.rem_size());
+                    let width = (line.width + px(left + right) * zoom)
+                        .max(px(60.) * zoom)
+                        .min(max);
+                    editor
+                        .w(width)
+                        .max_w(gpui::relative(1.))
+                        .pl(ui(left - 1.))
+                        .pr(ui(right - 1.))
+                } else {
+                    editor.w_full().px(ui(4.))
+                };
                 editor
                     .role(gpui::Role::TextInput)
                     .flex_none()
-                    .w(width)
-                    .max_w(gpui::relative(1.))
-                    .pl(ui(left - 1.))
-                    .pr(ui(right - 1.))
                     .h(ui(21.))
                     .rounded(ui(THEME.radius.control))
                     .bg(rgb(THEME.colors.raised))

@@ -45,7 +45,7 @@ pub use popup_menu::{
 pub use scale::{Linear, Logarithmic, Scale};
 pub use scroll::{scrollable, tracked_scrollable};
 pub use scrollable_fields::scrollable_fields;
-pub use scrollable_form::{scrollable_form, tab_focus};
+pub use scrollable_form::{report_bounds as reveal_on_tab, scrollable_form, tab_focus};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;

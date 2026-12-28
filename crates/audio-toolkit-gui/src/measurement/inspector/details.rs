@@ -1,0 +1,252 @@
+use super::{InspectorFields, MeasurementWorkspace, SweepItem};
+use audio_toolkit_project::{MeasurementDetails, ProjectError};
+use audio_toolkit_shell::WorkspaceHost;
+use audio_toolkit_theme::{ui, THEME};
+use audio_toolkit_tiling::TileId;
+use audio_toolkit_ui::{button, details_table, reveal_on_tab, EditorStyle, InlineEditor};
+use gpui::{div, prelude::*, rgb, Context, Div, Entity, Focusable, Subscription, Window};
+
+#[derive(Default)]
+pub(in crate::measurement) struct Details {
+    expanded: bool,
+    pub(in crate::measurement) editing: Option<Editing>,
+}
+
+pub(in crate::measurement) struct Editing {
+    tile: TileId,
+    id: usize,
+    field: Field,
+    input: Entity<InlineEditor>,
+    error: Option<&'static str>,
+    _blur: Subscription,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Speaker,
+    Position,
+    Horizontal,
+    Vertical,
+    Distance,
+    Notes,
+}
+
+impl Field {
+    fn label(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Speaker => ("speaker", "Speaker or driver"),
+            Self::Position => ("position-name", "Position name"),
+            Self::Horizontal => ("horizontal", "Horizontal (°)"),
+            Self::Vertical => ("vertical", "Vertical (°)"),
+            Self::Distance => ("distance", "Distance (m)"),
+            Self::Notes => ("notes", "Notes"),
+        }
+    }
+
+    fn value(self, details: &MeasurementDetails) -> String {
+        let position = &details.position;
+        match self {
+            Self::Speaker => return details.speaker.clone(),
+            Self::Position => return position.name.clone(),
+            Self::Horizontal => position.horizontal_degrees,
+            Self::Vertical => position.vertical_degrees,
+            Self::Distance => position.distance_m,
+            Self::Notes => return details.notes.clone(),
+        }
+        .map(|v| v.to_string())
+        .unwrap_or_default()
+    }
+
+    fn update(self, details: &mut MeasurementDetails, text: &str) -> Result<(), &'static str> {
+        let number = || {
+            if text.is_empty() {
+                return Ok(None);
+            }
+            text.replace(',', ".")
+                .parse::<f64>()
+                .ok()
+                .map(Some)
+                .ok_or("Enter a number or clear the field")
+        };
+        match self {
+            Self::Speaker => details.speaker = text.into(),
+            Self::Position => details.position.name = text.into(),
+            Self::Horizontal => details.position.horizontal_degrees = number()?,
+            Self::Vertical => details.position.vertical_degrees = number()?,
+            Self::Distance => details.position.distance_m = number()?,
+            Self::Notes => details.notes = text.into(),
+        }
+        Ok(())
+    }
+}
+
+impl MeasurementWorkspace {
+    pub(super) fn measurement_details(
+        &self,
+        tile: TileId,
+        item: &SweepItem,
+        fields: &InspectorFields,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use Field::*;
+        let expanded = self.details.expanded;
+        let toggle = button(
+            "position-notes",
+            if expanded { "Collapse" } else { "Expand" },
+        )
+        .px(ui(4.))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.details.expanded = !this.details.expanded;
+            cx.notify();
+        }));
+        let captured = jiff::Timestamp::try_from(item.captured_at)
+            .map(|t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
+            .unwrap_or_else(|_| "Unavailable".into());
+        let header = fields
+            .header("Position and notes")
+            .justify_between()
+            .child(toggle);
+        details_table(reveal_on_tab(header))
+            .child(fields.field(0, "Captured", captured))
+            .when(expanded, |table| {
+                table.pb(ui(3.)).children(
+                    [Speaker, Position, Horizontal, Vertical, Distance, Notes]
+                        .into_iter()
+                        .map(|field| self.detail_field(tile, item, field, fields.stacked, cx)),
+                )
+            })
+    }
+
+    fn detail_field(
+        &self,
+        tile: TileId,
+        item: &SweepItem,
+        field: Field,
+        stacked: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (key, label) = field.label();
+        let id = item.id;
+        let stacked = stacked || field == Field::Notes;
+        let mut row = div()
+            .flex()
+            .px(ui(6.))
+            .pt(ui(3.))
+            .gap(ui(3.))
+            .when_else(stacked, |s| s.flex_col(), |s| s.items_center())
+            .child(
+                div()
+                    .when(!stacked, |s| s.w(ui(88.)))
+                    .text_color(rgb(THEME.colors.label))
+                    .child(label),
+            );
+        let control = div()
+            .min_w_0()
+            .when_else(stacked, |s| s.w_full(), |s| s.flex_1());
+        if let Some(edit) = self
+            .details
+            .editing
+            .as_ref()
+            .filter(|e| e.tile == tile && e.field == field && e.id == id)
+        {
+            row = row.child(control.child(Self::name_input(
+                &edit.input,
+                &self.focus,
+                Self::finish_detail,
+                cx,
+            )));
+            if let Some(error) = edit.error {
+                return div().child(row).child(
+                    div()
+                        .px(ui(6.))
+                        .whitespace_normal()
+                        .text_color(rgb(THEME.plot.reference))
+                        .child(error),
+                );
+            }
+            return row;
+        }
+        let value = field.value(item.details);
+        let trigger = button(key, "")
+            .accessibility_label(format!("{label} {value}"))
+            .disabled(self.project.busy())
+            .w_full()
+            .h_auto()
+            .min_h(ui(21.))
+            .px(ui(4.))
+            .justify_start()
+            .bg(rgb(THEME.colors.field))
+            .cursor_text()
+            .child(div().min_w_0().whitespace_normal().child(value))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.begin_detail(tile, id, field, window, cx)
+            }));
+        reveal_on_tab(row.child(control.child(trigger)))
+    }
+
+    fn begin_detail(
+        &mut self,
+        tile: TileId,
+        id: usize,
+        field: Field,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = field.value(self.project.sweep(id).details);
+        let input = cx.new(|cx| {
+            InlineEditor::new(
+                "detail-editor",
+                field.label().1,
+                &value,
+                EditorStyle::Field,
+                usize::MAX,
+                cx,
+            )
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        let blur = Self::on_name_blur(&focus, window, cx, |this, window, cx| {
+            this.finish_detail(false, window, cx);
+        });
+        self.details.editing = Some(Editing {
+            tile,
+            field,
+            id,
+            input,
+            error: None,
+            _blur: blur,
+        });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn finish_detail(&mut self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(mut edit) = self.details.editing.take() else {
+            return true;
+        };
+        cx.notify();
+        if cancel {
+            return true;
+        }
+        let mut details = self.project.sweep(edit.id).details.clone();
+        let input = edit.input.read(cx);
+        let result = edit
+            .field
+            .update(&mut details, input.text().trim())
+            .and_then(|()| {
+                self.project
+                    .set_details(edit.id, details)
+                    .map_err(|error| match error {
+                        ProjectError::InvalidDistance => "Enter a distance of zero or more",
+                        ProjectError::InvalidAngle => "Enter a finite angle",
+                        _ => "Measurement unavailable",
+                    })
+            });
+        if let Err(message) = result {
+            edit.error = Some(message);
+            window.focus(&input.focus_handle(cx), cx);
+            self.details.editing = Some(edit);
+            return false;
+        }
+        true
+    }
+}

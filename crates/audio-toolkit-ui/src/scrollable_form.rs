@@ -19,7 +19,7 @@ pub fn tab_focus(backwards: bool, window: &mut Window, cx: &mut App) {
 
 // A section can be taller than the viewport. Bubble the field's own bounds
 // up to the nearest scrolling form without making the section focusable.
-pub(crate) fn report_bounds(row: Div) -> Div {
+pub fn report_bounds(row: Div) -> Div {
     let (bounds, probe) = crate::control_bounds();
     row.child(probe)
         .on_action(move |request: &RevealFocus, _, cx| {

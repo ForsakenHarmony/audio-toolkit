@@ -30,6 +30,7 @@ struct ScrollBody {
 
 impl RenderOnce for ScrollBody {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let standalone = self.handle.is_none();
         let handle = self.handle.unwrap_or_else(|| {
             window
                 .use_state(cx, |_, _| ScrollHandle::new())
@@ -71,6 +72,9 @@ impl RenderOnce for ScrollBody {
             .child(
                 self.content
                     .size_full()
+                    .when(standalone, |s| {
+                        s.on_action(crate::scrollable_form::reveal_section(handle.clone(), 0))
+                    })
                     .overflow_y_scroll()
                     .track_scroll(&handle),
             )

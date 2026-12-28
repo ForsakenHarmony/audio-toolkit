@@ -1,3 +1,6 @@
+mod details;
+pub(super) use details::Details;
+
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::{AnalysisError, ChannelRole};
@@ -7,7 +10,12 @@ use audio_toolkit_ui::{details_header, details_row, details_table, form_body, to
 use gpui::{div, prelude::*, rgb, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn inspector(&self, width: f32) -> impl IntoElement {
+    pub(super) fn inspector(
+        &self,
+        tile: audio_toolkit_tiling::TileId,
+        width: f32,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl IntoElement {
         let fields = InspectorFields {
             stacked: width < 190.,
         };
@@ -85,6 +93,7 @@ impl MeasurementWorkspace {
             ));
         body.id((scroll_id, index))
             .pb(ui(19.))
+            .child(self.measurement_details(tile, &item, &fields, cx))
             .child(recording_fields)
             .child(fields.analysis(&item))
             .child(fields.table(

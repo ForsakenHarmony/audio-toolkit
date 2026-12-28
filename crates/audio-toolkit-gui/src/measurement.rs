@@ -33,6 +33,7 @@ pub(crate) struct MeasurementWorkspace {
     meters: Entity<LevelMeters>,
     meter_setup: Setup,
     tree: project::ProjectTree,
+    details: inspector::Details,
     audio: audio_setup::Discovery,
     dropdown: Option<(TileId, OpenDropdown)>,
     drag: Option<SliderDrag<Linear>>,
@@ -74,6 +75,7 @@ impl MeasurementWorkspace {
             meter_setup: project.setup(),
             project,
             tree: Default::default(),
+            details: Default::default(),
             audio: audio_setup::Discovery::default(),
             dropdown: None,
             drag: None,
@@ -276,7 +278,8 @@ impl Render for MeasurementWorkspace {
                 self.menu.is_none()
                     && self.dropdown.is_none()
                     && !self.title.is_editing()
-                    && self.tree.editing.is_none(),
+                    && self.tree.editing.is_none()
+                    && self.details.editing.is_none(),
                 |root| {
                     self.bind_layout_actions(root, cx)
                         .key_context("Workspace")

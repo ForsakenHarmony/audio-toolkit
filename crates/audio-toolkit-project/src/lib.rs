@@ -4,7 +4,7 @@ mod sweep;
 
 use audio_toolkit_measurement::{InputRecording, SweepRecording};
 use indexmap::IndexMap;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 
 pub use removal::RemovedSweep;
 pub use sweep::{Analysis, AnalysisJob, AnalysisOutcome, SweepResult};
@@ -16,7 +16,13 @@ pub struct RecordingId(pub usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MeasurementId(pub usize);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+struct RecordingEntry {
+    audio: Recording,
+    captured_at: SystemTime,
+}
+
+#[derive(Clone, Debug)]
 pub enum Recording {
     Sweep(Arc<SweepRecording>),
     Inputs(Arc<InputRecording>),
@@ -34,16 +40,32 @@ pub enum Source {
     },
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeasurementPosition {
+    pub name: String,
+    pub horizontal_degrees: Option<f64>,
+    pub vertical_degrees: Option<f64>,
+    pub distance_m: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeasurementDetails {
+    pub speaker: String,
+    pub position: MeasurementPosition,
+    pub notes: String,
+}
+
 #[derive(Debug)]
 pub struct MeasurementEntry {
     pub id: MeasurementId,
     pub name: Option<String>,
     pub source: Source,
+    pub details: MeasurementDetails,
 }
 
 #[derive(Default, Debug)]
 pub struct ProjectData {
-    recordings: BTreeMap<RecordingId, Recording>,
+    recordings: BTreeMap<RecordingId, RecordingEntry>,
     measurements: IndexMap<MeasurementId, MeasurementEntry>,
     // Jobs and undo handles may outlive their project. Local IDs alone cannot identify it.
     origin: Arc<()>,
@@ -63,26 +85,46 @@ pub enum ProjectError {
     MissingInput(u16),
     #[error("analysis does not match the pending measurement")]
     WrongAnalysis,
+    #[error("distance must be finite and nonnegative")]
+    InvalidDistance,
+    #[error("angles must be finite")]
+    InvalidAngle,
     #[error("invalid measurement position")]
     InvalidPosition,
 }
 
 impl ProjectData {
     pub fn add_recording(&mut self, recording: Recording) -> RecordingId {
+        self.add_recording_at(recording, SystemTime::now())
+    }
+
+    /// Keep the original capture time when restoring a recording.
+    pub fn add_recording_at(&mut self, audio: Recording, captured_at: SystemTime) -> RecordingId {
         let id = RecordingId(self.next_recording);
         self.next_recording += 1;
-        self.recordings.insert(id, recording);
+        self.recordings
+            .insert(id, RecordingEntry { audio, captured_at });
         id
     }
 
     pub fn recording(&self, id: RecordingId) -> Result<&Recording, ProjectError> {
+        Ok(&self.recording_entry(id)?.audio)
+    }
+
+    pub fn captured_at(&self, id: RecordingId) -> Result<SystemTime, ProjectError> {
+        Ok(self.recording_entry(id)?.captured_at)
+    }
+
+    fn recording_entry(&self, id: RecordingId) -> Result<&RecordingEntry, ProjectError> {
         self.recordings
             .get(&id)
             .ok_or(ProjectError::MissingRecording(id))
     }
 
     pub fn recordings(&self) -> impl Iterator<Item = (RecordingId, &Recording)> {
-        self.recordings.iter().map(|(&id, audio)| (id, audio))
+        self.recordings
+            .iter()
+            .map(|(&id, entry)| (id, &entry.audio))
     }
 
     pub fn add_live(
@@ -135,6 +177,7 @@ impl ProjectData {
             MeasurementEntry {
                 id,
                 name: None,
+                details: MeasurementDetails::default(),
                 source,
             },
         );
@@ -151,16 +194,46 @@ impl ProjectData {
             .ok_or(ProjectError::MissingMeasurement(id))
     }
 
+    pub fn set_details(
+        &mut self,
+        id: MeasurementId,
+        details: MeasurementDetails,
+    ) -> Result<MeasurementDetails, ProjectError> {
+        let position = &details.position;
+        if position
+            .distance_m
+            .is_some_and(|d| !d.is_finite() || d < 0.)
+        {
+            return Err(ProjectError::InvalidDistance);
+        }
+        if [position.horizontal_degrees, position.vertical_degrees]
+            .into_iter()
+            .flatten()
+            .any(|a| !a.is_finite())
+        {
+            return Err(ProjectError::InvalidAngle);
+        }
+        Ok(std::mem::replace(
+            &mut self.measurement_mut(id)?.details,
+            details,
+        ))
+    }
+
+    fn measurement_mut(
+        &mut self,
+        id: MeasurementId,
+    ) -> Result<&mut MeasurementEntry, ProjectError> {
+        self.measurements
+            .get_mut(&id)
+            .ok_or(ProjectError::MissingMeasurement(id))
+    }
+
     pub fn rename(
         &mut self,
         id: MeasurementId,
         name: Option<String>,
     ) -> Result<Option<String>, ProjectError> {
-        let entry = self
-            .measurements
-            .get_mut(&id)
-            .ok_or(ProjectError::MissingMeasurement(id))?;
-        Ok(std::mem::replace(&mut entry.name, name))
+        Ok(std::mem::replace(&mut self.measurement_mut(id)?.name, name))
     }
 
     pub fn move_to(&mut self, id: MeasurementId, position: usize) -> Result<(), ProjectError> {

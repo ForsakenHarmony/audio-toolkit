@@ -83,10 +83,7 @@ impl ProjectData {
     }
 
     fn sweep_mut(&mut self, id: MeasurementId) -> Result<&mut SweepResult, ProjectError> {
-        let entry = self
-            .measurements
-            .get_mut(&id)
-            .ok_or(ProjectError::MissingMeasurement(id))?;
+        let entry = self.measurement_mut(id)?;
         let Source::Sweep(sweep) = &mut entry.source else {
             return Err(ProjectError::WrongSource);
         };

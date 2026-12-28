@@ -1,5 +1,5 @@
 use super::{folders::Folder, FolderId, MeasurementId, Project, SweepRow};
-use audio_toolkit_project::RemovedSweep;
+use audio_toolkit_project::{MeasurementDetails, ProjectError, RemovedSweep};
 use audio_toolkit_tiling::{EditHistory, HistoryState};
 
 pub(super) type History = EditHistory<Edit>;
@@ -8,6 +8,7 @@ pub(super) type History = EditHistory<Edit>;
 // enters the history while its sweep is absent from the project.
 pub(super) enum Edit {
     Name(usize, Option<String>),
+    Details(usize, MeasurementDetails),
     FolderName(FolderId, String),
     Move(Vec<(usize, FolderId)>),
     Remove(FolderId, Vec<(usize, FolderId)>),
@@ -47,6 +48,18 @@ impl Project {
         }
     }
 
+    pub fn set_details(
+        &mut self,
+        id: usize,
+        details: MeasurementDetails,
+    ) -> Result<(), ProjectError> {
+        if self.sweep(id).details != &details {
+            let previous = self.data.set_details(MeasurementId(id), details)?;
+            self.history.record(Edit::Details(id, previous));
+        }
+        Ok(())
+    }
+
     pub fn delete_selection(&mut self, next: Option<usize>) {
         if self.busy() || self.selected_ids.is_empty() {
             return;
@@ -72,6 +85,10 @@ impl Project {
     fn apply_edit(&mut self, edit: Edit) -> Edit {
         use Edit::*;
         match edit {
+            Details(id, details) => Details(
+                id,
+                self.data.set_details(MeasurementId(id), details).unwrap(),
+            ),
             Name(id, name) => Name(id, self.data.rename(MeasurementId(id), name).unwrap()),
             FolderName(id, name) => {
                 let f = self.folders.list.iter_mut().find(|f| f.id == id).unwrap();
