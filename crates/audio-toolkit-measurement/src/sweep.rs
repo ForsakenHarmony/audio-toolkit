@@ -2,7 +2,7 @@ use std::{f64::consts::TAU, time::Duration};
 
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct SweepSettings {
     pub peak_dbfs: f32,
     pub lead_in: Duration,

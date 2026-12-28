@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::{CaptureControl, Channel, InputBlock, Sweep};
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq, Clone, Debug)]
 pub struct StreamInfo {
     /// Device name for display, captured alongside the ID in DuplexConfig.
     pub device_description: String,
@@ -16,7 +16,7 @@ pub struct StreamInfo {
     pub first_sample_time: Option<Duration>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq, Clone, Debug)]
 pub struct DuplexInfo {
     pub input: StreamInfo,
     pub output: StreamInfo,
@@ -53,7 +53,7 @@ pub enum PrepareError<E> {
 }
 
 /// Devices for coordinated input and output at the project rate.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DuplexConfig {
     pub host: String,
     /// Backend device ID for this session.

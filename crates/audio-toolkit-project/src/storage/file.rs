@@ -1,0 +1,411 @@
+use super::{
+    stamp::{Attributes, Stamp},
+    FileError,
+};
+use anyhow::{ensure, Result};
+use redb::{backends::FileBackend, BackendError, ReadableDatabase, StorageBackend};
+use std::{
+    fs::File,
+    ops::Bound::{self, Excluded, Included, Unbounded},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+// redb 5.0.1's mode bytes (src/db.rs). A separate read handle keeps
+// writers out after the last write handle closes. Recheck on redb upgrades.
+const WRITER_BYTE: u64 = 1 << 62;
+const SHARED_WRITER_BYTE: u64 = WRITER_BYTE + 1;
+const SHARED_READER_BYTE: u64 = WRITER_BYTE + 2;
+const WHOLE_FILE_READER_BYTE: u64 = WRITER_BYTE + 3;
+
+fn existing(result: std::io::Result<File>) -> Result<File> {
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(FileError::ExternalChange.into()),
+        other => Ok(other?),
+    }
+}
+
+pub(super) fn open_regular(path: &Path) -> Result<File> {
+    let mut options = File::options();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A pipe would block before we could check the opened handle.
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = existing(options.read(true).open(path))?;
+    ensure!(file.metadata()?.is_file(), "expected a regular file");
+    Ok(file)
+}
+
+#[cfg(unix)]
+pub(super) fn same_file(a: &File, b: &File) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let a = a.metadata()?;
+    let b = b.metadata()?;
+    Ok((a.dev(), a.ino()) == (b.dev(), b.ino()))
+}
+
+#[cfg(windows)]
+pub(super) fn same_file(a: &File, b: &File) -> Result<bool> {
+    // ReFS requires the full 128-bit file ID.
+    Ok(prikk_ffi::identity_of(a)? == prikk_ffi::identity_of(b)?)
+}
+
+impl Stamp {
+    // redb is idle while application code checks cancellation. On Unix
+    // another process can write retained pages through the advisory lock.
+    pub fn before_commit(&self, path: &Path, cancelled: impl FnOnce() -> bool) -> Result<bool> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let watch = super::watch::WriteCheck::start(&self.identity)?;
+        #[cfg(unix)]
+        let before = Attributes::read(&self.identity)?;
+        let cancel = cancelled();
+        #[cfg(unix)]
+        ensure!(
+            Attributes::read(&self.identity)? == before,
+            FileError::ExternalChange
+        );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        watch.check(path)?;
+        ensure!(owns_path(&self.identity, path), FileError::ExternalChange);
+        Ok(cancel)
+    }
+
+    pub fn lock(&self, path: &Path) -> Result<WriteLock> {
+        let file = existing(File::options().read(true).write(true).open(path))?;
+        ensure!(same_file(&file, &self.identity)?, FileError::ExternalChange);
+        #[cfg(not(windows))]
+        let end = Unbounded;
+        #[cfg(windows)]
+        let (end, guard) = {
+            // Windows finalizes the modification time on last writer close.
+            let guard = File::open(path)?;
+            ensure!(
+                same_file(&guard, &self.identity)?,
+                FileError::ExternalChange
+            );
+            let guard = FileBackend::new(guard);
+            ensure!(
+                guard.try_lock_range(Included(WRITER_BYTE), Included(WHOLE_FILE_READER_BYTE))?,
+                FileError::Busy
+            );
+            (Excluded(WRITER_BYTE), guard)
+        };
+        let backend = Locked::acquire(file, end)?;
+        // On exFAT, restoring the modification time can also restore
+        // the change time. Watch the entire scan through replacement.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let watch = self.watch_scan()?;
+        let verified = self.check(path, Some(&backend))?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(watch) = &watch {
+            watch.check()?;
+        }
+        Ok(WriteLock {
+            backend,
+            verified,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            watch,
+            #[cfg(windows)]
+            _guard: guard,
+        })
+    }
+}
+
+pub(super) struct WriteLock {
+    pub backend: Locked,
+    verified: Attributes,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    watch: Option<super::watch::WriteWatch>,
+    #[cfg(windows)]
+    _guard: FileBackend,
+}
+
+impl WriteLock {
+    pub fn finish(self, stamp: &Stamp, path: &Path, failed: bool) -> Result<Stamp> {
+        #[cfg(windows)]
+        drop(self.backend);
+        let updated = if failed {
+            Stamp::whole_file(open_regular(path)?)?
+        } else {
+            Stamp::read(path)?
+        };
+        updated.confirm(&stamp.identity, path)
+    }
+}
+
+/// Keep the data locked across the stamp check, writable open and close.
+/// redb's default exclusive writer needs no further locks on this backend.
+#[derive(Debug, Clone)]
+pub(super) struct Locked(Arc<FileBackend>);
+
+impl Locked {
+    fn acquire(file: File, end: Bound<u64>) -> Result<Self> {
+        let backend = FileBackend::new(file);
+        ensure!(backend.try_lock_range(Unbounded, end)?, FileError::Busy);
+        Ok(Self(Arc::new(backend)))
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_SYNC: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    #[cfg(unix)]
+    static DURING_VERIFY: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+impl StorageBackend for Locked {
+    fn len(&self) -> Result<u64, BackendError> {
+        self.0.len()
+    }
+    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
+        self.0.read(offset, out)
+    }
+    fn set_len(&self, len: u64) -> Result<(), BackendError> {
+        self.0.set_len(len)
+    }
+    fn sync_data(&self) -> Result<(), BackendError> {
+        #[cfg(test)]
+        if let Some(on_failure) = FAIL_SYNC.take() {
+            on_failure();
+            return Err(std::io::Error::other("simulated disk failure").into());
+        }
+        self.0.sync_data()
+    }
+    fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
+        self.0.write(offset, data)
+    }
+}
+
+pub(super) struct Stage {
+    temp: tempfile::NamedTempFile,
+    name: StagedPath,
+    _guard: FileBackend,
+}
+
+impl Stage {
+    pub fn owns_path(&self) -> bool {
+        owns_path(&self.name.identity, &self.name.path)
+    }
+}
+
+/// A temporary name can be reused while a save is in progress. Only clean
+/// up the file we created, including when a save fails or is cancelled.
+struct StagedPath {
+    path: PathBuf,
+    identity: File,
+}
+
+pub(super) fn owns_path(identity: &File, path: &Path) -> bool {
+    if path.is_symlink() {
+        return false;
+    }
+    open_regular(path)
+        .and_then(|file| same_file(&file, identity))
+        .unwrap_or(false)
+}
+
+impl StagedPath {
+    // The publication watch starts after close. Check pages written before
+    // then and require the intended revision, without repairing a bad stage.
+    fn verify(&self, expected: crate::SnapshotId) -> Result<()> {
+        let file = open_regular(&self.path)?;
+        ensure!(same_file(&file, &self.identity)?, FileError::ExternalChange);
+        let db = redb::Database::builder()
+            .set_check_integrity_on_open(true)
+            .open_read_only_with_backend(FileBackend::new(file))?;
+        let saved = super::manifest::snapshot(&db.begin_read()?)?;
+        #[cfg(all(test, unix))]
+        if let Some(callback) = DURING_VERIFY.take() {
+            callback();
+        }
+        db.close()?;
+        ensure!(saved == expected, FileError::ExternalChange);
+        Ok(())
+    }
+}
+
+impl Drop for StagedPath {
+    fn drop(&mut self) {
+        if owns_path(&self.identity, &self.path) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+pub(super) fn stage(directory: &Path, previous: Option<&Stamp>) -> Result<(redb::Database, Stage)> {
+    let mut temp = if cfg!(unix) && previous.is_some() {
+        tempfile::NamedTempFile::new_in(directory)?
+    } else {
+        // A regular file follows the umask and has no Windows temporary attribute.
+        tempfile::Builder::new().make_in(directory, |path| File::create_new(path))?
+    };
+    temp.disable_cleanup(true);
+    let identity = open_regular(temp.path())?;
+    ensure!(
+        same_file(temp.as_file(), &identity)?,
+        FileError::ExternalChange
+    );
+    let name = StagedPath {
+        path: temp.path().to_owned(),
+        identity,
+    };
+    let guard = publication_lock(&name.identity)?;
+    let backend = Locked::acquire(temp.as_file().try_clone()?, Excluded(WRITER_BYTE))?;
+    // Exclude existing shared-mode handles until the staged database closes.
+    ensure!(
+        backend
+            .0
+            .try_lock_range(Included(SHARED_WRITER_BYTE), Included(SHARED_READER_BYTE))?,
+        FileError::Busy
+    );
+    ensure!(backend.len()? == 0, FileError::ExternalChange);
+    let db = redb::Database::builder().create_with_backend(backend)?;
+    Ok((
+        db,
+        Stage {
+            temp,
+            name,
+            _guard: guard,
+        },
+    ))
+}
+
+pub(super) fn publish(
+    stage: Stage,
+    path: &Path,
+    previous: Option<&Stamp>,
+    expected: crate::SnapshotId,
+) -> Result<Stamp> {
+    let Stage { temp, name, _guard } = stage;
+    // The database has closed. Protect its contents while checking the
+    // destination, which can take much longer than the rename.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let watch = super::watch::WriteCheck::start(&name.identity)?;
+    ensure!(
+        owns_path(&name.identity, &name.path),
+        FileError::ExternalChange
+    );
+    #[cfg(unix)]
+    let verified = Attributes::read(&name.identity)?;
+    temp.as_file().sync_all()?;
+    let temp = temp.into_temp_path();
+    #[cfg(windows)]
+    ensure!(
+        _guard.try_lock_shared_range(Unbounded, Excluded(WRITER_BYTE))?,
+        FileError::Busy
+    );
+    name.verify(expected)?;
+    let lock = previous.map(|stamp| stamp.lock(path)).transpose()?;
+
+    #[cfg(unix)]
+    ensure!(
+        Attributes::read(&name.identity)? == verified,
+        FileError::ExternalChange
+    );
+    #[cfg(unix)]
+    if let Some(lock) = &lock {
+        // Keep the stage private until verification finishes. The final
+        // destination check also compares the mode we copied under lock.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = lock.verified.mode;
+        if name.identity.metadata()?.permissions().mode() & 0o7777 != mode {
+            name.identity
+                .set_permissions(std::fs::Permissions::from_mode(mode))?;
+            name.identity.sync_all()?;
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    watch.check(&name.path)?;
+    ensure!(
+        owns_path(&name.identity, &name.path),
+        FileError::ExternalChange
+    );
+    if let (Some(stamp), Some(lock)) = (previous, lock) {
+        replace(temp, path, stamp, &lock)?;
+    } else if let Err(error) = temp.persist_noclobber(path) {
+        publish_if_unsupported(error, path)?;
+    }
+    Stamp::read(path)?.confirm(&name.identity, path)
+}
+
+fn replace(
+    mut temp: tempfile::TempPath,
+    path: &Path,
+    stamp: &Stamp,
+    lock: &WriteLock,
+) -> Result<()> {
+    stamp.recheck(path, &lock.verified)?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(watch) = &lock.watch {
+        watch.check()?;
+    }
+    // std also supports replacing an open file on Windows via FileRenameInfoEx.
+    std::fs::rename(&temp, path)?;
+    temp.disable_cleanup(true);
+    Ok(())
+}
+
+fn publish_if_unsupported(error: tempfile::PathPersistError, path: &Path) -> Result<()> {
+    use std::io::ErrorKind;
+    match error.error.kind() {
+        ErrorKind::AlreadyExists => return Err(FileError::ExternalChange.into()),
+        ErrorKind::Unsupported => (),
+        ErrorKind::PermissionDenied if cfg!(unix) => (),
+        _ => return Err(error.into()),
+    }
+
+    // macOS exFAT supports neither exclusive rename nor hard links. Reserve
+    // the name exclusively, then replace only our own empty file.
+    let reservation = match File::create_new(path) {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            return Err(FileError::ExternalChange.into())
+        }
+        other => other?,
+    };
+    replace_reservation(error.path, path, reservation)
+}
+
+fn replace_reservation(temp: tempfile::TempPath, path: &Path, reservation: File) -> Result<()> {
+    let stamp = Stamp::whole_file(reservation)?;
+    ensure!(stamp.is_empty(), FileError::ExternalChange);
+    let result = stamp
+        .lock(path)
+        .and_then(|lock| replace(temp, path, &stamp, &lock));
+    if result.is_err() && stamp.check(path, None).is_ok() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
+#[cfg(unix)]
+pub(super) fn sync_directory(path: &Path) -> std::io::Result<()> {
+    File::open(path)?.sync_all().or_else(directory_sync_error)
+}
+
+#[cfg(unix)]
+fn directory_sync_error(error: std::io::Error) -> std::io::Result<()> {
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOTSUP | libc::ENOTTY) => Ok(()),
+        _ if error.kind() == std::io::ErrorKind::Unsupported => Ok(()),
+        _ => Err(error),
+    }
+}
+
+fn publication_lock(identity: &File) -> Result<FileBackend> {
+    // SingleWriter requires the writer byte exclusively. MultiWriter
+    // checks for a whole-file reader. Leave the shared writer byte free
+    // so readers can open the finished project as soon as it appears.
+    let published = FileBackend::new(identity.try_clone()?);
+    for byte in [WRITER_BYTE, WHOLE_FILE_READER_BYTE] {
+        ensure!(
+            published.try_lock_shared_range(Included(byte), Included(byte))?,
+            FileError::Busy
+        );
+    }
+    Ok(published)
+}
+
+#[cfg(test)]
+mod tests;

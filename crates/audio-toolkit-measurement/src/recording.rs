@@ -1,6 +1,6 @@
 use crate::{ConfigurationError, DuplexConfig, DuplexInfo, RequiredChannels, StreamInfo, Sweep};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Channel {
     /// Channel label within the selected device.
     pub description: String,

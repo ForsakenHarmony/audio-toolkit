@@ -1,0 +1,390 @@
+use super::super::stamp::DURING_DIGEST;
+use super::*;
+use crate::{ProjectData, ProjectFile, SaveOutcome};
+use redb::ConcurrencyMode::{ExclusiveWriter, MultiWriter, SingleWriter};
+
+fn swap_during_digest(replacement: PathBuf, path: PathBuf) {
+    DURING_DIGEST.set(Some(Box::new(move || {
+        std::fs::rename(replacement, path).unwrap()
+    })));
+}
+
+fn committed_stage(directory: &Path, previous: &Stamp) -> (Stage, crate::SnapshotId) {
+    let (db, staged) = stage(directory, Some(previous)).unwrap();
+    let project = ProjectData::default();
+    super::super::commit(db, &project, &Default::default(), || Ok(false)).unwrap();
+    (staged, project.id())
+}
+
+#[test]
+#[cfg(unix)]
+fn save_as_respects_restricted_permissions_during_verification() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    std::fs::write(&path, "original").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let previous = Stamp::whole_file(File::open(&path).unwrap()).unwrap();
+    let (staged, expected) = committed_stage(directory.path(), &previous);
+    let destination = path.clone();
+    DURING_VERIFY.set(Some(Box::new(move || {
+        std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o600)).unwrap();
+    })));
+
+    publish(staged, &path, Some(&previous), expected).unwrap();
+
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+#[cfg(unix)]
+fn damage_before_publication_preserves_the_original_file() {
+    use std::io::{Seek, SeekFrom, Write};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    std::fs::write(&path, "original").unwrap();
+    let previous = Stamp::whole_file(File::open(&path).unwrap()).unwrap();
+
+    for truncate in [true, false] {
+        let (staged, expected) = committed_stage(directory.path(), &previous);
+        let mut editor = File::options().write(true).open(&staged.name.path).unwrap();
+        if truncate {
+            editor.set_len(0).unwrap();
+        } else {
+            // Keep the JSON valid and the snapshot ID unchanged, but invalidate its page checksum.
+            let bytes = std::fs::read(&staged.name.path).unwrap();
+            let rate = br#""rate_hz":48000"#;
+            let offset =
+                bytes.windows(rate.len()).position(|w| w == rate).unwrap() + rate.len() - 5;
+            editor.seek(SeekFrom::Start(offset as u64)).unwrap();
+            editor.write_all(b"44100").unwrap();
+        }
+        drop(editor);
+
+        let result = publish(staged, &path, Some(&previous), expected);
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    }
+}
+
+#[test]
+fn staged_project_stays_locked_while_verifying_the_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    std::fs::write(&path, "original").unwrap();
+    let previous = Stamp::whole_file(File::open(&path).unwrap()).unwrap();
+    let (staged, expected) = committed_stage(directory.path(), &previous);
+    let name = staged.name.path.clone();
+
+    DURING_DIGEST.set(Some(Box::new(move || {
+        assert!(matches!(
+            redb::Database::open(name),
+            Err(redb::DatabaseError::DatabaseAlreadyOpen)
+        ));
+    })));
+    publish(staged, &path, Some(&previous), expected).unwrap();
+
+    assert!(DURING_DIGEST.take().is_none());
+    redb::Database::open(&path).unwrap().close().unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn a_damaged_staged_project_never_replaces_the_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    std::fs::write(&path, "original").unwrap();
+    let previous = Stamp::whole_file(File::open(&path).unwrap()).unwrap();
+
+    for truncate in [true, false] {
+        let (staged, expected) = committed_stage(directory.path(), &previous);
+        let name = staged.name.path.clone();
+
+        DURING_DIGEST.set(Some(Box::new(move || {
+            use std::io::Write;
+            let mut file = File::options()
+                .write(true)
+                .truncate(truncate)
+                .open(name)
+                .unwrap();
+            file.write_all(b"edit").unwrap();
+        })));
+        let result = publish(staged, &path, Some(&previous), expected);
+
+        assert!(DURING_DIGEST.take().is_none());
+        assert_eq!(
+            FileError::from(result.err().unwrap()),
+            FileError::ExternalChange
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    }
+}
+
+#[test]
+fn incremental_save_does_not_modify_a_file_displaced_during_verification() {
+    use std::io::Read;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let replacement = directory.path().join("other");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let mut project = ProjectData::default();
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    file.stamp = Some(Stamp::whole_file(File::open(&path).unwrap()).unwrap());
+    let mut original = File::open(&path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    std::fs::write(&replacement, "external").unwrap();
+    project.set_sample_rate(96_000).unwrap();
+
+    swap_during_digest(replacement, path.clone());
+    let report = file.save(&project.snapshot(), || false);
+
+    assert_eq!(
+        report.outcome,
+        SaveOutcome::Failed(FileError::ExternalChange)
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "external");
+    let mut after = Vec::new();
+    original.read_to_end(&mut after).unwrap();
+    assert!(after == before);
+}
+
+#[test]
+#[cfg(unix)]
+fn save_as_preserves_an_edit_to_already_verified_bytes() {
+    use std::{io::Write, time::Duration};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    std::fs::write(&path, vec![0; 512 * 1024]).unwrap();
+    let mut file = ProjectFile::replace(&path).unwrap();
+    let modified = path.metadata().unwrap().modified().unwrap();
+    let destination = path.clone();
+
+    let report = file.save(&ProjectData::default().snapshot(), || {
+        DURING_DIGEST.set(Some(Box::new(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            let mut editor = File::options().write(true).open(destination).unwrap();
+            editor.write_all(b"edit").unwrap();
+            editor.set_modified(modified).unwrap();
+        })));
+        false
+    });
+
+    assert_eq!(
+        report.outcome,
+        SaveOutcome::Failed(FileError::ExternalChange)
+    );
+    assert_eq!(&std::fs::read(path).unwrap()[..4], b"edit");
+}
+
+#[test]
+fn save_as_preserves_a_file_swapped_in_during_verification() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let replacement = directory.path().join("other");
+    std::fs::write(&path, "original").unwrap();
+    std::fs::write(&replacement, "external").unwrap();
+    let mut file = ProjectFile::replace(&path).unwrap();
+    let snapshot = ProjectData::default().snapshot();
+
+    let report = file.save(&snapshot, || {
+        swap_during_digest(replacement.clone(), path.clone());
+        false
+    });
+
+    assert!(!replacement.exists());
+    assert_eq!(
+        report.outcome,
+        SaveOutcome::Failed(FileError::ExternalChange)
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "external");
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_sync_only_ignores_unsupported_operations() {
+    for code in [libc::EINVAL, libc::ENOTSUP, libc::ENOTTY] {
+        directory_sync_error(std::io::Error::from_raw_os_error(code)).unwrap();
+    }
+
+    let error = directory_sync_error(std::io::Error::from_raw_os_error(libc::EIO)).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::EIO));
+}
+
+#[test]
+fn failed_reservation_never_removes_a_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let reservation = File::create_new(&path).unwrap();
+    let staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+    let other = directory.path().join("other");
+    std::fs::write(&other, "other file").unwrap();
+    std::fs::rename(other, &path).unwrap();
+
+    let error = replace_reservation(staged.into_temp_path(), &path, reservation).unwrap_err();
+
+    assert_eq!(FileError::from(error), FileError::ExternalChange);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "other file");
+}
+
+#[test]
+fn a_busy_reservation_leaves_the_name_available_for_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let reservation = File::create_new(&path).unwrap();
+    let reader = publication_lock(&File::open(&path).unwrap()).unwrap();
+    let staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+
+    let error = replace_reservation(staged.into_temp_path(), &path, reservation).unwrap_err();
+    drop(reader);
+
+    assert_eq!(FileError::from(error), FileError::Busy);
+    assert!(File::create_new(path).is_ok());
+}
+
+#[test]
+fn exclusive_rename_fallback_publishes_once_without_overwriting() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let publish = |bytes| {
+        let staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+        std::fs::write(staged.path(), bytes).unwrap();
+        publish_if_unsupported(
+            tempfile::PathPersistError {
+                error: std::io::ErrorKind::Unsupported.into(),
+                path: staged.into_temp_path(),
+            },
+            &path,
+        )
+    };
+
+    publish("saved").unwrap();
+    let conflict = publish("other").unwrap_err();
+
+    assert_eq!(FileError::from(conflict), FileError::ExternalChange);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "saved");
+}
+
+#[test]
+fn publishing_allows_readers_but_excludes_competing_writers() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let snapshot = ProjectData::default().snapshot();
+    assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+    let identity = File::open(&path).unwrap();
+
+    let _lock = publication_lock(&identity).unwrap();
+
+    assert_eq!(ProjectFile::open(&path).unwrap().0.id(), snapshot.id());
+    for mode in [ExclusiveWriter, SingleWriter, MultiWriter] {
+        let result = redb::Database::builder()
+            .set_concurrency_mode(mode)
+            .open(&path);
+        assert!(
+            matches!(result, Err(redb::DatabaseError::DatabaseAlreadyOpen)),
+            "{mode:?} returned {result:?}"
+        );
+    }
+}
+
+#[test]
+fn save_as_refuses_a_destination_with_an_idle_writer() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let snapshot = ProjectData::default().snapshot();
+    assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+
+    for mode in [ExclusiveWriter, SingleWriter, MultiWriter] {
+        let mut replace = ProjectFile::replace(&path).unwrap();
+        let writer = redb::Database::builder()
+            .set_concurrency_mode(mode)
+            .open(&path)
+            .unwrap();
+
+        let report = replace.save(&ProjectData::default().snapshot(), || false);
+
+        assert_eq!(
+            report.outcome,
+            SaveOutcome::Failed(FileError::Busy),
+            "{mode:?}"
+        );
+        writer.close().unwrap();
+        assert_eq!(ProjectFile::open(&path).unwrap().0.id(), snapshot.id());
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_missing_path_after_a_failed_commit_does_not_hide_the_io_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let snapshot = ProjectData::default().snapshot();
+    assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+
+    let report = file.save(&snapshot, || {
+        let moved = directory.path().join("moved");
+        FAIL_SYNC.set(Some(Box::new(move || {
+            std::fs::rename(path, moved).unwrap()
+        })));
+        false
+    });
+
+    let SaveOutcome::Failed(error) = report.outcome else {
+        panic!("commit should fail")
+    };
+    assert!(
+        error.to_string().contains("simulated disk failure"),
+        "{error}"
+    );
+    assert_eq!(
+        file.save(&snapshot, || false).outcome,
+        SaveOutcome::Failed(FileError::ExternalChange)
+    );
+}
+
+#[test]
+fn failed_commit_reports_the_io_error_and_allows_retry_after_repair() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let mut project = ProjectData::default();
+    let saved = project.snapshot();
+    assert_eq!(file.save(&saved, || false).outcome, SaveOutcome::Saved);
+    project.set_sample_rate(96_000).unwrap();
+
+    let report = file.save(&project.snapshot(), || {
+        FAIL_SYNC.set(Some(Box::new(|| {})));
+        false
+    });
+
+    let SaveOutcome::Failed(error) = report.outcome else {
+        panic!("commit should fail")
+    };
+    assert!(
+        error.to_string().contains("simulated disk failure"),
+        "{error}"
+    );
+    assert!(matches!(
+        redb::ReadOnlyDatabase::open(&path),
+        Err(redb::DatabaseError::RepairAborted)
+    ));
+    assert_eq!(ProjectFile::open(&path).unwrap().0.id(), saved.id());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = path.metadata().unwrap().permissions().mode() ^ 0o040;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    assert_eq!(ProjectFile::open(&path).unwrap().0.id(), project.id());
+}

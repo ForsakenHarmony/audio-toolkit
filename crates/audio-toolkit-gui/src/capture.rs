@@ -207,6 +207,7 @@ impl Project {
                 project.add_sweep_row(entry.id.0);
             }
         }
+        project.setup.rate_hz = data.sample_rate();
         project.data = data;
         project
     }
@@ -413,24 +414,27 @@ impl Project {
     }
 
     pub fn routing(&self) -> Option<&audio_toolkit_project::AudioRouting> {
-        self.data.routing.as_ref()
+        self.data.routing()
     }
 
     pub fn set_routing(&mut self, routing: audio_toolkit_project::AudioRouting) {
-        self.data.routing = Some(routing);
+        self.data
+            .set_routing(Some(routing))
+            .expect("valid setup rate");
     }
 
     pub fn clear_routed_devices(&mut self) {
-        if let Some(saved) = &mut self.data.routing {
+        if let Some(mut saved) = self.routing().cloned() {
             saved.input = None;
             saved.output = None;
+            self.set_routing(saved);
         }
     }
 
     pub fn set_project_rate(&mut self, rate_hz: u32) {
-        if let Some(saved) = &mut self.data.routing {
-            saved.rate_hz = rate_hz;
-        }
+        self.data
+            .set_sample_rate(rate_hz)
+            .expect("valid setup rate");
     }
 
     pub fn setup(&self) -> Setup {

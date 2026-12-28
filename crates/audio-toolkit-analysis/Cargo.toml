@@ -12,3 +12,4 @@ workspace = true
 audio-toolkit-measurement.workspace = true
 rustfft = "6.4"
 thiserror = "2"
+serde = { version = "1", features = ["derive"] }

@@ -20,7 +20,8 @@ impl AudioDefaults {
     fn read(path: PathBuf) -> Self {
         let routing = fs::read(&path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+            .and_then(|bytes| serde_json::from_slice::<AudioRouting>(&bytes).ok())
+            .filter(|route| route.rate_hz > 0);
         Self {
             routing,
             path: Some(path),

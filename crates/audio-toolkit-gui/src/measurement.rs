@@ -43,13 +43,13 @@ pub(crate) struct MeasurementWorkspace {
 
 impl MeasurementWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::from_project(window, cx, audio_toolkit_project::ProjectData::default())
+        Self::from_project(window, cx, None)
     }
 
     pub fn from_project(
         window: &mut Window,
         cx: &mut Context<Self>,
-        data: audio_toolkit_project::ProjectData,
+        data: Option<audio_toolkit_project::ProjectData>,
     ) -> Self {
         crate::init(cx);
         let id = cx.entity_id();
@@ -71,7 +71,8 @@ impl MeasurementWorkspace {
         window.set_window_title(&workspace.title());
         let focus = shell::workspace_focus(window, cx);
 
-        let project = Project::from_data(data);
+        let new_project = data.is_none();
+        let project = Project::from_data(data.unwrap_or_default());
         let mut view = Self {
             focus,
             close: shell::CloseHandler::new(window, cx, Self::should_close),
@@ -90,7 +91,9 @@ impl MeasurementWorkspace {
             cursor_hz: 1600.,
             pinned: true,
         };
-        view.initialize_routing(cx);
+        if new_project || view.project.routing().is_some() {
+            view.initialize_routing(cx);
+        }
         view
     }
 
