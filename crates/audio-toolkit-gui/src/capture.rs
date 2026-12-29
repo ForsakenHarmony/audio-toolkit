@@ -509,7 +509,7 @@ impl Project {
     fn captured_with_budget(
         &mut self,
         result: Result<Arc<SweepRecording>, Failure>,
-        max_fft_points: Option<usize>,
+        max_fft_points: Option<u64>,
     ) -> Option<AnalysisJob> {
         match result {
             Ok(recording) => {

@@ -43,7 +43,7 @@ impl SweepResult {
         Ok(())
     }
 
-    fn retry_limit(&self) -> usize {
+    fn retry_limit(&self) -> u64 {
         SweepAnalysis::new(self.settings.response_input_index).max_fft_points
     }
 

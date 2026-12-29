@@ -140,7 +140,7 @@ pub enum AnalysisError {
     #[error("response exceeded the recording tail, capture again with a longer tail")]
     Truncated,
     #[error("analysis needs a {required}-point FFT, exceeding the configured limit")]
-    FftLimit { required: usize },
+    FftLimit { required: u64 },
 }
 
 /// Use the generated sweep as the reference. Any recorded input can supply
@@ -149,31 +149,8 @@ pub enum AnalysisError {
 pub struct SweepAnalysis {
     /// Device channel index, independent of recording order.
     pub response_input_index: u16,
-    #[serde(with = "fft_limit")]
-    pub max_fft_points: usize,
-}
-
-// Keep the unlimited budget portable between 32-bit and 64-bit machines.
-mod fft_limit {
-    use serde::{de::Error, Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S: Serializer>(limit: &usize, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u64(if *limit == usize::MAX {
-            u64::MAX
-        } else {
-            *limit as u64
-        })
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
-        match u64::deserialize(deserializer)? {
-            u64::MAX => Ok(usize::MAX),
-            value => usize::try_from(value)
-                .ok()
-                .filter(|&limit| limit != usize::MAX)
-                .ok_or_else(|| D::Error::custom("FFT limit exceeds the host's supported range")),
-        }
-    }
+    /// Persist the same budget on every host. `u64::MAX` means unlimited.
+    pub max_fft_points: u64,
 }
 
 impl SweepAnalysis {
@@ -183,7 +160,7 @@ impl SweepAnalysis {
     pub fn new(response_input_index: u16) -> Self {
         Self {
             response_input_index,
-            max_fft_points: usize::MAX,
+            max_fft_points: u64::MAX,
         }
     }
 
@@ -215,10 +192,9 @@ impl SweepAnalysis {
         }
 
         let grid = SweepGrid::new(sweep);
-        if grid.fft_len > self.max_fft_points {
-            return Err(AnalysisError::FftLimit {
-                required: grid.fft_len,
-            });
+        let required = grid.fft_len as u64;
+        if required > self.max_fft_points {
+            return Err(AnalysisError::FftLimit { required });
         }
 
         let (transfer_function, impulse) = analyze_samples(grid, playback, &input.samples)?;

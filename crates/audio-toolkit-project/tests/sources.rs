@@ -54,7 +54,7 @@ fn retry_keeps_the_recording_and_channel_after_renaming_and_reordering() {
     let sweep = project.sweep(line).unwrap();
     assert_eq!(sweep.recording, shared);
     assert_eq!(sweep.version, 1);
-    assert_eq!(sweep.settings.max_fft_points, usize::MAX);
+    assert_eq!(sweep.settings.max_fft_points, u64::MAX);
     let result = sweep.result().unwrap();
     assert!(Arc::ptr_eq(result.source(), &audio));
     assert!(result.source().inputs()[1].reached_full_scale);

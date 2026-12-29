@@ -162,7 +162,7 @@ fn retry_after_exceeding_the_fft_budget_keeps_the_same_samples_and_warning() {
     assert!(matches!(
         SweepAnalysis {
             response_input_index: 1,
-            max_fft_points: source.playback().samples.len() / 2
+            max_fft_points: source.playback().samples.len() as u64 / 2
         }
         .analyze(&source),
         Err(AnalysisError::FftLimit { .. })

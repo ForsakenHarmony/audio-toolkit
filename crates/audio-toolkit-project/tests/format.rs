@@ -38,7 +38,7 @@ fn version_one_restores_direct_sources_timing_and_exact_bits() {
     assert_eq!(project.id().revision, 10);
     let pending = project.sweep(MeasurementId(3)).unwrap();
     assert!(matches!(pending.analysis, Analysis::Pending));
-    assert_eq!(pending.settings.max_fft_points, usize::MAX);
+    assert_eq!(pending.settings.max_fft_points, u64::MAX);
     assert_eq!(pending.recording, project.sweep(LINE).unwrap().recording);
     let calibration = pending.original_calibration.as_ref().unwrap();
     assert_eq!(calibration.name, "mic.txt");
@@ -159,6 +159,30 @@ fn matching_header_and_modification_time_do_not_hide_damaged_pages() {
         SaveOutcome::Failed(FileError::ExternalChange)
     );
     assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn finite_fft_limits_round_trip_across_the_32_bit_boundary() {
+    for limit in [u64::from(u32::MAX), u64::from(u32::MAX) + 1] {
+        let file = fixture();
+        support::edit_manifest(&file, |manifest| {
+            manifest["measurements"][1]["source"]["Sweep"]["settings"]["max_fft_points"] =
+                json!(limit);
+        });
+        let (mut project, _) = ProjectFile::open(&file).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy");
+        let mut destination = ProjectFile::new(&copy).unwrap();
+
+        project.reanalyze(LINE).unwrap();
+        let report = destination.save(&project.snapshot(), || false);
+
+        assert_eq!(report.outcome, SaveOutcome::Saved);
+        let (reopened, _) = ProjectFile::open(&copy).unwrap();
+        let sweep = reopened.sweep(LINE).unwrap();
+        assert_eq!(sweep.settings.max_fft_points, limit);
+        assert!(sweep.result().is_some());
+    }
 }
 
 #[test]
