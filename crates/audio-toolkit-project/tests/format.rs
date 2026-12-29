@@ -21,6 +21,39 @@ fn fixture() -> TempPath {
 }
 
 #[test]
+fn version_one_routing_uses_the_project_rate() {
+    let path = fixture();
+    support::edit_manifest(&path, |manifest| {
+        manifest["routing"] = json!({
+            "host": "CoreAudio",
+            "input": {"device_id": "mic-42", "device_name": "USB mic", "channel": 1},
+            "output": {"device_id": "dac-7", "device_name": "Speakers", "channel": 3}
+        });
+    });
+
+    let (project, _) = ProjectFile::open(&path).unwrap();
+
+    assert_eq!(
+        project.routing(),
+        Some(&AudioRouting {
+            host: "CoreAudio".into(),
+            rate_hz: 48_000,
+            input: Some(RoutedChannel {
+                device_id: "mic-42".into(),
+                device_name: "USB mic".into(),
+                channel: 1,
+            }),
+            output: Some(RoutedChannel {
+                device_id: "dac-7".into(),
+                device_name: "Speakers".into(),
+                channel: 3,
+            }),
+        })
+    );
+    assert_eq!(project.sweep_audio(LINE).unwrap().config().rate_hz, 100);
+}
+
+#[test]
 fn version_one_restores_direct_sources_timing_and_exact_bits() {
     let file = fixture();
 
@@ -312,6 +345,38 @@ fn edit_chunk(path: &Path, id: u64, change: impl FnOnce(Vec<u8>) -> Option<Vec<u
     }
     tx.commit().unwrap();
     db.close().unwrap();
+}
+
+#[test]
+fn incremental_save_replaces_both_traces_after_reanalysis() {
+    let path = fixture();
+    // Distinguish the saved transfer ratio and impulse amplitude from a fresh
+    // analysis while keeping the original frequency and time coordinates.
+    edit_chunk(&path, 5, |mut bytes| {
+        bytes[9..17].copy_from_slice(&42_f64.to_le_bytes());
+        Some(bytes)
+    });
+    edit_chunk(&path, 6, |mut bytes| {
+        bytes[8..16].copy_from_slice(&7_f64.to_le_bytes());
+        Some(bytes)
+    });
+    let (mut project, mut file) = ProjectFile::open(&path).unwrap();
+    let before = project.id();
+    let old = project.sweep(LINE).unwrap().result().unwrap().clone();
+
+    project.reanalyze(LINE).unwrap();
+    let report = file.save(&project.snapshot(), || false);
+
+    assert_eq!(report.outcome, SaveOutcome::Saved);
+    assert_eq!(report.snapshot.revision, before.revision + 1);
+    let fresh = project.sweep(LINE).unwrap().result().unwrap();
+    assert_ne!(old.transfer_function()[0], fresh.transfer_function()[0]);
+    assert_ne!(old.impulse()[0], fresh.impulse()[0]);
+    let (reopened, _) = ProjectFile::open(&path).unwrap();
+    assert_eq!(reopened.id(), report.snapshot);
+    let saved = reopened.sweep(LINE).unwrap().result().unwrap();
+    assert_eq!(saved.transfer_function(), fresh.transfer_function());
+    assert_eq!(saved.impulse(), fresh.impulse());
 }
 
 #[test]
