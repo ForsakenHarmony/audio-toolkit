@@ -52,6 +52,15 @@ impl Stamp {
         self.attributes.length == 0
     }
 
+    #[cfg(windows)]
+    pub(super) fn verify_digest(&self, expected: [u8; 32]) -> Result<()> {
+        ensure!(
+            matches!(self.contents, ContentCheck::Whole(actual) if actual == expected),
+            FileError::ExternalChange
+        );
+        Ok(())
+    }
+
     pub(super) fn open_current(&self, path: &Path) -> Result<File> {
         Ok(self.open_with_attributes(path)?.0)
     }
@@ -231,7 +240,7 @@ thread_local! {
     pub(super) static DURING_DIGEST: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
-fn digest(backend: &impl StorageBackend, length: u64) -> Result<[u8; 32]> {
+pub(super) fn digest(backend: &impl StorageBackend, length: u64) -> Result<[u8; 32]> {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
     let mut buffer = vec![0; length.min(256 * 1024) as usize];

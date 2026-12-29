@@ -88,8 +88,17 @@ impl Events {
 #[derive(Debug)]
 pub(super) struct WriteWatch(Mutex<Option<Events>>);
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FAIL_WATCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl WriteWatch {
     pub fn start(file: &File) -> Result<Self> {
+        #[cfg(test)]
+        if FAIL_WATCH.take() {
+            return Err(io::Error::other("file watch limit reached").into());
+        }
         Ok(Self(Mutex::new(Some(Events::start(file)?))))
     }
 

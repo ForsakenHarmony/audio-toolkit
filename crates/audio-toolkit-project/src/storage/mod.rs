@@ -24,8 +24,9 @@ const MANIFEST: TableDefinition<&str, &[u8]> = TableDefinition::new("manifest");
 ///
 /// The filesystem must support file locking and durable file sync. Replacements
 /// and retries verify the whole file. Full saves verify the staged database
-/// before publishing it. Routine saves also scan it if change
-/// times are coarse or file watches are unavailable, including on Windows.
+/// before publishing it. Routine saves scan the file on Windows and when
+/// change times are coarse. On macOS and Linux, saving over an existing
+/// file requires a file watch. If one is unavailable, save to a new name.
 /// Replacing an existing destination requires support for renaming over an
 /// open file. If the volume rejects that operation, save to a new name.
 pub struct ProjectFile {

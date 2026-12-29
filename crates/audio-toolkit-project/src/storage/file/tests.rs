@@ -351,6 +351,32 @@ fn a_missing_path_after_a_failed_commit_does_not_hide_the_io_error() {
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+fn unavailable_file_watch_stops_an_incremental_save_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let mut project = ProjectData::default();
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    let before = std::fs::read(&path).unwrap();
+    project.set_sample_rate(96_000).unwrap();
+
+    super::super::watch::FAIL_WATCH.set(true);
+    let report = file.save(&project.snapshot(), || false);
+
+    assert!(matches!(report.outcome, SaveOutcome::Failed(_)));
+    assert!(std::fs::read(&path).unwrap() == before);
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    assert_eq!(ProjectFile::open(path).unwrap().0.id(), project.id());
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn writes_between_verification_and_the_first_database_write_stop_the_save() {
     use std::os::unix::fs::FileExt;
     let dir = tempfile::tempdir().unwrap();
@@ -366,6 +392,43 @@ fn writes_between_verification_and_the_first_database_write_stop_the_save() {
 
     assert!(result.is_err());
     assert_eq!(&std::fs::read(path).unwrap()[4096..4104], b"external");
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn an_edit_during_stamp_refresh_cannot_become_the_next_baseline() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let mut project = ProjectData::default();
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    project.set_sample_rate(96_000).unwrap();
+    let snapshot = project.snapshot();
+    let destination = path.clone();
+
+    let report = file.save(&snapshot, || {
+        let edit = Box::new(move || {
+            let mut writer = File::options().write(true).open(destination).unwrap();
+            writer.write_all(b"external").unwrap();
+        });
+        #[cfg(windows)]
+        AFTER_UNLOCK.set(Some(edit));
+        #[cfg(unix)]
+        DURING_DIGEST.set(Some(edit));
+        false
+    });
+
+    for report in [report, file.save(&snapshot, || false)] {
+        assert_eq!(
+            report.outcome,
+            SaveOutcome::Failed(FileError::ExternalChange)
+        );
+    }
+    assert_eq!(&std::fs::read(path).unwrap()[..8], b"external");
 }
 
 #[test]

@@ -76,9 +76,9 @@ impl Stamp {
         let backend = Locked::acquire(file, end)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let backend = Locked {
-            watch: super::watch::WriteWatch::start(&self.identity)
-                .ok()
-                .map(Arc::new),
+            // A digest taken after staging would already include any
+            // intervening edits to retained pages.
+            watch: Some(Arc::new(super::watch::WriteWatch::start(&self.identity)?)),
             ..backend
         };
         let verified = self.check(path, Some(&backend))?;
@@ -87,7 +87,7 @@ impl Stamp {
             backend,
             verified,
             #[cfg(windows)]
-            _guard: guard,
+            guard,
         })
     }
 }
@@ -96,7 +96,7 @@ pub(super) struct WriteLock {
     pub backend: Locked,
     verified: Attributes,
     #[cfg(windows)]
-    _guard: FileBackend,
+    guard: FileBackend,
 }
 
 impl WriteLock {
@@ -106,12 +106,6 @@ impl WriteLock {
         path: &Path,
         cancelled: impl FnOnce() -> bool,
     ) -> Result<bool> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let fallback = if self.backend.watch.is_none() {
-            Some(Stamp::whole_file(stamp.identity.try_clone()?)?)
-        } else {
-            None
-        };
         #[cfg(unix)]
         let before = Attributes::read(&stamp.identity)?;
         let cancel = cancelled();
@@ -120,18 +114,28 @@ impl WriteLock {
             Attributes::read(&stamp.identity)? == before,
             FileError::ExternalChange
         );
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(original) = fallback {
-            original.check(path, None)?;
-        }
         self.backend.check_writes()?;
         ensure!(owns_path(&stamp.identity, path), FileError::ExternalChange);
         Ok(cancel)
     }
 
     pub fn finish(self, stamp: &mut Stamp, path: &Path, failed: bool) -> Result<()> {
+        // Windows updates mtime on last writer close. Capture the bytes
+        // under the writer lock and verify them again under a read lock.
+        #[cfg(windows)]
+        let expected = super::stamp::digest(&self.backend, self.backend.len()?)?;
         #[cfg(windows)]
         drop(self.backend);
+        #[cfg(all(test, windows))]
+        if let Some(edit) = AFTER_UNLOCK.take() {
+            edit();
+        }
+        #[cfg(windows)]
+        ensure!(
+            self.guard
+                .try_lock_shared_range(Unbounded, Excluded(WRITER_BYTE))?,
+            FileError::Busy
+        );
         // Keep the baseline for the file we actually wrote, even if the
         // path disappears during confirmation. Retry still checks identity.
         let file = stamp.identity.try_clone()?;
@@ -140,6 +144,8 @@ impl WriteLock {
         } else {
             Stamp::from_file(file)?
         };
+        #[cfg(windows)]
+        updated.verify_digest(expected)?;
         #[cfg(not(windows))]
         self.backend.check_writes()?;
         *stamp = updated;
@@ -189,6 +195,8 @@ impl Locked {
 
 #[cfg(test)]
 thread_local! {
+    #[cfg(windows)]
+    static AFTER_UNLOCK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     static FAIL_SYNC: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     #[cfg(unix)]
     static DURING_VERIFY: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
