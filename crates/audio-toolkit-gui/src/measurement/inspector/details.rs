@@ -246,10 +246,15 @@ impl MeasurementWorkspace {
             return true;
         }
         // The sweep may have been removed before the editor lost focus.
-        let Ok(mut details) = self.project.details(edit.id).cloned() else {
+        let Ok(details) = self.project.details(edit.id) else {
             return true;
         };
         let input = edit.input.read(cx);
+        self.details.reveal.set(window.last_input_was_keyboard());
+        if input.text() == edit.field.value(details) {
+            return true;
+        }
+        let mut details = details.clone();
         let result = edit
             .field
             .update(&mut details, input.text().trim())
@@ -269,7 +274,6 @@ impl MeasurementWorkspace {
             self.details.editing = Some(edit);
             return false;
         }
-        self.details.reveal.set(window.last_input_was_keyboard());
         true
     }
 }

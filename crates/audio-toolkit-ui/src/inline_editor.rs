@@ -405,8 +405,10 @@ impl Render for InlineEditor {
         let zoom = audio_toolkit_theme::interface_scale(window);
         let mut run = window.text_style().to_run(self.text.len());
         run.color = rgb(THEME.colors.emphasis).into();
+        // Keep restored line breaks in the buffer. A space per CR or LF
+        // preserves byte offsets for selection and hit testing on one line.
         let line = window.text_system().shape_line(
-            self.text.clone().into(),
+            self.text.replace(['\n', '\r'], " ").into(),
             px(THEME.font.title) * zoom,
             &[run],
             None,
