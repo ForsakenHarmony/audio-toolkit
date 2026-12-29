@@ -5,6 +5,7 @@
 
 mod alert;
 mod button;
+mod collapsible_section;
 mod details;
 mod dropdown;
 mod empty_state;
@@ -29,6 +30,7 @@ mod visibility;
 
 pub use alert::install_alerts;
 pub use button::{action_button, button, shortcut_button};
+pub use collapsible_section::collapsible_section;
 pub use details::{details_header, details_row, details_table};
 pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};
 pub use empty_state::empty_state;

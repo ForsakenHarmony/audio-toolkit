@@ -383,18 +383,61 @@ fn typing_after_tab_and_shift_tab_edits_fields_without_starting_capture() {
 }
 
 #[test]
-fn both_toggle_labels_fit_the_minimum_window_at_maximum_zoom() {
-    let (cx, _, mut ui) = setup();
-    click(&mut ui, "capture-sweep");
-    finish_capture(&cx);
-    set_maximum_zoom(&mut ui);
+fn the_whole_position_header_toggles_the_fields_at_maximum_zoom() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        set_maximum_zoom(&mut ui);
 
-    let inspector = ui.debug_bounds("pane-inspector").unwrap();
-    for expanded in [false, true] {
-        let toggle = ui.debug_bounds("position-notes").unwrap();
-        assert!(toggle.right() <= inspector.right() && toggle.bottom() <= inspector.bottom());
+        let inspector = ui.debug_bounds("pane-inspector").unwrap();
+        let header = ui.debug_bounds("position-notes").unwrap();
+        let captured = ui.debug_bounds("Captured").unwrap();
+        assert!(header.left() <= captured.left() && header.right() <= inspector.right());
+        assert!(header.bottom() <= inspector.bottom());
+        ui.simulate_click(
+            gpui::point(captured.left(), header.center().y),
+            Default::default(),
+        );
+
+        let notes = ui.debug_bounds("notes").unwrap();
+        assert!(ui.debug_bounds("Captured").unwrap().top() >= notes.bottom());
+        assert_eq!(ui.debug_bounds("position-notes").unwrap(), header);
+        ui.simulate_click(
+            gpui::point(header.right() - px(3.), header.center().y),
+            Default::default(),
+        );
+        assert!(ui.debug_bounds("speaker").is_none());
+        assert_eq!(ui.debug_bounds("Captured").unwrap(), captured);
+    }
+}
+
+#[test]
+fn the_position_header_keeps_keyboard_focus_when_toggled() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
         click(&mut ui, "position-notes");
-        assert_eq!(ui.debug_bounds("speaker").is_some(), !expanded);
+        click(&mut ui, "speaker");
+
+        ui.simulate_keystrokes("l shift-tab enter");
+        ui.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        assert!(ui.debug_bounds("speaker").is_none());
+        press_space(&mut ui);
+        assert!(ui.debug_bounds("speaker").is_some());
+        ui.simulate_keystrokes("tab r enter");
+
+        cx.read(|cx| {
+            let project = &window.read(cx).unwrap().project;
+            assert_eq!(project.sweep(0).details.speaker, "r");
+        });
     }
 }
 
@@ -604,6 +647,27 @@ fn assert_distance_error_visible(ui: &mut VisualTestContext) {
         error.top() >= editor.bottom() && error.bottom() <= inspector.bottom(),
         "{editor:?} and {error:?} outside {inspector:?}"
     );
+}
+
+#[test]
+fn collapsing_keeps_an_invalid_edit_visible_until_corrected() {
+    let (cx, window, mut ui) = setup();
+    click(&mut ui, "capture-sweep");
+    finish_capture(&cx);
+    click(&mut ui, "position-notes");
+    click(&mut ui, "distance");
+    ui.simulate_keystrokes("- 1 enter");
+
+    click(&mut ui, "position-notes");
+    assert!(ui.debug_bounds("detail-error").is_some());
+    ui.simulate_keystrokes("ctrl-a 2");
+    click(&mut ui, "position-notes");
+
+    assert!(ui.debug_bounds("speaker").is_none());
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert_eq!(project.sweep(0).details.position.distance_m, Some(2.));
+    });
 }
 
 #[test]

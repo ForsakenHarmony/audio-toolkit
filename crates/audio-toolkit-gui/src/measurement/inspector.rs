@@ -40,10 +40,14 @@ impl MeasurementWorkspace {
             "recording"
         };
         let pipewire = recording.config().host == "PipeWire";
+        let captured = jiff::Timestamp::try_from(item.captured_at)
+            .map(|t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
+            .unwrap_or_else(|_| "Unavailable".into());
         let recording_fields = fields
             .table(
                 "Recording",
                 [
+                    ("Captured", captured),
                     (
                         if pipewire {
                             "Stream rate"
@@ -82,12 +86,12 @@ impl MeasurementWorkspace {
                 ))
             })
             .child(fields.field(
-                4,
+                5,
                 "Output device",
                 streams.output.device_description.clone(),
             ))
             .child(fields.field(
-                5,
+                6,
                 "Output channel",
                 channel_label("Output", &playback.output),
             ));

@@ -34,7 +34,7 @@ pub fn menu_row() -> Div {
         .rounded(ui(THEME.radius.small))
 }
 
-pub fn menu_chevron(active: bool) -> impl IntoElement {
+pub fn menu_chevron(active: bool) -> gpui::Svg {
     svg()
         .data(include_bytes!("../assets/field-down.svg"))
         .size(ui(9.))

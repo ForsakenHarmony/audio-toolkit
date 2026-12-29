@@ -3,9 +3,7 @@ use audio_toolkit_project::{MeasurementDetails, ProjectError};
 use audio_toolkit_shell::WorkspaceHost;
 use audio_toolkit_theme::{ui, THEME};
 use audio_toolkit_tiling::TileId;
-use audio_toolkit_ui::{
-    button, details_table, reveal_on_tab, text_field, EditorStyle, InlineEditor,
-};
+use audio_toolkit_ui::{collapsible_section, reveal_on_tab, text_field, EditorStyle, InlineEditor};
 use gpui::{div, prelude::*, rgb, Context, Div, Entity, Focusable, Subscription, Window};
 
 #[derive(Default)]
@@ -103,38 +101,30 @@ impl MeasurementWorkspace {
         cx: &mut Context<Self>,
     ) -> Div {
         use Field::*;
-        let expanded = self.details.expanded;
-        let action = if expanded { "Collapse" } else { "Expand" };
-        let toggle = button("position-notes", action)
-            .accessibility_label(format!("{action} position and notes"))
-            .px(ui(4.))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.details.expanded = !this.details.expanded;
-                cx.notify();
-            }));
-        let captured = jiff::Timestamp::try_from(item.captured_at)
-            .map(|t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
-            .unwrap_or_else(|_| "Unavailable".into());
-        let header = fields
-            .header("Position and notes")
-            .when(fields.stacked, |s| s.flex_col().items_start())
-            .justify_between()
-            .child(toggle);
-        details_table(reveal_on_tab(header))
-            .child(fields.field(0, "Captured", captured))
-            .when(expanded, |table| {
-                table.pb(ui(3.)).children(
+        collapsible_section(
+            "position-notes",
+            "Position and notes",
+            self.details.expanded,
+            cx.listener(|this, expanded, window, cx| {
+                if this.finish_detail(false, window, cx) {
+                    this.details.expanded = *expanded;
+                    cx.notify();
+                }
+            }),
+            || {
+                div().pb(ui(3.)).children(
                     [Speaker, Position, Horizontal, Vertical, Distance, Notes]
                         .into_iter()
                         .map(|field| self.detail_field(tile, item, field, fields.stacked, cx)),
                 )
+            },
+        )
+        // Saved text and validation errors can move the focused field.
+        .when(self.details.reveal.take(), |table| {
+            table.on_children_prepainted(|_, window, cx| {
+                audio_toolkit_ui::reveal_focus(window, cx);
             })
-            // Saved text and validation errors can move the focused field.
-            .when(self.details.reveal.take(), |table| {
-                table.on_children_prepainted(|_, window, cx| {
-                    audio_toolkit_ui::reveal_focus(window, cx);
-                })
-            })
+        })
     }
 
     fn detail_field(
