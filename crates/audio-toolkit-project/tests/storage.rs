@@ -161,6 +161,9 @@ fn offline_copy_keeps_mixed_rates_shared_samples_and_all_analysis_states() {
         Analysis::Failed(AnalysisError::FftLimit { required: 524288 })
     ));
     assert_eq!(opened.sweep(mic).unwrap().settings.max_fft_points, 1);
+    let audio = opened.sweep_audio(mic).unwrap();
+    assert!(audio.input(1).unwrap().reached_full_scale);
+    assert!(!audio.input(0).unwrap().reached_full_scale);
     let after = opened.sweep(line).unwrap().result().unwrap();
     let before = project.sweep(line).unwrap().result().unwrap();
     assert!(Arc::ptr_eq(

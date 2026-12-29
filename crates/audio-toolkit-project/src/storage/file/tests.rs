@@ -350,6 +350,58 @@ fn a_missing_path_after_a_failed_commit_does_not_hide_the_io_error() {
 }
 
 #[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn writes_between_verification_and_the_first_database_write_stop_the_save() {
+    use std::os::unix::fs::FileExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let snapshot = ProjectData::default().snapshot();
+    assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+    let lock = file.stamp.as_ref().unwrap().lock(&path).unwrap();
+    let editor = File::options().write(true).open(&path).unwrap();
+
+    editor.write_all_at(b"external", 4096).unwrap();
+    let result = lock.backend.write(4096, b"database");
+
+    assert!(result.is_err());
+    assert_eq!(&std::fs::read(path).unwrap()[4096..4104], b"external");
+}
+
+#[test]
+fn failed_path_check_after_commit_requires_verification_on_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let backup = directory.path().join("moved");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let mut project = ProjectData::default();
+    let old = project.snapshot();
+    assert_eq!(file.save(&old, || false).outcome, SaveOutcome::Saved);
+    project.set_sample_rate(96_000).unwrap();
+    let current = project.snapshot();
+
+    let report = file.save(&current, || {
+        swap_during_digest(path.clone(), backup.clone());
+        false
+    });
+
+    assert_eq!(
+        report.outcome,
+        SaveOutcome::Failed(FileError::ExternalChange)
+    );
+    std::fs::rename(backup, &path).unwrap();
+    assert_eq!(ProjectFile::open(&path).unwrap().0.id(), current.id());
+    let contents = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        file.save(&old, || false).outcome,
+        SaveOutcome::Failed(_)
+    ));
+    assert!(std::fs::read(&path).unwrap() == contents);
+    assert_eq!(file.save(&current, || false).outcome, SaveOutcome::Saved);
+    assert_eq!(ProjectFile::open(path).unwrap().0.id(), current.id());
+}
+
+#[test]
 fn failed_commit_reports_the_io_error_and_allows_retry_after_repair() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project");

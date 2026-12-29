@@ -25,7 +25,7 @@ const MANIFEST: TableDefinition<&str, &[u8]> = TableDefinition::new("manifest");
 /// The filesystem must support file locking and durable file sync. Replacements
 /// and retries verify the whole file. Full saves verify the staged database
 /// before publishing it. Routine saves also scan it if change
-/// times are coarse or Linux file watches are unavailable.
+/// times are coarse or file watches are unavailable, including on Windows.
 /// Replacing an existing destination requires support for renaming over an
 /// open file. If the volume rejects that operation, save to a new name.
 pub struct ProjectFile {
@@ -141,17 +141,20 @@ impl ProjectFile {
             self.session = Some((project.origin, saved.revision));
             self.mode = SaveMode::Full;
         }
-        if let (Some(stamp), SaveMode::Incremental(index)) = (&self.stamp, &self.mode) {
+        if let (Some(stamp), SaveMode::Incremental(index)) = (&mut self.stamp, &self.mode) {
             let lock = stamp.lock(&self.path)?;
             let result = Database::builder()
                 .create_with_backend(lock.backend.clone())
                 .map_err(anyhow::Error::from)
                 .and_then(|db| {
                     commit(db, project, index, || {
-                        stamp.before_commit(&self.path, cancelled)
+                        lock.before_commit(stamp, &self.path, cancelled)
                     })
                 });
 
+            // redb wraps a blocked write in an I/O error. Preserve the
+            // conflict so file commands can offer Save As.
+            let result = lock.backend.check_writes().and(result);
             if let Err(error) = &result {
                 self.mode = SaveMode::VerifyBeforeRetry(project.id);
                 // Never adopt an external edit as the baseline for a retry.
@@ -162,9 +165,9 @@ impl ProjectFile {
                     return result;
                 }
             }
-            match lock.finish(stamp, &self.path, result.is_err()) {
-                Ok(updated) => self.stamp = Some(updated),
-                Err(error) => return result.and(Err(error)),
+            if let Err(error) = lock.finish(stamp, &self.path, result.is_err()) {
+                self.mode = SaveMode::VerifyBeforeRetry(project.id);
+                return result.and(Err(error));
             }
             return result;
         }

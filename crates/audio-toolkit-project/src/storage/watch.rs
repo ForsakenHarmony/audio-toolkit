@@ -1,8 +1,8 @@
 //! An editor can write through an advisory lock, even through a hard link.
 //! Observe writes to the open file when timestamps cannot distinguish them.
 use super::{FileError, Stamp};
-use anyhow::{ensure, Result};
-use std::{fs::File, os::fd::AsRawFd, path::Path};
+use anyhow::Result;
+use std::{fs::File, io, os::fd::AsRawFd, path::Path, sync::Mutex};
 
 /// When file watches are unavailable, compare all bytes across the operation.
 pub(super) enum WriteCheck {
@@ -27,10 +27,11 @@ impl WriteCheck {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) struct WriteWatch(std::os::fd::OwnedFd);
+#[derive(Debug)]
+struct Events(std::os::fd::OwnedFd);
 
 #[cfg(target_os = "linux")]
-impl WriteWatch {
+impl Events {
     pub fn start(file: &File) -> Result<Self> {
         use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
@@ -40,13 +41,13 @@ impl WriteWatch {
         Ok(Self(watch))
     }
 
-    pub fn check(&self) -> Result<()> {
-        // Leave events queued so a retry still sees the change.
-        ensure!(
-            rustix::io::ioctl_fionread(&self.0)? == 0,
-            FileError::ExternalChange
-        );
-        Ok(())
+    fn take(&self) -> io::Result<bool> {
+        // Only MODIFY is subscribed and identical unread events coalesce.
+        match rustix::io::read(&self.0, &mut [0_u8; 4096]) {
+            Ok(_) => Ok(true),
+            Err(rustix::io::Errno::AGAIN) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 }
 
@@ -54,10 +55,11 @@ impl WriteWatch {
 use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 
 #[cfg(target_os = "macos")]
-pub(super) struct WriteWatch(Kqueue, KEvent);
+#[derive(Debug)]
+struct Events(Kqueue, KEvent);
 
 #[cfg(target_os = "macos")]
-impl WriteWatch {
+impl Events {
     pub fn start(file: &File) -> Result<Self> {
         let queue = Kqueue::new()?;
         let event = KEvent::new(
@@ -72,15 +74,50 @@ impl WriteWatch {
         Ok(Self(queue, event))
     }
 
-    pub fn check(&self) -> Result<()> {
+    fn take(&self) -> io::Result<bool> {
         let timeout = libc::timespec {
             tv_sec: 0,
             tv_nsec: 0,
         };
-        ensure!(
-            self.0.kevent(&[], &mut [self.1], Some(timeout))? == 0,
-            FileError::ExternalChange
-        );
-        Ok(())
+        Ok(self.0.kevent(&[], &mut [self.1], Some(timeout))? != 0)
+    }
+}
+
+/// Keep a detected conflict latched even on systems where reading the event
+/// removes it. Serialize our own writes so they cannot mask each other.
+#[derive(Debug)]
+pub(super) struct WriteWatch(Mutex<Option<Events>>);
+
+impl WriteWatch {
+    pub fn start(file: &File) -> Result<Self> {
+        Ok(Self(Mutex::new(Some(Events::start(file)?))))
+    }
+
+    pub fn check(&self) -> Result<()> {
+        self.while_unchanged(|_| Ok(()))
+    }
+
+    fn while_unchanged<T>(&self, action: impl FnOnce(&Events) -> Result<T>) -> Result<T> {
+        let mut state = self.0.lock().unwrap();
+        let events = state.as_ref().ok_or(FileError::ExternalChange)?;
+        if events.take()? {
+            *state = None;
+            return Err(FileError::ExternalChange.into());
+        }
+        action(events)
+    }
+
+    pub fn write(
+        &self,
+        write: impl FnOnce() -> Result<(), redb::BackendError>,
+    ) -> Result<(), redb::BackendError> {
+        self.while_unchanged(|events| {
+            let result = write();
+            // The kernel also reports redb's own writes. Only consume the
+            // notification for the interval occupied by this filesystem call.
+            events.take()?;
+            Ok(result)
+        })
+        .map_err(io::Error::other)?
     }
 }

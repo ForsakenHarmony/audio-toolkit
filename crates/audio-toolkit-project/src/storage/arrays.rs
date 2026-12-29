@@ -68,7 +68,7 @@ impl Writer<'_> {
         let mut bytes = Vec::with_capacity(CHUNK + T::WIDTH);
         let mut index = 0;
         for value in values {
-            value.encode(&mut bytes);
+            value.encode(&mut bytes)?;
             // A transfer point can straddle two chunks.
             if bytes.len() >= CHUNK {
                 self.table.insert(array.key(index), &bytes[..CHUNK])?;
@@ -142,15 +142,16 @@ impl Reader {
 pub(super) trait Element: Sized {
     const ENCODING: Encoding;
     const WIDTH: usize;
-    fn encode(&self, bytes: &mut Vec<u8>);
+    fn encode(&self, bytes: &mut Vec<u8>) -> Result<()>;
     fn decode(bytes: &[u8]) -> Result<Self>;
 }
 
 impl Element for f32 {
     const ENCODING: Encoding = Encoding::F32;
     const WIDTH: usize = 4;
-    fn encode(&self, bytes: &mut Vec<u8>) {
+    fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
         bytes.extend(self.to_le_bytes());
+        Ok(())
     }
     fn decode(bytes: &[u8]) -> Result<Self> {
         Ok(Self::from_le_bytes(bytes.try_into()?))
@@ -158,7 +159,10 @@ impl Element for f32 {
 }
 
 fn number(bytes: &[u8]) -> Result<f64> {
-    let value = f64::from_le_bytes(bytes.try_into()?);
+    finite(f64::from_le_bytes(bytes.try_into()?))
+}
+
+fn finite(value: f64) -> Result<f64> {
     ensure!(value.is_finite(), "non-finite result");
     Ok(value)
 }
@@ -166,9 +170,10 @@ fn number(bytes: &[u8]) -> Result<f64> {
 impl Element for ImpulsePoint {
     const ENCODING: Encoding = Encoding::Impulse;
     const WIDTH: usize = 16;
-    fn encode(&self, bytes: &mut Vec<u8>) {
-        bytes.extend(self.seconds.to_le_bytes());
-        bytes.extend(self.relative_amplitude.to_le_bytes());
+    fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
+        bytes.extend(finite(self.seconds)?.to_le_bytes());
+        bytes.extend(finite(self.relative_amplitude)?.to_le_bytes());
+        Ok(())
     }
     fn decode(bytes: &[u8]) -> Result<Self> {
         Ok(Self {
@@ -181,16 +186,17 @@ impl Element for ImpulsePoint {
 impl Element for TransferPoint {
     const ENCODING: Encoding = Encoding::Transfer;
     const WIDTH: usize = 25;
-    fn encode(&self, bytes: &mut Vec<u8>) {
+    fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
         let (status, ratio) = match self.estimate {
             TransferEstimate::Measured(r) => (0, r),
             TransferEstimate::WeakExcitation(r) => (1, r),
             TransferEstimate::NoExcitation => (2, Complex64::default()),
         };
-        bytes.extend(self.hz.to_le_bytes());
+        bytes.extend(finite(self.hz)?.to_le_bytes());
         bytes.push(status);
-        bytes.extend(ratio.re.to_le_bytes());
-        bytes.extend(ratio.im.to_le_bytes());
+        bytes.extend(finite(ratio.re)?.to_le_bytes());
+        bytes.extend(finite(ratio.im)?.to_le_bytes());
+        Ok(())
     }
     fn decode(bytes: &[u8]) -> Result<Self> {
         let hz = number(&bytes[..8])?;
@@ -210,6 +216,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_recorded_samples_can_contain_non_finite_values() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut bytes = Vec::new();
+            let impulse = ImpulsePoint {
+                seconds: 0.,
+                relative_amplitude: value,
+            };
+            let transfer = TransferPoint {
+                hz: 100.,
+                estimate: TransferEstimate::WeakExcitation(Complex64::new(value, 0.)),
+            };
+            assert!(impulse.encode(&mut bytes).is_err());
+            assert!(transfer.encode(&mut bytes).is_err());
+
+            bytes.clear();
+            let sample = value as f32;
+            sample.encode(&mut bytes).unwrap();
+            assert_eq!(f32::decode(&bytes).unwrap().to_bits(), sample.to_bits());
+        }
+    }
+
+    #[test]
     fn weak_and_absent_ratios_keep_their_distinct_encodings() {
         let mut bytes = Vec::new();
         for (status, estimate) in [
@@ -222,7 +250,7 @@ mod tests {
             let point = TransferPoint { hz: 100., estimate };
 
             bytes.clear();
-            point.encode(&mut bytes);
+            point.encode(&mut bytes).unwrap();
             let restored = TransferPoint::decode(&bytes).unwrap();
 
             assert_eq!(bytes[8], status);

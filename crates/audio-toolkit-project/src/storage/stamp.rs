@@ -15,7 +15,10 @@ pub(super) struct Stamp {
 
 impl Stamp {
     pub(super) fn read(path: &Path) -> Result<Self> {
-        let file = open_regular(path)?;
+        Self::from_file(open_regular(path)?)
+    }
+
+    pub(super) fn from_file(file: File) -> Result<Self> {
         let attributes = Attributes::read(&file)?;
         let contents = ContentCheck::project(&file, attributes.length, attributes.coarse())?;
         Ok(Self {
@@ -43,20 +46,6 @@ impl Stamp {
             self.contents = ContentCheck::whole(copy, self.attributes.length)?;
         }
         Ok(())
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn watch_scan(&self) -> Result<Option<super::watch::WriteWatch>> {
-        if matches!(self.contents, ContentCheck::Project { .. }) || self.is_empty() {
-            return Ok(None);
-        }
-        let watch = super::watch::WriteWatch::start(&self.identity);
-        // Linux can run without /proc or inotify. In that case retain the
-        // full digest and the change-time checks.
-        #[cfg(target_os = "linux")]
-        return Ok(watch.ok());
-        #[cfg(target_os = "macos")]
-        watch.map(Some)
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -109,12 +98,16 @@ impl Stamp {
         Ok(())
     }
 
+    pub(super) fn confirm_path(&self, path: &Path) -> Result<()> {
+        self.recheck(path, &self.attributes)
+    }
+
     pub(super) fn confirm(self, identity: &File, path: &Path) -> Result<Self> {
         ensure!(
             same_file(&self.identity, identity)?,
             FileError::ExternalChange
         );
-        self.recheck(path, &self.attributes)?;
+        self.confirm_path(path)?;
         Ok(self)
     }
 }
@@ -163,7 +156,7 @@ impl Attributes {
 enum ContentCheck {
     Project {
         header: [u8; 32],
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         watch: super::watch::WriteWatch,
     },
     Whole([u8; 32]),
@@ -178,17 +171,19 @@ impl ContentCheck {
     }
 
     fn project(file: &File, length: u64, coarse: bool) -> Result<Self> {
-        if coarse || length < HEADER_PAGE {
+        // Timestamps and the commit slots alone cannot exclude a same-tick
+        // write to an existing page. Use a digest without a file watch.
+        if !cfg!(any(target_os = "linux", target_os = "macos")) || coarse || length < HEADER_PAGE {
             return Self::whole(file, length);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let Ok(watch) = super::watch::WriteWatch::start(file) else {
             return Self::whole(file, length);
         };
         // The first page contains both redb v3 commit slots and root checksums.
         Ok(Self::Project {
             header: digest(&FileBackend::new(file.try_clone()?), HEADER_PAGE)?,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             watch,
         })
     }
@@ -203,10 +198,10 @@ impl ContentCheck {
             }
             Self::Project {
                 header,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 watch,
             } => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 watch.check()?;
                 // Two redb commits can have identical file sizes and timestamps.
                 ensure!(
@@ -299,9 +294,8 @@ mod tests {
         check_same_tick_edit(false, 0);
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn linux_detects_same_tick_edits_even_with_fine_timestamps() {
+    fn detects_same_tick_edits_even_with_fine_timestamps() {
         check_same_tick_edit(false, HEADER_PAGE);
     }
 }

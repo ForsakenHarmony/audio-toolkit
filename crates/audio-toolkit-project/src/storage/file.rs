@@ -53,25 +53,6 @@ pub(super) fn same_file(a: &File, b: &File) -> Result<bool> {
 }
 
 impl Stamp {
-    // redb is idle while application code checks cancellation. On Unix
-    // another process can write retained pages through the advisory lock.
-    pub fn before_commit(&self, path: &Path, cancelled: impl FnOnce() -> bool) -> Result<bool> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let watch = super::watch::WriteCheck::start(&self.identity)?;
-        #[cfg(unix)]
-        let before = Attributes::read(&self.identity)?;
-        let cancel = cancelled();
-        #[cfg(unix)]
-        ensure!(
-            Attributes::read(&self.identity)? == before,
-            FileError::ExternalChange
-        );
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        watch.check(path)?;
-        ensure!(owns_path(&self.identity, path), FileError::ExternalChange);
-        Ok(cancel)
-    }
-
     pub fn lock(&self, path: &Path) -> Result<WriteLock> {
         let file = existing(File::options().read(true).write(true).open(path))?;
         ensure!(same_file(&file, &self.identity)?, FileError::ExternalChange);
@@ -93,20 +74,18 @@ impl Stamp {
             (Excluded(WRITER_BYTE), guard)
         };
         let backend = Locked::acquire(file, end)?;
-        // On exFAT, restoring the modification time can also restore
-        // the change time. Watch the entire scan through replacement.
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let watch = self.watch_scan()?;
+        let backend = Locked {
+            watch: super::watch::WriteWatch::start(&self.identity)
+                .ok()
+                .map(Arc::new),
+            ..backend
+        };
         let verified = self.check(path, Some(&backend))?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(watch) = &watch {
-            watch.check()?;
-        }
+        backend.check_writes()?;
         Ok(WriteLock {
             backend,
             verified,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            watch,
             #[cfg(windows)]
             _guard: guard,
         })
@@ -116,35 +95,95 @@ impl Stamp {
 pub(super) struct WriteLock {
     pub backend: Locked,
     verified: Attributes,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    watch: Option<super::watch::WriteWatch>,
     #[cfg(windows)]
     _guard: FileBackend,
 }
 
 impl WriteLock {
-    pub fn finish(self, stamp: &Stamp, path: &Path, failed: bool) -> Result<Stamp> {
+    pub fn before_commit(
+        &self,
+        stamp: &Stamp,
+        path: &Path,
+        cancelled: impl FnOnce() -> bool,
+    ) -> Result<bool> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let fallback = if self.backend.watch.is_none() {
+            Some(Stamp::whole_file(stamp.identity.try_clone()?)?)
+        } else {
+            None
+        };
+        #[cfg(unix)]
+        let before = Attributes::read(&stamp.identity)?;
+        let cancel = cancelled();
+        #[cfg(unix)]
+        ensure!(
+            Attributes::read(&stamp.identity)? == before,
+            FileError::ExternalChange
+        );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(original) = fallback {
+            original.check(path, None)?;
+        }
+        self.backend.check_writes()?;
+        ensure!(owns_path(&stamp.identity, path), FileError::ExternalChange);
+        Ok(cancel)
+    }
+
+    pub fn finish(self, stamp: &mut Stamp, path: &Path, failed: bool) -> Result<()> {
         #[cfg(windows)]
         drop(self.backend);
+        // Keep the baseline for the file we actually wrote, even if the
+        // path disappears during confirmation. Retry still checks identity.
+        let file = stamp.identity.try_clone()?;
         let updated = if failed {
-            Stamp::whole_file(open_regular(path)?)?
+            Stamp::whole_file(file)?
         } else {
-            Stamp::read(path)?
+            Stamp::from_file(file)?
         };
-        updated.confirm(&stamp.identity, path)
+        #[cfg(not(windows))]
+        self.backend.check_writes()?;
+        *stamp = updated;
+        stamp.confirm_path(path)
     }
 }
 
 /// Keep the data locked across the stamp check, writable open and close.
 /// redb's default exclusive writer needs no further locks on this backend.
 #[derive(Debug, Clone)]
-pub(super) struct Locked(Arc<FileBackend>);
+pub(super) struct Locked {
+    file: Arc<FileBackend>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    watch: Option<Arc<super::watch::WriteWatch>>,
+}
 
 impl Locked {
     fn acquire(file: File, end: Bound<u64>) -> Result<Self> {
         let backend = FileBackend::new(file);
         ensure!(backend.try_lock_range(Unbounded, end)?, FileError::Busy);
-        Ok(Self(Arc::new(backend)))
+        Ok(Self {
+            file: Arc::new(backend),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            watch: None,
+        })
+    }
+
+    pub(super) fn check_writes(&self) -> Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(watch) = &self.watch {
+            watch.check()?;
+        }
+        Ok(())
+    }
+
+    fn modify(
+        &self,
+        operation: impl FnOnce() -> Result<(), BackendError>,
+    ) -> Result<(), BackendError> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(watch) = &self.watch {
+            return watch.write(operation);
+        }
+        operation()
     }
 }
 
@@ -157,13 +196,13 @@ thread_local! {
 
 impl StorageBackend for Locked {
     fn len(&self) -> Result<u64, BackendError> {
-        self.0.len()
+        self.file.len()
     }
     fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
-        self.0.read(offset, out)
+        self.file.read(offset, out)
     }
     fn set_len(&self, len: u64) -> Result<(), BackendError> {
-        self.0.set_len(len)
+        self.modify(|| self.file.set_len(len))
     }
     fn sync_data(&self) -> Result<(), BackendError> {
         #[cfg(test)]
@@ -171,10 +210,10 @@ impl StorageBackend for Locked {
             on_failure();
             return Err(std::io::Error::other("simulated disk failure").into());
         }
-        self.0.sync_data()
+        self.file.sync_data()
     }
     fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
-        self.0.write(offset, data)
+        self.modify(|| self.file.write(offset, data))
     }
 }
 
@@ -256,7 +295,7 @@ pub(super) fn stage(directory: &Path, previous: Option<&Stamp>) -> Result<(redb:
     // Exclude existing shared-mode handles until the staged database closes.
     ensure!(
         backend
-            .0
+            .file
             .try_lock_range(Included(SHARED_WRITER_BYTE), Included(SHARED_READER_BYTE))?,
         FileError::Busy
     );
@@ -337,10 +376,7 @@ fn replace(
     lock: &WriteLock,
 ) -> Result<()> {
     stamp.recheck(path, &lock.verified)?;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if let Some(watch) = &lock.watch {
-        watch.check()?;
-    }
+    lock.backend.check_writes()?;
     // std also supports replacing an open file on Windows via FileRenameInfoEx.
     std::fs::rename(&temp, path)?;
     temp.disable_cleanup(true);

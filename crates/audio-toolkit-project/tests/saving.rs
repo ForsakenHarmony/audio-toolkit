@@ -112,22 +112,33 @@ fn cancelling_a_save_keeps_the_last_revision_and_allows_retry() {
     let mut project = ProjectData::default();
     let mut file = ProjectFile::new(&path).unwrap();
     let first = project.snapshot();
-    assert_eq!(file.save(&first, || true).outcome, SaveOutcome::Cancelled);
+    let check = |report: SaveReport, snapshot: &ProjectSnapshot| {
+        assert_eq!(report.session, snapshot.session());
+        assert_eq!(report.snapshot, snapshot.id());
+        report.outcome
+    };
+    assert_eq!(
+        check(file.save(&first, || true), &first),
+        SaveOutcome::Cancelled
+    );
     assert!(!path.exists());
-    assert_eq!(file.save(&first, || false).outcome, SaveOutcome::Saved);
+    assert_eq!(
+        check(file.save(&first, || false), &first),
+        SaveOutcome::Saved
+    );
     project.set_sample_rate(96_000).unwrap();
+    let edited = project.snapshot();
 
-    let report = file.save(&project.snapshot(), || true);
+    let report = file.save(&edited, || true);
 
-    assert_eq!(report.outcome, SaveOutcome::Cancelled);
-    assert_eq!(report.snapshot, project.id());
+    assert_eq!(check(report, &edited), SaveOutcome::Cancelled);
     assert_eq!(ProjectFile::open(&path).unwrap().0.id(), first.id());
     assert_eq!(
-        file.save(&project.snapshot(), || false).outcome,
+        check(file.save(&edited, || false), &edited),
         SaveOutcome::Saved
     );
     assert!(matches!(
-        file.save(&first, || false).outcome,
+        check(file.save(&first, || false), &first),
         SaveOutcome::Failed(_)
     ));
     assert_eq!(ProjectFile::open(&path).unwrap().0.id(), project.id());
