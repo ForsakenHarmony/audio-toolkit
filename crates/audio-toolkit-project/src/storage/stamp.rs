@@ -4,25 +4,36 @@ use super::{
 };
 use anyhow::{ensure, Result};
 use redb::{backends::FileBackend, StorageBackend};
-use std::{fs::File, path::Path, time::SystemTime};
+use std::{fs::File, path::Path, sync::Arc, time::SystemTime};
 
 /// Keep the original file open so a replacement cannot reuse its identity.
 pub(super) struct Stamp {
-    pub(super) identity: File,
+    pub(super) identity: Arc<File>,
     attributes: Attributes,
     contents: ContentCheck,
 }
 
 impl Stamp {
     pub(super) fn read(path: &Path) -> Result<Self> {
-        Self::from_file(open_regular(path)?)
+        let file = open_regular(path)?;
+        let backend = FileBackend::new(file.try_clone()?);
+        Self::capture(Arc::new(file), &backend, false)
     }
 
-    pub(super) fn from_file(file: File) -> Result<Self> {
-        let attributes = Attributes::read(&file)?;
-        let contents = ContentCheck::project(&file, attributes.length, attributes.coarse())?;
+    pub(super) fn capture(
+        identity: Arc<File>,
+        backend: &impl StorageBackend,
+        whole_file: bool,
+    ) -> Result<Self> {
+        let attributes = Attributes::read(&identity)?;
+        let contents = ContentCheck::project(
+            &identity,
+            backend,
+            attributes.length,
+            whole_file || attributes.coarse(),
+        )?;
         Ok(Self {
-            identity: file,
+            identity,
             attributes,
             contents,
         })
@@ -31,19 +42,15 @@ impl Stamp {
     /// Save As may replace a non-project file. A failed commit may leave
     /// a database that needs repair. Neither has a trusted redb header.
     pub(super) fn whole_file(file: File) -> Result<Self> {
-        let attributes = Attributes::read(&file)?;
-        let contents = ContentCheck::whole(&file, attributes.length)?;
-        Ok(Self {
-            identity: file,
-            attributes,
-            contents,
-        })
+        let backend = FileBackend::new(file.try_clone()?);
+        Self::capture(Arc::new(file), &backend, true)
     }
 
     pub(super) fn remember_before_repair(&mut self, copy: &File) -> Result<()> {
         // Preserve the original digest on retry, even if the copy changed.
         if !matches!(self.contents, ContentCheck::Whole(_)) {
-            self.contents = ContentCheck::whole(copy, self.attributes.length)?;
+            self.contents =
+                ContentCheck::whole(&FileBackend::new(copy.try_clone()?), self.attributes.length)?;
         }
         Ok(())
     }
@@ -179,26 +186,31 @@ enum ContentCheck {
 }
 
 impl ContentCheck {
-    fn whole(file: &File, length: u64) -> Result<Self> {
-        Ok(Self::Whole(digest(
-            &FileBackend::new(file.try_clone()?),
-            length,
-        )?))
+    fn whole(backend: &impl StorageBackend, length: u64) -> Result<Self> {
+        Ok(Self::Whole(digest(backend, length)?))
     }
 
-    fn project(file: &File, length: u64, coarse: bool) -> Result<Self> {
+    fn project(
+        _file: &File,
+        backend: &impl StorageBackend,
+        length: u64,
+        whole_file: bool,
+    ) -> Result<Self> {
         // Timestamps and the commit slots alone cannot exclude a same-tick
         // write to an existing page. Use a digest without a file watch.
-        if !cfg!(any(target_os = "linux", target_os = "macos")) || coarse || length < HEADER_PAGE {
-            return Self::whole(file, length);
+        if !cfg!(any(target_os = "linux", target_os = "macos"))
+            || whole_file
+            || length < HEADER_PAGE
+        {
+            return Self::whole(backend, length);
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let Ok(watch) = super::watch::WriteWatch::start(file) else {
-            return Self::whole(file, length);
+        let Ok(watch) = super::watch::WriteWatch::start(_file) else {
+            return Self::whole(backend, length);
         };
         // The first page contains both redb v3 commit slots and root checksums.
         Ok(Self::Project {
-            header: digest(&FileBackend::new(file.try_clone()?), HEADER_PAGE)?,
+            header: digest(backend, HEADER_PAGE)?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             watch,
         })
@@ -286,7 +298,8 @@ mod tests {
         let length = 2 * HEADER_PAGE;
         file.as_file().set_len(length).unwrap();
         let mut stamp = Stamp::read(file.path()).unwrap();
-        stamp.contents = ContentCheck::project(file.as_file(), length, coarse).unwrap();
+        let backend = FileBackend::new(file.as_file().try_clone().unwrap());
+        stamp.contents = ContentCheck::project(file.as_file(), &backend, length, coarse).unwrap();
         drop(stamp.lock(file.path()).unwrap());
 
         file.seek(SeekFrom::Start(offset)).unwrap();

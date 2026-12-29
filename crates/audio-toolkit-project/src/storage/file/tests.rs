@@ -307,6 +307,15 @@ fn directory_sync_only_ignores_unsupported_operations() {
 #[cfg(unix)]
 fn descriptor_exhaustion_cleans_up_staging_and_reservations() {
     const CHILD: &str = "AUDIO_TOOLKIT_LIMIT_DESCRIPTORS";
+    fn exhaust_descriptors() -> Vec<File> {
+        let mut handles = Vec::new();
+        while let Ok(handle) = File::open("/dev/null") {
+            assert!(handles.len() < 64, "child descriptor limit was not applied");
+            handles.push(handle);
+        }
+        handles
+    }
+
     if std::env::var_os(CHILD).is_some() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("project");
@@ -314,12 +323,9 @@ fn descriptor_exhaustion_cleans_up_staging_and_reservations() {
         let staged = tempfile::NamedTempFile::new_in(dir.path())
             .unwrap()
             .into_temp_path();
-        let snapshot = ProjectData::default().snapshot();
-        let mut handles = Vec::new();
-        while let Ok(handle) = File::open("/dev/null") {
-            assert!(handles.len() < 64, "child descriptor limit was not applied");
-            handles.push(handle);
-        }
+        let mut project = ProjectData::default();
+        let snapshot = project.snapshot();
+        let mut handles = exhaust_descriptors();
         // Each attempt can create a file but cannot reopen it.
         handles.pop().unwrap();
 
@@ -337,6 +343,26 @@ fn descriptor_exhaustion_cleans_up_staging_and_reservations() {
         assert!(result.is_err());
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
         assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+
+        // A digest-only stamp frees no watch descriptors on refresh.
+        // Run out after the incremental transaction has already opened.
+        file.stamp = Some(Stamp::whole_file(File::open(&path).unwrap()).unwrap());
+        project.set_sample_rate(96_000).unwrap();
+        let current = project.snapshot();
+        let mut held = Vec::new();
+        let report = file.save(&current, || {
+            held = exhaust_descriptors();
+            false
+        });
+        drop(held);
+
+        assert!(matches!(report.outcome, SaveOutcome::Failed(_)));
+        assert_eq!(ProjectFile::open(&path).unwrap().0.id(), current.id());
+        assert!(matches!(
+            file.save(&snapshot, || false).outcome,
+            SaveOutcome::Failed(_)
+        ));
+        assert_eq!(file.save(&current, || false).outcome, SaveOutcome::Saved);
         return;
     }
 

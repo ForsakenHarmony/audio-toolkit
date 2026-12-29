@@ -143,14 +143,13 @@ impl WriteLock {
                 .try_lock_shared_range(Unbounded, Excluded(WRITER_BYTE))?,
             FileError::Busy
         );
-        // Keep the baseline for the file we actually wrote, even if the
-        // path disappears during confirmation. Retry still checks identity.
-        let file = stamp.identity.try_clone()?;
-        let updated = if failed {
-            Stamp::whole_file(file)?
-        } else {
-            Stamp::from_file(file)?
-        };
+        // Use the locked handle for the digest. A new descriptor might
+        // be unavailable after commit, when we need the baseline for retry.
+        #[cfg(windows)]
+        let reader = &self.guard;
+        #[cfg(not(windows))]
+        let reader = &self.backend;
+        let updated = Stamp::capture(stamp.identity.clone(), reader, failed)?;
         #[cfg(windows)]
         updated.verify_digest(expected)?;
         #[cfg(not(windows))]
