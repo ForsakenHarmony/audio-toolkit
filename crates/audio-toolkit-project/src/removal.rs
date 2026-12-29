@@ -1,52 +1,73 @@
-use crate::{
-    MeasurementEntry, MeasurementId, ProjectData, ProjectError, Recording, RecordingId, Source,
-};
-use audio_toolkit_measurement::SweepRecording;
+use crate::{MeasurementEntry, MeasurementId, ProjectData, ProjectError, Recording, RecordingId};
 use std::sync::Arc;
 
-pub struct RemovedSweep {
+pub struct RemovedMeasurement {
     origin: Arc<()>,
     position: usize,
     entry: MeasurementEntry,
-    recording: RecordingId,
-    audio: Arc<SweepRecording>,
+    // Keep a shared reference so measurements can restore their audio in any order.
+    recording: Option<(RecordingId, Recording)>,
 }
 
 impl ProjectData {
-    pub fn is_average_source(&self, id: MeasurementId) -> bool {
-        self.measurements()
-            .any(|m| matches!(&m.source, Source::Average(ids) if ids.contains(&id)))
+    pub fn can_remove_measurement(&self, id: MeasurementId) -> bool {
+        self.removable_measurement(id).is_ok()
     }
 
-    pub fn remove_sweep(&mut self, id: MeasurementId) -> Result<RemovedSweep, ProjectError> {
-        let recording = self.sweep(id)?.recording;
-        if self.is_average_source(id) {
-            return Err(ProjectError::WrongSource);
-        }
-        let audio = self.sweep_audio(id)?.clone();
-        let (position, _, entry) = self.measurements.shift_remove_full(&id).unwrap();
-        if !self
+    fn removable_measurement(&self, id: MeasurementId) -> Result<&MeasurementEntry, ProjectError> {
+        let entry = self.measurement(id)?;
+        if self
             .measurements()
-            .any(|m| matches!(&m.source, Source::Sweep(s) if s.recording == recording))
+            .any(|m| m.source.measurement_ids().contains(&id))
         {
-            self.recordings.remove(&recording);
+            return Err(ProjectError::MeasurementInUse(id));
         }
-        Ok(RemovedSweep {
+        Ok(entry)
+    }
+
+    /// Removes a measurement only when no other measurement depends on it.
+    /// Its recording leaves the project with the last measurement that uses it.
+    pub fn remove_measurement(
+        &mut self,
+        id: MeasurementId,
+    ) -> Result<RemovedMeasurement, ProjectError> {
+        let entry = self.removable_measurement(id)?;
+        let recording = match entry.source.recording_id() {
+            Some(id) => Some((id, self.recording(id)?.clone())),
+            None => None,
+        };
+
+        let (position, _, entry) = self.measurements.shift_remove_full(&id).unwrap();
+        if let Some((id, _)) = recording {
+            if !self
+                .measurements()
+                .any(|m| m.source.recording_id() == Some(id))
+            {
+                self.recordings.remove(&id);
+            }
+        }
+
+        Ok(RemovedMeasurement {
             origin: self.origin.clone(),
             position,
             entry,
             recording,
-            audio,
         })
     }
 
-    pub fn restore_sweep(&mut self, removed: RemovedSweep) -> Result<(), ProjectError> {
+    /// Restore in reverse removal order to recover the original positions and
+    /// ensure that each measurement's direct sources are present.
+    pub fn restore_measurement(&mut self, removed: RemovedMeasurement) -> Result<(), ProjectError> {
         if !Arc::ptr_eq(&removed.origin, &self.origin) {
-            return Err(ProjectError::WrongSource);
+            return Err(ProjectError::WrongProject);
         }
-        self.recordings
-            .entry(removed.recording)
-            .or_insert(Recording::Sweep(removed.audio));
+        for &id in removed.entry.source.measurement_ids() {
+            self.measurement(id)?;
+        }
+
+        if let Some((id, recording)) = removed.recording {
+            self.recordings.entry(id).or_insert(recording);
+        }
         let position = removed.position.min(self.measurements.len());
         self.measurements
             .shift_insert(position, removed.entry.id, removed.entry);

@@ -128,12 +128,17 @@ fn live_roles_use_aligned_device_channels_without_playback() {
     assert_eq!(project.measurements().len(), 1);
 }
 
-#[test]
-fn averages_keep_direct_sources_and_reject_invalid_links() {
-    let mut project = ProjectData::default();
+fn add_live_pair(project: &mut ProjectData) -> (RecordingId, MeasurementId, MeasurementId) {
     let recording = project.add_recording(Recording::Inputs(Arc::new(aligned())));
     let a = project.add_live(recording, 3, 1).unwrap();
     let b = project.add_live(recording, 1, 3).unwrap();
+    (recording, a, b)
+}
+
+#[test]
+fn averages_keep_direct_sources_and_reject_invalid_links() {
+    let mut project = ProjectData::default();
+    let (_, a, b) = add_live_pair(&mut project);
     let pair = project.add_average(vec![a, b]).unwrap();
     let outer = project.add_average(vec![pair, a]).unwrap();
 
@@ -151,24 +156,99 @@ fn averages_keep_direct_sources_and_reject_invalid_links() {
 }
 
 #[test]
+fn either_live_measurement_can_restore_the_shared_recording() {
+    let mut project = ProjectData::default();
+    let audio = Arc::new(aligned());
+    let recording = project.add_recording(Recording::Inputs(audio.clone()));
+    let first = project.add_live(recording, 3, 1).unwrap();
+    let second = project.add_live(recording, 1, 3).unwrap();
+
+    let removed_first = project.remove_measurement(first).unwrap();
+    assert!(project.recording(recording).is_ok());
+    let removed_second = project.remove_measurement(second).unwrap();
+    assert!(!project.can_remove_measurement(first));
+
+    let restore_audio = |project: &mut ProjectData, removed| {
+        assert!(project.recording(recording).is_err());
+        project.restore_measurement(removed).unwrap();
+        let Recording::Inputs(restored) = project.recording(recording).unwrap() else {
+            panic!()
+        };
+        assert!(Arc::ptr_eq(restored, &audio));
+    };
+    restore_audio(&mut project, removed_first);
+    let removed_first = project.remove_measurement(first).unwrap();
+    restore_audio(&mut project, removed_second);
+    project.restore_measurement(removed_first).unwrap();
+
+    assert_eq!(project.recordings().count(), 1);
+    assert_eq!(project.measurements().len(), 2);
+}
+
+#[test]
+fn removing_an_average_releases_its_direct_sources_until_undo() {
+    let mut project = ProjectData::default();
+    let (recording, a, b) = add_live_pair(&mut project);
+    let pair = project.add_average(vec![a, b]).unwrap();
+    let outer = project.add_average(vec![pair, a]).unwrap();
+    project.rename(outer, Some("Weighted".into())).unwrap();
+    project.move_to(outer, 0).unwrap();
+
+    for id in [a, b, pair] {
+        assert!(!project.can_remove_measurement(id));
+        assert_eq!(
+            project.remove_measurement(id).err(),
+            Some(ProjectError::MeasurementInUse(id))
+        );
+    }
+    let removed = project.remove_measurement(outer).unwrap();
+    assert!(project.can_remove_measurement(pair));
+    assert!(!project.can_remove_measurement(a));
+    assert!(project.recording(recording).is_ok());
+
+    project.restore_measurement(removed).unwrap();
+
+    assert!(!project.can_remove_measurement(pair));
+    let restored = project.measurements().next().unwrap();
+    assert_eq!(restored.id, outer);
+    assert_eq!(restored.name.as_deref(), Some("Weighted"));
+    assert!(matches!(&restored.source, Source::Average(ids) if ids == &[pair, a]));
+}
+
+#[test]
+fn restoring_an_average_requires_all_of_its_sources() {
+    let mut project = ProjectData::default();
+    let (_, a, b) = add_live_pair(&mut project);
+    let pair = project.add_average(vec![a, b]).unwrap();
+    let removed = project.remove_measurement(pair).unwrap();
+    project.remove_measurement(b).unwrap();
+
+    let result = project.restore_measurement(removed);
+
+    assert_eq!(result, Err(ProjectError::MissingMeasurement(b)));
+    assert!(project.measurement(pair).is_err());
+    assert!(project.can_remove_measurement(a));
+}
+
+#[test]
 fn deleting_and_restoring_shared_sweeps_preserves_links_without_reusing_ids() {
     let mut project = ProjectData::default();
     let shared = project.add_recording(Recording::Sweep(capture(44_100)));
     let first = project.add_sweep(shared, SweepAnalysis::new(0)).unwrap();
     let second = project.add_sweep(shared, SweepAnalysis::new(1)).unwrap();
     assert!(project.add_average(vec![first, second]).is_err());
-    let saved = project.remove_sweep(first).unwrap();
+    let saved = project.remove_measurement(first).unwrap();
     assert!(project.sweep(first).is_err());
     assert_eq!(project.sweep(second).unwrap().recording, shared);
-    let next = project.remove_sweep(second).unwrap();
+    let next = project.remove_measurement(second).unwrap();
     assert!(project.recording(shared).is_err());
 
     let other = project.add_recording(Recording::Sweep(capture(48_000)));
     assert!(project.add_sweep(shared, SweepAnalysis::new(0)).is_err());
     assert!(project.add_sweep(other, SweepAnalysis::new(2)).is_err());
     let third = project.add_sweep(other, SweepAnalysis::new(1)).unwrap();
-    project.restore_sweep(next).unwrap();
-    project.restore_sweep(saved).unwrap();
+    project.restore_measurement(next).unwrap();
+    project.restore_measurement(saved).unwrap();
 
     assert_eq!(
         project.measurements().map(|m| m.id).collect::<Vec<_>>(),
@@ -186,7 +266,7 @@ fn deleting_and_restoring_shared_sweeps_preserves_links_without_reusing_ids() {
         .finish(project.analysis(second).unwrap().run())
         .unwrap();
     project.add_average(vec![second, first]).unwrap();
-    assert!(project.remove_sweep(first).is_err());
+    assert!(project.remove_measurement(first).is_err());
 }
 
 #[test]
@@ -203,10 +283,13 @@ fn jobs_and_undo_cannot_cross_projects_even_when_the_audio_is_shared() {
     let (mut first, id) = setup();
     let (mut other, target) = setup();
     let outcome = first.analysis(id).unwrap().run();
-    let removed = first.remove_sweep(id).unwrap();
+    let removed = first.remove_measurement(id).unwrap();
 
     assert!(other.finish(outcome).is_err());
-    assert!(other.restore_sweep(removed).is_err());
+    assert_eq!(
+        other.restore_measurement(removed),
+        Err(ProjectError::WrongProject)
+    );
     assert!(matches!(
         other.sweep(target).unwrap().analysis,
         Analysis::Pending
