@@ -166,15 +166,21 @@ fn either_live_measurement_can_restore_the_shared_recording() {
     let removed_first = project.remove_measurement(first).unwrap();
     assert!(project.recording(recording).is_ok());
     let removed_second = project.remove_measurement(second).unwrap();
-    assert!(project.recording(recording).is_err());
     assert!(!project.can_remove_measurement(first));
 
-    project.restore_measurement(removed_first).unwrap();
-    let Recording::Inputs(restored) = project.recording(recording).unwrap() else {
-        panic!()
+    let restore_audio = |project: &mut ProjectData, removed| {
+        assert!(project.recording(recording).is_err());
+        project.restore_measurement(removed).unwrap();
+        let Recording::Inputs(restored) = project.recording(recording).unwrap() else {
+            panic!()
+        };
+        assert!(Arc::ptr_eq(restored, &audio));
     };
-    assert!(Arc::ptr_eq(restored, &audio));
-    project.restore_measurement(removed_second).unwrap();
+    restore_audio(&mut project, removed_first);
+    let removed_first = project.remove_measurement(first).unwrap();
+    restore_audio(&mut project, removed_second);
+    project.restore_measurement(removed_first).unwrap();
+
     assert_eq!(project.recordings().count(), 1);
     assert_eq!(project.measurements().len(), 2);
 }
