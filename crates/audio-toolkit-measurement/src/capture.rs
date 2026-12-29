@@ -29,7 +29,7 @@ pub enum CaptureError<E> {
     #[error(
         "recording tail of {tail} frames cannot cover the minimum round trip of {minimum} frames"
     )]
-    TailTooShort { tail: usize, minimum: usize },
+    TailTooShort { tail: u64, minimum: u64 },
     #[error("recording would exceed 128 MiB of sample data")]
     RecordingTooLarge,
     #[error("received {actual} frames in a block of {expected}")]
@@ -115,7 +115,7 @@ impl SweepCapture {
         info.validate_rate(settings.stream.rate_hz)?;
         info.validate_channels(required)?;
 
-        let tail = sweep.tail_frames();
+        let tail = sweep.tail_frames() as u64;
         if let Some(minimum) = info.minimum_round_trip_frames.filter(|&n| n > tail) {
             return Err(CaptureError::TailTooShort { tail, minimum });
         }

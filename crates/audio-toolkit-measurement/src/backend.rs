@@ -22,7 +22,7 @@ pub struct DuplexInfo {
     pub output: StreamInfo,
     /// Lower bound on the delay added by the backend and devices, including
     /// any output prefill. Excludes propagation through the system under test.
-    pub minimum_round_trip_frames: Option<usize>,
+    pub minimum_round_trip_frames: Option<u64>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]

@@ -201,6 +201,41 @@ fn offline_copy_keeps_mixed_rates_shared_samples_and_all_analysis_states() {
 }
 
 #[test]
+fn round_trip_delay_exceeding_32_bits_survives_offline_analysis_and_save_as() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original");
+    let copy = dir.path().join("copy");
+    let mut project = ProjectData::default();
+    let recording = capture(&mut project, 1_000);
+    let id = project.add_sweep(recording, SweepAnalysis::new(0)).unwrap();
+    let mut file = ProjectFile::new(&original).unwrap();
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    drop(file);
+    let delay = u64::from(u32::MAX) + 1;
+    support::edit_manifest(&original, |manifest| {
+        manifest["recordings"][0]["acquisition"]["Sweep"]["streams"]["minimum_round_trip_frames"] =
+            serde_json::json!(delay);
+    });
+
+    let (mut project, _) = ProjectFile::open(&original).unwrap();
+    project.finish(project.analysis(id).unwrap().run()).unwrap();
+    let mut destination = ProjectFile::new(&copy).unwrap();
+    let report = destination.save(&project.snapshot(), || false);
+
+    assert_eq!(report.outcome, SaveOutcome::Saved);
+    let (reopened, _) = ProjectFile::open(&copy).unwrap();
+    let streams = reopened.sweep_audio(id).unwrap().streams();
+    assert_eq!(streams.minimum_round_trip_frames, Some(delay));
+    assert!(matches!(
+        reopened.sweep(id).unwrap().analysis,
+        Analysis::Failed(AnalysisError::Truncated)
+    ));
+}
+
+#[test]
 fn rejects_a_result_redirected_to_a_different_recording_rate() {
     let mut project = ProjectData::default();
     let original = capture(&mut project, 44_100);

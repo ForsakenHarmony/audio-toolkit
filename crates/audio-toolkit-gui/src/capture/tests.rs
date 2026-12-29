@@ -216,7 +216,7 @@ fn with_fault(audio: Arc<SweepRecording>, fault: AnalysisError) -> Arc<SweepReco
     };
     match fault {
         AnalysisError::Truncated => {
-            streams.minimum_round_trip_frames = Some(playback.sweep.tail_frames() + 1)
+            streams.minimum_round_trip_frames = Some(playback.sweep.tail_frames() as u64 + 1)
         }
         AnalysisError::NonFinite => response.samples[0] = f32::NAN,
         AnalysisError::NonFinitePlayback => playback.samples[0] = f32::NAN,

@@ -28,7 +28,7 @@ pub enum FakeInput {
     FullScaleAtFrame(usize),
     I16Max,
     I32BelowMax,
-    MinimumRoundTrip(usize),
+    MinimumRoundTrip(u64),
     SetupFailure,
     StreamFailure,
     FailNextBlock,

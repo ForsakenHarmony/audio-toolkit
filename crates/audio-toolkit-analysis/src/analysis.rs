@@ -175,7 +175,7 @@ impl SweepAnalysis {
             .find(|(_, input)| input.channel.index == self.response_input_index)
             .ok_or(AnalysisError::MissingInput(self.response_input_index))?;
 
-        let tail_frames = sweep.tail_frames();
+        let tail_frames = sweep.tail_frames() as u64;
         let minimum = source.streams().minimum_round_trip_frames;
         if input.truncated || minimum.is_some_and(|frames| frames > tail_frames) {
             return Err(AnalysisError::Truncated);

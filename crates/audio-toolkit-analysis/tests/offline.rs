@@ -30,7 +30,7 @@ fn recording_parts(
             first_sample_time: Some(Duration::from_millis(8002)),
             ..stream
         },
-        minimum_round_trip_frames,
+        minimum_round_trip_frames: minimum_round_trip_frames.map(|frames| frames as u64),
     };
 
     let settings = SweepSettings {
