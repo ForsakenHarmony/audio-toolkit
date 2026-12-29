@@ -3,6 +3,7 @@ mod folders;
 mod hardware;
 mod history;
 mod report;
+mod routing;
 mod setup;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,7 @@ use std::sync::Arc;
 pub use fake::{on_fake_stream_close, FakeInput};
 pub use folders::{FolderId, Row};
 pub use report::Report;
+pub use routing::unique_host;
 pub use setup::{Devices, Hardware, Setup};
 
 pub enum Job {
@@ -117,6 +119,12 @@ pub struct SweepRow {
     pub hidden: bool,
 }
 
+impl SweepRow {
+    fn project_position(&self, data: &ProjectData) -> usize {
+        data.measurement_position(MeasurementId(self.id)).unwrap()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct SweepItem<'a> {
     row: &'a SweepRow,
@@ -192,6 +200,33 @@ enum State {
 }
 
 impl Project {
+    pub fn from_data(data: ProjectData) -> Self {
+        let mut project = Self::default();
+        for entry in data.measurements() {
+            if matches!(entry.source, audio_toolkit_project::Source::Sweep(_)) {
+                project.add_sweep_row(entry.id.0);
+            }
+        }
+        project.data = data;
+        project
+    }
+
+    fn add_sweep_row(&mut self, index: usize) {
+        // Every sweep has a visible swatch, including failed analyses.
+        let color = audio_toolkit_theme::palette::distinct_color(
+            self.sweeps
+                .iter()
+                .map(|item| (item.color, true))
+                .chain(self.deleted_colors()),
+        );
+        self.sweeps.push(SweepRow {
+            id: index,
+            folder: FolderId::DEFAULT,
+            color,
+            hidden: false,
+        });
+    }
+
     pub fn is_empty(&self) -> bool {
         self.sweeps.is_empty() && self.folders().len() == 1
     }
@@ -201,7 +236,14 @@ impl Project {
     }
 
     fn position(&self, id: usize) -> Option<usize> {
-        self.sweeps.binary_search_by_key(&id, |item| item.id).ok()
+        // Sweep rows follow project order, skipping other measurement types.
+        let position = self.data.measurement_position(MeasurementId(id))?;
+        if self.sweeps.get(position).is_some_and(|row| row.id == id) {
+            return Some(position);
+        }
+        self.sweeps
+            .binary_search_by_key(&position, |row| row.project_position(&self.data))
+            .ok()
     }
 
     pub fn details(&self, id: usize) -> Result<&MeasurementDetails, ProjectError> {
@@ -370,6 +412,27 @@ impl Project {
         self.confirmed_pipewire = route.map(|route| (self.setup, route));
     }
 
+    pub fn routing(&self) -> Option<&audio_toolkit_project::AudioRouting> {
+        self.data.routing.as_ref()
+    }
+
+    pub fn set_routing(&mut self, routing: audio_toolkit_project::AudioRouting) {
+        self.data.routing = Some(routing);
+    }
+
+    pub fn clear_routed_devices(&mut self) {
+        if let Some(saved) = &mut self.data.routing {
+            saved.input = None;
+            saved.output = None;
+        }
+    }
+
+    pub fn set_project_rate(&mut self, rate_hz: u32) {
+        if let Some(saved) = &mut self.data.routing {
+            saved.rate_hz = rate_hz;
+        }
+    }
+
     pub fn setup(&self) -> Setup {
         self.setup
     }
@@ -393,7 +456,7 @@ impl Project {
     }
 
     pub fn start(&mut self, hosts: &[Host]) -> Option<Job> {
-        if self.busy() {
+        if self.busy() || !self.setup.supported_rate() {
             return None;
         }
         let (control, job) = match self.setup.devices {
@@ -456,19 +519,7 @@ impl Project {
                     .add_sweep(source, settings)
                     .expect("captured input");
                 let index = id.0;
-                // Every sweep has a visible swatch, including failed analyses.
-                let color = audio_toolkit_theme::palette::distinct_color(
-                    self.sweeps
-                        .iter()
-                        .map(|item| (item.color, true))
-                        .chain(self.deleted_colors()),
-                );
-                self.sweeps.push(SweepRow {
-                    id: index,
-                    folder: FolderId::DEFAULT,
-                    color,
-                    hidden: false,
-                });
+                self.add_sweep_row(index);
                 self.select_many(index, vec![index]);
                 self.state = State::Analyzing;
                 Some(self.data.analysis(id).unwrap())

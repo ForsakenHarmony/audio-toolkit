@@ -10,7 +10,7 @@ fn sweep_starts_empty_and_routes_the_selected_path_into_both_traces() {
 
     project.setup.input = 1;
     project.setup.output = 1;
-    project.setup.rate = 1;
+    project.setup.rate_hz = 44_100;
     project.setup.sweep.peak_dbfs = -6.;
 
     let job = project.start(&[]).unwrap();
@@ -118,7 +118,7 @@ fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
     project.analyzed(analysis.run());
     let measurement = project.measurement().unwrap().clone();
 
-    project.setup.rate = 1;
+    project.setup.rate_hz = 44_100;
     let second = project.start(&[]).unwrap().run(|_| {});
 
     let analysis = project.captured(second).unwrap();
@@ -140,7 +140,7 @@ fn selecting_a_sweep_restores_the_original_result_after_a_rate_change() {
         project.selected().unwrap().recording.config().rate_hz,
         48_000
     );
-    assert_eq!(project.setup.rate_hz(), 44_100);
+    assert_eq!(project.setup.rate_hz, 44_100);
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn moving_and_renaming_sweeps_preserves_both_rates_and_retry_sources() {
     let original = p.selected().unwrap().recording.clone();
     p.analyzed(analysis.run());
     let measurement = p.measurement().unwrap().clone();
-    p.edit_setup(|s| s.rate = 1);
+    p.edit_setup(|s| s.rate_hz = 44_100);
     let failed = p.capture_with_analysis_failure();
     let color = p.selected().unwrap().color;
 

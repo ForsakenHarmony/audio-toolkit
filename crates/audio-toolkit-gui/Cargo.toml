@@ -24,6 +24,8 @@ futures-util = "0.3"
 gpui.workspace = true
 jiff = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
+dirs = "5"
+serde_json = "1"
 
 [dev-dependencies]
 gpui_platform = { workspace = true, features = ["test-support"] }

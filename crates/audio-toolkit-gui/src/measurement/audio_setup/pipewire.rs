@@ -22,17 +22,24 @@ impl MeasurementWorkspace {
             Ok(route) => route,
             Err(error) => return group.child(Self::route_warning(error, "setup-route-error")),
         };
+        if self.audio.routing_pending() {
+            return group;
+        }
         let group = group
             .child(format!(
                 "Use Pro Audio. Set graph and interface to {}.",
-                Setup::RATES[setup.rate].0
+                Setup::rate_label(setup.rate_hz)
             ))
-            .child(format!(
-                "Out {} → In {} · {:.0} dBFS",
-                setup.output + 1,
-                setup.input + 1,
-                setup.sweep.peak_dbfs
-            ));
+            .child(
+                div()
+                    .debug_selector(|| "pipewire-channels".into())
+                    .child(format!(
+                        "Out {} → In {} · {:.0} dBFS",
+                        setup.output + 1,
+                        setup.input + 1,
+                        setup.sweep.peak_dbfs
+                    )),
+            );
         if self.project.busy() || self.audio.pending.is_some() {
             return group;
         }
@@ -42,6 +49,9 @@ impl MeasurementWorkspace {
             {
                 this.project
                     .confirm_pipewire((!confirmed).then(|| route.clone()));
+                if !confirmed {
+                    this.remember_route(cx);
+                }
                 cx.notify();
             }
         });

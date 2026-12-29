@@ -27,13 +27,25 @@ impl Hardware {
     }
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Setup {
     pub devices: Devices,
     pub input: u16,
     pub output: u16,
-    pub rate: usize,
+    pub rate_hz: u32,
     pub sweep: SweepSettings,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            devices: Devices::default(),
+            input: 0,
+            output: 0,
+            rate_hz: 48_000,
+            sweep: SweepSettings::default(),
+        }
+    }
 }
 
 impl Setup {
@@ -69,19 +81,23 @@ impl Setup {
         same_device && self.input == other.input
     }
 
-    pub fn rate_hz(self) -> u32 {
-        Self::RATES[self.rate].1
+    pub fn supported_rate(self) -> bool {
+        Self::rate_index(self.rate_hz).is_some()
     }
 
-    pub fn stimulus(self) -> audio_toolkit_measurement::Sweep {
-        self.sweep
-            .generator(self.rate_hz())
-            .expect("valid panel settings")
-            .sweep()
+    pub fn rate_label(rate_hz: u32) -> String {
+        Self::rate_index(rate_hz)
+            .map(|index| Self::RATES[index].0.to_owned())
+            .unwrap_or_else(|| format!("{rate_hz} Hz"))
     }
 
-    pub fn duration_seconds(self) -> f32 {
-        let signal = self.stimulus();
-        signal.frames() as f32 / signal.rate_hz() as f32
+    pub fn stimulus(self) -> Option<audio_toolkit_measurement::Sweep> {
+        Self::rate_index(self.rate_hz)?;
+        Some(self.sweep.generator(self.rate_hz).ok()?.sweep())
+    }
+
+    pub fn duration_seconds(self) -> Option<f32> {
+        let signal = self.stimulus()?;
+        Some(signal.frames() as f32 / signal.rate_hz() as f32)
     }
 }

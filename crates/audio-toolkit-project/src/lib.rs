@@ -63,8 +63,28 @@ pub struct MeasurementEntry {
     pub details: MeasurementDetails,
 }
 
+/// The project rate and host remain meaningful before either device is selected.
+/// Opening a project does not activate this route.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AudioRouting {
+    pub host: String,
+    pub rate_hz: u32,
+    pub input: Option<RoutedChannel>,
+    pub output: Option<RoutedChannel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RoutedChannel {
+    /// A host-specific identifier. Some hosts reuse IDs after a reconnect.
+    pub device_id: String,
+    pub device_name: String,
+    /// Zero-based index within the device stream.
+    pub channel: u16,
+}
+
 #[derive(Default, Debug)]
 pub struct ProjectData {
+    pub routing: Option<AudioRouting>,
     recordings: BTreeMap<RecordingId, RecordingEntry>,
     measurements: IndexMap<MeasurementId, MeasurementEntry>,
     // Jobs and undo handles may outlive their project. Local IDs alone cannot identify it.
@@ -188,6 +208,10 @@ impl ProjectData {
         self.measurements.values()
     }
 
+    pub fn measurement_position(&self, id: MeasurementId) -> Option<usize> {
+        self.measurements.get_index_of(&id)
+    }
+
     pub fn measurement(&self, id: MeasurementId) -> Result<&MeasurementEntry, ProjectError> {
         self.measurements
             .get(&id)
@@ -238,8 +262,7 @@ impl ProjectData {
 
     pub fn move_to(&mut self, id: MeasurementId, position: usize) -> Result<(), ProjectError> {
         let old = self
-            .measurements
-            .get_index_of(&id)
+            .measurement_position(id)
             .ok_or(ProjectError::MissingMeasurement(id))?;
         if position >= self.measurements.len() {
             return Err(ProjectError::InvalidPosition);

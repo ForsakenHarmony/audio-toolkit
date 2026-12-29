@@ -595,3 +595,51 @@ fn retry_stays_in_the_center_group_when_another_project_uses_audio() {
     let retry = first.debug_bounds("retry-analysis").unwrap();
     assert!((owner.left() + retry.right() - size.width).abs() <= px(1.));
 }
+
+#[test]
+fn new_window_uses_the_last_valid_route_even_after_an_unsupported_edit() {
+    let (cx, original, mut first) = setup();
+    devices::select_hardware(&cx, &mut first);
+    devices::select_test_cable(&mut first);
+    select_project_rate(&cx, &mut first, "project-rate-option-3");
+
+    cx.read(|cx| {
+        let saved = original.read(cx).unwrap().project.routing().unwrap();
+        assert_eq!(saved.host, "CoreAudio");
+        assert_eq!(saved.rate_hz, 96_000);
+    });
+    let mut second = second_window(&cx, &mut first);
+    assert!(second.debug_bounds("stop-sweep").is_none());
+    click(&mut second, "capture-sweep");
+    finish_capture(&cx);
+
+    assert!(second.debug_bounds("44,100 Hz").is_some());
+    assert!(second.debug_bounds("Output 3 → Input 2").is_some());
+    assert!(second.debug_bounds("shortcut-C").is_none());
+    assert!(first.debug_bounds("sweep-1").is_none());
+}
+
+#[test]
+fn new_window_inherits_fake_device_rate_and_channels_without_a_capture() {
+    let (cx, _, mut first) = setup();
+    click(&mut first, "audio-device");
+    for id in [
+        "device",
+        "device-option-1",
+        "project-rate",
+        "project-rate-option-1",
+    ] {
+        click(&mut first, id);
+    }
+    first.simulate_keystrokes("escape");
+    click(&mut first, "output");
+    click(&mut first, "output-option-1");
+
+    let mut second = second_window(&cx, &mut first);
+    click(&mut second, "capture-sweep");
+    finish_capture(&cx);
+
+    assert!(second.debug_bounds("44,100 Hz").is_some());
+    assert!(second.debug_bounds("Output 2 → Input 1").is_some());
+    assert!(second.debug_bounds("shortcut-C").is_some());
+}

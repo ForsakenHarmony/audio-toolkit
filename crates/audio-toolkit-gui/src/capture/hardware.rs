@@ -20,6 +20,9 @@ impl Setup {
         let super::Devices::Hardware(devices) = self.devices else {
             return Err(RouteError::Device("Hardware"));
         };
+        if !self.supported_rate() {
+            return Err(RouteError::Rate("Audio Toolkit", self.rate_hz));
+        }
         let host = hosts.get(devices.host).ok_or(RouteError::Device("Host"))?;
         let device = |index: Option<usize>, direction| {
             index
@@ -31,7 +34,7 @@ impl Setup {
         let route = host.route(
             &input.id,
             &output.id,
-            self.rate_hz(),
+            self.rate_hz,
             RequiredChannels {
                 highest_input: self.input,
                 highest_output: self.output,

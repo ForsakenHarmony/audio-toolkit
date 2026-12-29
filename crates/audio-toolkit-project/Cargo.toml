@@ -13,3 +13,4 @@ audio-toolkit-analysis.workspace = true
 audio-toolkit-measurement.workspace = true
 thiserror = "2"
 indexmap = "2"
+serde = { version = "1", features = ["derive"] }

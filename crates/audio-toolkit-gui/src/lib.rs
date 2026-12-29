@@ -1,4 +1,5 @@
-//! Measurement starts with an empty, unsaved project and fake audio.
+//! Measurement starts with an empty, unsaved project and the last valid audio setup.
+mod audio_defaults;
 mod capture;
 mod measurement;
 
@@ -56,6 +57,7 @@ pub fn open_main_window(cx: &mut App) {
     #[cfg(target_os = "linux")]
     audio_toolkit_ui::install_alerts(cx);
     init(cx);
+    audio_defaults::load(cx);
     shell::init_workspace(cx, vec![MenuItem::action("New Window", NewWindow)]);
     shell::open_window(cx, MeasurementWorkspace::new);
 }

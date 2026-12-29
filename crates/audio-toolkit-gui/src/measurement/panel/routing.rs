@@ -34,6 +34,16 @@ impl MeasurementWorkspace {
             .debug_selector(|| "capture-routing".into())
             .gap(ui(form.gap))
             .child(field("Device", shortcut));
+        if let Some(message) = self.audio.routing_prompt() {
+            return group.child(div().whitespace_normal().child(message));
+        }
+        if !setup.supported_rate() {
+            return group.child(
+                div()
+                    .whitespace_normal()
+                    .child("Choose a supported project rate in Audio setup."),
+            );
+        }
         let (inputs, outputs, status) = match setup.devices {
             Devices::Fake(_) => (
                 Setup::INPUTS.len() as u16,
@@ -46,7 +56,7 @@ impl MeasurementWorkspace {
                 };
                 let input = d.input.map(|i| &host.devices[i]);
                 let output = d.output.map(|i| &host.devices[i]);
-                let rate = setup.rate_hz();
+                let rate = setup.rate_hz;
                 let status = match (input, output) {
                     _ if super::super::AudioAccess::scanning_hardware(setup, cx) => {
                         Some(div().child("Scanning audio devices…"))

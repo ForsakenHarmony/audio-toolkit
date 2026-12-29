@@ -43,6 +43,14 @@ pub(crate) struct MeasurementWorkspace {
 
 impl MeasurementWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::from_project(window, cx, audio_toolkit_project::ProjectData::default())
+    }
+
+    pub fn from_project(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        data: audio_toolkit_project::ProjectData,
+    ) -> Self {
         crate::init(cx);
         let id = cx.entity_id();
         let windows = cx.global_mut::<crate::ProjectWindows>();
@@ -63,8 +71,8 @@ impl MeasurementWorkspace {
         window.set_window_title(&workspace.title());
         let focus = shell::workspace_focus(window, cx);
 
-        let project = Project::default();
-        Self {
+        let project = Project::from_data(data);
+        let mut view = Self {
             focus,
             close: shell::CloseHandler::new(window, cx, Self::should_close),
             closing: None,
@@ -81,7 +89,9 @@ impl MeasurementWorkspace {
             drag: None,
             cursor_hz: 1600.,
             pinned: true,
-        }
+        };
+        view.initialize_routing(cx);
+        view
     }
 
     fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -137,6 +147,9 @@ impl MeasurementWorkspace {
     }
 
     fn capture(&mut self, cx: &mut Context<Self>) {
+        if self.audio.routing_pending() {
+            return;
+        }
         let Some(job) = AudioAccess::start(self.project.setup(), cx, || {
             self.project.start(&self.audio.hosts)
         }) else {

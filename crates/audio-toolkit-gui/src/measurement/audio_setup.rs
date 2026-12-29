@@ -1,5 +1,7 @@
 mod capabilities;
+mod defaults;
 mod pipewire;
+mod restore;
 mod routing;
 #[cfg(test)]
 mod tests;
@@ -21,6 +23,7 @@ use tests::discover;
 pub(super) struct Discovery {
     pub(super) hosts: Vec<Host>,
     result: ScanResult,
+    restore: Restore,
     pending: Option<PendingScan>,
     pub(super) menu: Option<OpenDropdown>,
 }
@@ -38,7 +41,46 @@ struct PendingScan {
     progress_delay: Option<Task<()>>,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Restore {
+    #[default]
+    Active,
+    MatchDefault {
+        saved_rate_hz: u32,
+    },
+    Suggest {
+        saved_rate_hz: u32,
+        chose_device: bool,
+    },
+}
+
+impl Restore {
+    fn saved_rate_hz(&self) -> Option<u32> {
+        match *self {
+            Self::Active => None,
+            Self::MatchDefault { saved_rate_hz } | Self::Suggest { saved_rate_hz, .. } => {
+                Some(saved_rate_hz)
+            }
+        }
+    }
+}
+
 impl Discovery {
+    pub(super) fn routing_pending(&self) -> bool {
+        self.restore != Restore::Active
+    }
+
+    pub(super) fn routing_prompt(&self) -> Option<&'static str> {
+        match self.restore {
+            Restore::Active => None,
+            Restore::MatchDefault { .. } if matches!(self.result, ScanResult::Deferred) => {
+                Some("Waiting to scan audio devices…")
+            }
+            Restore::MatchDefault { .. } => Some("Scanning audio devices…"),
+            Restore::Suggest { .. } => Some("Review saved routing in Audio setup."),
+        }
+    }
+
     fn close_hardware_picker(&mut self) {
         self.menu
             .take_if(|menu| !matches!(menu.id(), "project-rate" | "device"));
@@ -73,13 +115,13 @@ impl MeasurementWorkspace {
     pub(super) fn device_summary(&self) -> SharedString {
         let setup = self.project.setup();
         let name = match setup.devices {
-            Devices::Fake(_) => "Fake audio",
+            Devices::Fake(_) => Setup::FAKE_HOST,
             Devices::Hardware(d) if d.input != d.output => {
                 self.hardware_host(d).map_or("Hardware", |host| &host.name)
             }
             Devices::Hardware(_) => self.device_name(),
         };
-        format!("{name} · {}", Setup::RATES[setup.rate].0).into()
+        format!("{name} · {}", Setup::rate_label(setup.rate_hz)).into()
     }
 
     pub(super) fn audio_access_changed(&mut self, cx: &mut Context<Self>) {
@@ -139,7 +181,15 @@ impl MeasurementWorkspace {
                     let hosts = result.as_deref().unwrap_or_default();
                     let host = this
                         .hardware_host(devices)
-                        .and_then(|old| hosts.iter().position(|h| h.name == old.name))
+                        .map(|host| &host.name)
+                        .or_else(|| {
+                            // Manual setup may have started before the first scan.
+                            this.project
+                                .routing()
+                                .filter(|_| !this.audio.routing_pending())
+                                .map(|route| &route.host)
+                        })
+                        .and_then(|name| crate::capture::unique_host(name, hosts))
                         .unwrap_or(hosts.len());
                     this.project.edit_setup(|setup| {
                         setup.select_devices(Devices::Hardware(Hardware {
@@ -162,6 +212,7 @@ impl MeasurementWorkspace {
                         ScanResult::Failed(format!("Could not scan audio devices: {error}"))
                     }
                 };
+                this.match_routing(cx);
                 cx.notify();
             });
         })
@@ -179,7 +230,7 @@ impl MeasurementWorkspace {
         options: &[&str],
         selected: usize,
         cx: &Context<Self>,
-        choose: impl Fn(&mut Setup, &[Host], usize) + Copy + 'static,
+        choose: impl Fn(&mut Setup, &mut Discovery, usize) + Copy + 'static,
     ) -> Div {
         let dropdown = Dropdown::new(id, label, options, selected)
             .in_popup(audio_toolkit_shell::title_menu::DROPDOWN_PRIORITY);
@@ -193,9 +244,8 @@ impl MeasurementWorkspace {
                 self.audio.menu.as_ref(),
                 cx,
                 |this, menu| this.audio.menu = menu,
-                move |this, index, _| {
-                    this.project
-                        .edit_setup(|setup| choose(setup, &this.audio.hosts, index))
+                move |this, index, cx| {
+                    this.edit_audio_setup(cx, |setup, audio| choose(setup, audio, index));
                 },
             ),
         )
@@ -229,8 +279,11 @@ impl MeasurementWorkspace {
             .when(matches!(setup.devices, Devices::Hardware(_)), |panel| {
                 panel.min_w(ui(320.))
             });
+        if let Restore::Suggest { saved_rate_hz, .. } = self.audio.restore {
+            panel = panel.child(self.saved_routing(saved_rate_hz, form, cx));
+        }
         let hosts = &self.audio.hosts;
-        let mut names = vec!["Fake audio"];
+        let mut names = vec![Setup::FAKE_HOST];
         names.extend(hosts.iter().map(|h| h.name.as_str()));
         let current = match setup.devices {
             Devices::Fake(_) => 0,
@@ -240,6 +293,13 @@ impl MeasurementWorkspace {
                 names.len() - 1
             }
         };
+        let mut rates = Setup::RATES.map(|(name, _)| name).to_vec();
+        let unavailable;
+        let rate_index = Setup::rate_index(setup.rate_hz).unwrap_or(rates.len());
+        if !setup.supported_rate() {
+            unavailable = format!("{} · Unsupported", Setup::rate_label(setup.rate_hz));
+            rates.push(&unavailable);
+        }
         let mut settings = form
             .group()
             .gap(ui(form.gap))
@@ -266,10 +326,14 @@ impl MeasurementWorkspace {
             .child(self.picker(
                 "project-rate",
                 "Project rate",
-                &Setup::RATES.map(|(name, _)| name),
-                setup.rate,
+                &rates,
+                rate_index,
                 cx,
-                |setup, _, index| setup.rate = index,
+                |setup, _, index| {
+                    if let Some(&(_, hz)) = Setup::RATES.get(index) {
+                        setup.rate_hz = hz;
+                    }
+                },
             ));
         if let Devices::Fake(index) = setup.devices {
             settings = settings.child(self.picker(
@@ -278,7 +342,14 @@ impl MeasurementWorkspace {
                 &Setup::DEVICES.map(|(name, _)| name),
                 index,
                 cx,
-                |setup, _, i| setup.select_devices(Devices::Fake(i)),
+                |setup, audio, i| {
+                    // Selecting the fallback for an unknown device confirms it
+                    // even when the displayed index stays the same.
+                    if let Restore::Suggest { chose_device, .. } = &mut audio.restore {
+                        *chose_device = true;
+                    }
+                    setup.select_devices(Devices::Fake(i));
+                },
             ));
         }
         panel = panel.child(settings);

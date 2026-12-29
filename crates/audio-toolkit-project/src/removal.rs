@@ -12,12 +12,14 @@ pub struct RemovedSweep {
 }
 
 impl ProjectData {
+    pub fn is_average_source(&self, id: MeasurementId) -> bool {
+        self.measurements()
+            .any(|m| matches!(&m.source, Source::Average(ids) if ids.contains(&id)))
+    }
+
     pub fn remove_sweep(&mut self, id: MeasurementId) -> Result<RemovedSweep, ProjectError> {
         let recording = self.sweep(id)?.recording;
-        if self
-            .measurements()
-            .any(|m| matches!(&m.source, Source::Average(ids) if ids.contains(&id)))
-        {
+        if self.is_average_source(id) {
             return Err(ProjectError::WrongSource);
         }
         let audio = self.recording_entry(recording)?.clone();

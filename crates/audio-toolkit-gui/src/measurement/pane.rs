@@ -173,10 +173,10 @@ impl Host for MeasurementWorkspace {
     ) -> Div {
         match tile.pane {
             View::Capture if rect.w <= header::COMPACT_WIDTH => head.child(div().flex_1()),
-            View::Capture => head.child(header::badge(format!(
-                "{:.3} s",
-                self.project.setup().duration_seconds()
-            ))),
+            View::Capture => head
+                .when_some(self.project.setup().duration_seconds(), |head, duration| {
+                    head.child(header::badge(format!("{duration:.3} s")))
+                }),
             View::Project => head.child(header::badge(match self.project.sweeps().len() {
                 1 => "1 sweep".to_owned(),
                 count => format!("{count} sweeps"),
