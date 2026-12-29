@@ -630,10 +630,12 @@ dependencies = [
  "audio-toolkit-theme",
  "audio-toolkit-tiling",
  "audio-toolkit-ui",
+ "dirs",
  "futures-channel",
  "futures-util",
  "gpui-fast",
  "gpui-fast-platform",
+ "serde_json",
  "tempfile",
 ]
 
@@ -661,6 +663,7 @@ dependencies = [
  "audio-toolkit-analysis",
  "audio-toolkit-measurement",
  "indexmap",
+ "serde",
  "thiserror 2.0.21",
 ]
 

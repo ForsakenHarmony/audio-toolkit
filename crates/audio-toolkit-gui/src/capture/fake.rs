@@ -19,6 +19,7 @@ use audio_toolkit_measurement::{
 use super::Setup;
 
 impl Setup {
+    pub const FAKE_HOST: &str = "Fake audio";
     pub const DELAY_MS: u32 = 10;
     pub const INPUTS: &[&str] = &["Input 1", "Input 2"];
     pub const OUTPUTS: &[&str] = &["Output 1", "Output 2"];
@@ -32,10 +33,10 @@ impl Setup {
         };
         SweepCaptureSettings {
             stream: DuplexConfig {
-                host: "Fake audio".into(),
+                host: Self::FAKE_HOST.into(),
                 input_device: device.into(),
                 output_device: device.into(),
-                rate_hz: self.rate_hz(),
+                rate_hz: self.rate_hz,
             },
             inputs: vec![channel(Self::INPUTS, self.input)],
             output: channel(Self::OUTPUTS, self.output),
@@ -49,7 +50,7 @@ impl Setup {
         };
         let context = super::report::route_summary(
             Self::DEVICES[index].0,
-            self.rate_hz(),
+            self.rate_hz,
             self.output,
             self.input,
         );

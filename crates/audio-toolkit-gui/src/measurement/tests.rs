@@ -4,6 +4,7 @@ mod folders;
 mod history;
 mod levels;
 mod recovery;
+mod restore;
 mod visibility;
 mod windows;
 

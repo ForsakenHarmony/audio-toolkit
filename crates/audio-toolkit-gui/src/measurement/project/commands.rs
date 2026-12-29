@@ -93,12 +93,14 @@ impl MeasurementWorkspace {
                 if one {
                     items.push(rename(row));
                 }
-                let label = if one { "Delete sweep" } else { "Delete sweeps" };
-                items.push(
-                    MenuItem::new(label, Delete)
-                        .shortcut("Delete")
-                        .separator_before(),
-                );
+                if self.project.can_delete_selection() {
+                    let label = if one { "Delete sweep" } else { "Delete sweeps" };
+                    items.push(
+                        MenuItem::new(label, Delete)
+                            .shortcut("Delete")
+                            .separator_before(),
+                    );
+                }
             }
             _ => {
                 items.push(MenuItem::new("New folder…", New));
