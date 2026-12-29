@@ -9,6 +9,13 @@ fn swap_during_digest(replacement: PathBuf, path: PathBuf) {
     })));
 }
 
+// Skip the initial digest of the staged project.
+fn during_destination_digest(edit: impl FnOnce() + 'static) {
+    DURING_VERIFY.set(Some(Box::new(move || {
+        DURING_DIGEST.set(Some(Box::new(edit)))
+    })));
+}
+
 fn committed_stage(directory: &Path, previous: &Stamp) -> (Stage, crate::SnapshotId) {
     let (db, staged) = stage(directory, Some(previous)).unwrap();
     let project = ProjectData::default();
@@ -32,7 +39,10 @@ fn save_as_respects_restricted_permissions_during_verification() {
         std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o600)).unwrap();
     })));
 
-    publish(staged, &path, Some(&previous), expected).unwrap();
+    publish(staged, &path, Some(&previous), expected)
+        .unwrap()
+        .confirm(&path)
+        .unwrap();
 
     assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
 }
@@ -71,21 +81,26 @@ fn damage_before_publication_preserves_the_original_file() {
     }
 }
 
+fn full_save_destination(path: &Path, replace: bool) -> ProjectFile {
+    if replace {
+        std::fs::write(path, "original").unwrap();
+        ProjectFile::replace(path).unwrap()
+    } else {
+        ProjectFile::new(path).unwrap()
+    }
+}
+
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn an_edit_after_publication_stops_first_saves_and_replacements() {
     let snapshot = ProjectData::default().snapshot();
-    for (replace, digest) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (replace, without_watch) in [(false, false), (true, false), (false, true), (true, true)] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("project");
-        let mut file = if replace {
-            std::fs::write(&path, "original").unwrap();
-            ProjectFile::replace(&path).unwrap()
-        } else {
-            ProjectFile::new(&path).unwrap()
-        };
+        let mut file = full_save_destination(&path, replace);
         let destination = path.clone();
-        super::super::watch::FAIL_WATCH.set(digest);
+        // A mapped edit can change the bytes without a watch notification.
+        super::super::watch::FAIL_WATCH.set(without_watch);
         AFTER_PUBLISH.set(Some(Box::new(move || edit_saved_rate(&destination))));
 
         let report = file.save(&snapshot, || false);
@@ -95,6 +110,45 @@ fn an_edit_after_publication_stops_first_saves_and_replacements() {
             SaveOutcome::Failed(FileError::ExternalChange)
         );
         assert!(ProjectFile::open(&path).is_err());
+        let edited = std::fs::read(&path).unwrap();
+        assert_eq!(
+            file.save(&snapshot, || false).outcome,
+            SaveOutcome::Failed(FileError::ExternalChange)
+        );
+        assert!(std::fs::read(&path).unwrap() == edited);
+    }
+}
+
+#[test]
+fn retry_after_failed_publication_check_requires_the_file_we_wrote() {
+    let mut project = ProjectData::default();
+    let older = project.snapshot();
+    project.set_sample_rate(96_000).unwrap();
+    let snapshot = project.snapshot();
+    for replace in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("project");
+        let moved = dir.path().join("moved");
+        let mut file = full_save_destination(&path, replace);
+        let destination = path.clone();
+        let backup = moved.clone();
+        AFTER_PUBLISH.set(Some(Box::new(move || {
+            std::fs::rename(destination, backup).unwrap();
+        })));
+
+        let report = file.save(&snapshot, || false);
+
+        assert_eq!(
+            report.outcome,
+            SaveOutcome::Failed(FileError::ExternalChange)
+        );
+        std::fs::rename(&moved, &path).unwrap();
+        assert_eq!(ProjectFile::open(&path).unwrap().0.id(), snapshot.id());
+        assert!(matches!(
+            file.save(&older, || false).outcome,
+            SaveOutcome::Failed(_)
+        ));
+        assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
     }
 }
 
@@ -107,13 +161,16 @@ fn staged_project_stays_locked_while_verifying_the_destination() {
     let (staged, expected) = committed_stage(directory.path(), &previous);
     let name = staged.name.path.clone();
 
-    DURING_DIGEST.set(Some(Box::new(move || {
+    during_destination_digest(move || {
         assert!(matches!(
             redb::Database::open(name),
             Err(redb::DatabaseError::DatabaseAlreadyOpen)
         ));
-    })));
-    publish(staged, &path, Some(&previous), expected).unwrap();
+    });
+    publish(staged, &path, Some(&previous), expected)
+        .unwrap()
+        .confirm(&path)
+        .unwrap();
 
     assert!(DURING_DIGEST.take().is_none());
     redb::Database::open(&path).unwrap().close().unwrap();
@@ -131,7 +188,7 @@ fn a_damaged_staged_project_never_replaces_the_destination() {
         let (staged, expected) = committed_stage(directory.path(), &previous);
         let name = staged.name.path.clone();
 
-        DURING_DIGEST.set(Some(Box::new(move || {
+        during_destination_digest(move || {
             use std::io::Write;
             let mut file = File::options()
                 .write(true)
@@ -139,7 +196,7 @@ fn a_damaged_staged_project_never_replaces_the_destination() {
                 .open(name)
                 .unwrap();
             file.write_all(b"edit").unwrap();
-        })));
+        });
         let result = publish(staged, &path, Some(&previous), expected);
 
         assert!(DURING_DIGEST.take().is_none());
@@ -194,12 +251,12 @@ fn save_as_preserves_an_edit_to_already_verified_bytes() {
     let destination = path.clone();
 
     let report = file.save(&ProjectData::default().snapshot(), || {
-        DURING_DIGEST.set(Some(Box::new(move || {
+        during_destination_digest(move || {
             std::thread::sleep(Duration::from_millis(50));
             let mut editor = File::options().write(true).open(destination).unwrap();
             editor.write_all(b"edit").unwrap();
             editor.set_modified(modified).unwrap();
-        })));
+        });
         false
     });
 
@@ -221,7 +278,9 @@ fn save_as_preserves_a_file_swapped_in_during_verification() {
     let snapshot = ProjectData::default().snapshot();
 
     let report = file.save(&snapshot, || {
-        swap_during_digest(replacement.clone(), path.clone());
+        let replacement = replacement.clone();
+        let destination = path.clone();
+        during_destination_digest(move || std::fs::rename(replacement, destination).unwrap());
         false
     });
 

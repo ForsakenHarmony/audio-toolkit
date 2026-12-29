@@ -52,12 +52,15 @@ impl Stamp {
         self.attributes.length == 0
     }
 
-    #[cfg(windows)]
     pub(super) fn verify_digest(&self, expected: [u8; 32]) -> Result<()> {
-        ensure!(
-            matches!(self.contents, ContentCheck::Whole(actual) if actual == expected),
-            FileError::ExternalChange
-        );
+        let actual = match self.contents {
+            ContentCheck::Whole(hash) => hash,
+            ContentCheck::Project { .. } => digest(
+                &FileBackend::new(self.identity.try_clone()?),
+                self.attributes.length,
+            )?,
+        };
+        ensure!(actual == expected, FileError::ExternalChange);
         Ok(())
     }
 
@@ -111,11 +114,15 @@ impl Stamp {
         self.recheck(path, &self.attributes)
     }
 
-    pub(super) fn confirm(self, identity: &File, path: &Path) -> Result<Self> {
+    pub(super) fn confirm(self, stage: &Self, path: &Path) -> Result<Self> {
         ensure!(
-            same_file(&self.identity, identity)?,
+            same_file(&self.identity, &stage.identity)?,
             FileError::ExternalChange
         );
+        let ContentCheck::Whole(expected) = stage.contents else {
+            anyhow::bail!("missing staged file digest");
+        };
+        self.verify_digest(expected)?;
         self.confirm_path(path)?;
         Ok(self)
     }

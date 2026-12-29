@@ -1,30 +1,8 @@
 //! An editor can write through an advisory lock, even through a hard link.
 //! Observe writes to the open file when timestamps cannot distinguish them.
-use super::{FileError, Stamp};
+use super::FileError;
 use anyhow::Result;
-use std::{fs::File, io, os::fd::AsRawFd, path::Path, sync::Mutex};
-
-/// When file watches are unavailable, compare all bytes across the operation.
-pub(super) enum WriteCheck {
-    Watch(WriteWatch),
-    Digest(Stamp),
-}
-
-impl WriteCheck {
-    pub fn start(file: &File) -> Result<Self> {
-        match WriteWatch::start(file) {
-            Ok(watch) => Ok(Self::Watch(watch)),
-            Err(_) => Ok(Self::Digest(Stamp::whole_file(file.try_clone()?)?)),
-        }
-    }
-
-    pub fn check(&self, path: &Path) -> Result<()> {
-        match self {
-            Self::Watch(watch) => watch.check(),
-            Self::Digest(stamp) => stamp.check(path, None).map(|_| ()),
-        }
-    }
-}
+use std::{fs::File, io, os::fd::AsRawFd, sync::Mutex};
 
 #[cfg(target_os = "linux")]
 #[derive(Debug)]

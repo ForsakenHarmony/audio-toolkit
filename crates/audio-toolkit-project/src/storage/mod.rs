@@ -183,13 +183,16 @@ impl ProjectFile {
         else {
             return Ok(None);
         };
-        self.stamp = Some(file::publish(
-            stage,
-            &self.path,
-            self.stamp.as_ref(),
-            project.id,
-        )?);
+        let published = file::publish(stage, &self.path, self.stamp.as_ref(), project.id)?;
         self.session = Some((project.origin, project.id.revision));
+        match published.confirm(&self.path) {
+            Ok(stamp) => self.stamp = Some(stamp),
+            Err(error) => {
+                self.stamp = Some(published.baseline);
+                self.mode = SaveMode::VerifyBeforeRetry(project.id);
+                return Err(error);
+            }
+        }
         #[cfg(unix)]
         file::sync_directory(parent)?;
         Ok(Some(index))

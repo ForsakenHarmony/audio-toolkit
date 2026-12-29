@@ -125,7 +125,11 @@ impl WriteLock {
         #[cfg(windows)]
         let expected = super::stamp::digest(&self.backend, self.backend.len()?)?;
         #[cfg(windows)]
-        drop(self.backend);
+        {
+            // Handle close alone can release byte-range locks asynchronously.
+            self.backend.file.close()?;
+            drop(self.backend);
+        }
         #[cfg(all(test, windows))]
         if let Some(edit) = AFTER_UNLOCK.take() {
             edit();
@@ -149,7 +153,10 @@ impl WriteLock {
         #[cfg(not(windows))]
         self.backend.check_writes()?;
         *stamp = updated;
-        stamp.confirm_path(path)
+        stamp.confirm_path(path)?;
+        #[cfg(windows)]
+        self.guard.close()?;
+        Ok(())
     }
 }
 
@@ -198,9 +205,7 @@ thread_local! {
     #[cfg(windows)]
     static AFTER_UNLOCK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     static FAIL_SYNC: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
-    #[cfg(unix)]
     static DURING_VERIFY: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     static AFTER_PUBLISH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
@@ -230,7 +235,9 @@ impl StorageBackend for Locked {
 pub(super) struct Stage {
     temp: tempfile::NamedTempFile,
     name: StagedPath,
-    _guard: FileBackend,
+    guard: FileBackend,
+    #[cfg(windows)]
+    writer: Arc<FileBackend>,
 }
 
 impl Stage {
@@ -265,7 +272,7 @@ impl StagedPath {
             .set_check_integrity_on_open(true)
             .open_read_only_with_backend(FileBackend::new(file))?;
         let saved = super::manifest::snapshot(&db.begin_read()?)?;
-        #[cfg(all(test, unix))]
+        #[cfg(test)]
         if let Some(callback) = DURING_VERIFY.take() {
             callback();
         }
@@ -310,15 +317,40 @@ pub(super) fn stage(directory: &Path, previous: Option<&Stamp>) -> Result<(redb:
         FileError::Busy
     );
     ensure!(backend.len()? == 0, FileError::ExternalChange);
+    #[cfg(windows)]
+    let writer = backend.file.clone();
     let db = redb::Database::builder().create_with_backend(backend)?;
     Ok((
         db,
         Stage {
             temp,
             name,
-            _guard: guard,
+            guard,
+            #[cfg(windows)]
+            writer,
         },
     ))
+}
+
+/// Retain the verified stage until the destination has been checked.
+/// A failed confirmation can only be retried against these exact bytes.
+pub(super) struct Published {
+    pub baseline: Stamp,
+    guard: FileBackend,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    watch: Option<super::watch::WriteWatch>,
+}
+
+impl Published {
+    pub fn confirm(&self, path: &Path) -> Result<Stamp> {
+        let stamp = Stamp::read(path)?.confirm(&self.baseline, path)?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(watch) = &self.watch {
+            watch.check()?;
+        }
+        self.guard.close()?;
+        Ok(stamp)
+    }
 }
 
 pub(super) fn publish(
@@ -326,12 +358,19 @@ pub(super) fn publish(
     path: &Path,
     previous: Option<&Stamp>,
     expected: crate::SnapshotId,
-) -> Result<Stamp> {
-    let Stage { temp, name, _guard } = stage;
+) -> Result<Published> {
+    #[cfg(windows)]
+    {
+        stage.writer.close()?;
+        drop(stage.writer);
+    }
+    let Stage {
+        temp, name, guard, ..
+    } = stage;
     // The database has closed. Protect its contents while checking the
     // destination, which can take much longer than the rename.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let watch = super::watch::WriteCheck::start(&name.identity)?;
+    let watch = super::watch::WriteWatch::start(&name.identity).ok();
     ensure!(
         owns_path(&name.identity, &name.path),
         FileError::ExternalChange
@@ -342,8 +381,15 @@ pub(super) fn publish(
     let temp = temp.into_temp_path();
     #[cfg(windows)]
     ensure!(
-        _guard.try_lock_shared_range(Unbounded, Excluded(WRITER_BYTE))?,
+        guard.try_lock_shared_range(Unbounded, Excluded(WRITER_BYTE))?,
         FileError::Busy
+    );
+    // Mapped writes can bypass both file watches and byte-range locks.
+    // Use a separate handle so retaining the digest never retains the lock.
+    let baseline = Stamp::whole_file(open_regular(&name.path)?)?;
+    ensure!(
+        same_file(&baseline.identity, &name.identity)?,
+        FileError::ExternalChange
     );
     name.verify(expected)?;
     let lock = previous.map(|stamp| stamp.lock(path)).transpose()?;
@@ -365,26 +411,26 @@ pub(super) fn publish(
             name.identity.sync_all()?;
         }
     }
+    baseline.check(&name.path, None)?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    watch.check(&name.path)?;
-    ensure!(
-        owns_path(&name.identity, &name.path),
-        FileError::ExternalChange
-    );
+    if let Some(watch) = &watch {
+        watch.check()?;
+    }
     if let (Some(stamp), Some(lock)) = (previous, lock) {
         replace(temp, path, stamp, &lock)?;
     } else if let Err(error) = temp.persist_noclobber(path) {
         publish_if_unsupported(error, path)?;
     }
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     if let Some(edit) = AFTER_PUBLISH.take() {
         edit();
     }
-    let stamp = Stamp::read(path)?.confirm(&name.identity, path)?;
-    // Cover writes to the published file until its own stamp takes over.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    watch.check(path)?;
-    Ok(stamp)
+    Ok(Published {
+        baseline,
+        guard,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        watch,
+    })
 }
 
 fn replace(
