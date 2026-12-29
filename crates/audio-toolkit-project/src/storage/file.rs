@@ -39,11 +39,14 @@ pub(super) fn open_regular(path: &Path) -> Result<File> {
 }
 
 #[cfg(unix)]
-pub(super) fn same_file(a: &File, b: &File) -> Result<bool> {
+fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let a = a.metadata()?;
-    let b = b.metadata()?;
-    Ok((a.dev(), a.ino()) == (b.dev(), b.ino()))
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
+}
+
+#[cfg(unix)]
+pub(super) fn same_file(a: &File, b: &File) -> Result<bool> {
+    Ok(same_inode(&a.metadata()?, &b.metadata()?))
 }
 
 #[cfg(windows)]
@@ -253,7 +256,17 @@ struct StagedPath {
     identity: File,
 }
 
-pub(super) fn owns_path(identity: &File, path: &Path) -> bool {
+#[cfg(unix)]
+fn owns_path(identity: &File, path: &Path) -> bool {
+    // Cleanup must work even when no more descriptors are available.
+    match (identity.metadata(), path.symlink_metadata()) {
+        (Ok(original), Ok(current)) => same_inode(&original, &current),
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+fn owns_path(identity: &File, path: &Path) -> bool {
     if path.is_symlink() {
         return false;
     }
@@ -263,6 +276,18 @@ pub(super) fn owns_path(identity: &File, path: &Path) -> bool {
 }
 
 impl StagedPath {
+    fn new(temp: &tempfile::NamedTempFile) -> Result<Self> {
+        let identity = open_regular(temp.path())?;
+        ensure!(
+            same_file(temp.as_file(), &identity)?,
+            FileError::ExternalChange
+        );
+        Ok(Self {
+            path: temp.path().to_owned(),
+            identity,
+        })
+    }
+
     // The publication watch starts after close. Check pages written before
     // then and require the intended revision, without repairing a bad stage.
     fn verify(&self, expected: crate::SnapshotId) -> Result<()> {
@@ -282,11 +307,15 @@ impl StagedPath {
     }
 }
 
+fn remove_if_owned(identity: &File, path: &Path) {
+    if owns_path(identity, path) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 impl Drop for StagedPath {
     fn drop(&mut self) {
-        if owns_path(&self.identity, &self.path) {
-            let _ = std::fs::remove_file(&self.path);
-        }
+        remove_if_owned(&self.identity, &self.path);
     }
 }
 
@@ -298,15 +327,8 @@ pub(super) fn stage(directory: &Path, previous: Option<&Stamp>) -> Result<(redb:
         tempfile::Builder::new().make_in(directory, |path| File::create_new(path))?
     };
     temp.disable_cleanup(true);
-    let identity = open_regular(temp.path())?;
-    ensure!(
-        same_file(temp.as_file(), &identity)?,
-        FileError::ExternalChange
-    );
-    let name = StagedPath {
-        path: temp.path().to_owned(),
-        identity,
-    };
+    let name =
+        StagedPath::new(&temp).inspect_err(|_| remove_if_owned(temp.as_file(), temp.path()))?;
     let guard = publication_lock(&name.identity)?;
     let backend = Locked::acquire(temp.as_file().try_clone()?, Excluded(WRITER_BYTE))?;
     // Exclude existing shared-mode handles until the staged database closes.
