@@ -490,13 +490,15 @@ fn publish_if_unsupported(error: tempfile::PathPersistError, path: &Path) -> Res
 }
 
 fn replace_reservation(temp: tempfile::TempPath, path: &Path, reservation: File) -> Result<()> {
-    let stamp = Stamp::whole_file(reservation)?;
-    ensure!(stamp.is_empty(), FileError::ExternalChange);
-    let result = stamp
-        .lock(path)
-        .and_then(|lock| replace(temp, path, &stamp, &lock));
-    if result.is_err() && stamp.check(path, None).is_ok() {
-        let _ = std::fs::remove_file(path);
+    // Keep the original handle for cleanup even if creating the stamp fails.
+    let result = (|| {
+        let stamp = Stamp::whole_file(reservation.try_clone()?)?;
+        ensure!(stamp.is_empty(), FileError::ExternalChange);
+        let lock = stamp.lock(path)?;
+        replace(temp, path, &stamp, &lock)
+    })();
+    if result.is_err() && reservation.metadata().is_ok_and(|m| m.len() == 0) {
+        remove_if_owned(&reservation, path);
     }
     result
 }

@@ -44,43 +44,6 @@ fn displacement_before_commit_preserves_the_previous_revision() {
 }
 
 #[test]
-#[cfg(unix)]
-fn running_out_of_descriptors_during_staging_leaves_no_temporary_file() {
-    const CHILD: &str = "AUDIO_TOOLKIT_LIMIT_DESCRIPTORS";
-    if std::env::var_os(CHILD).is_some() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut file = ProjectFile::new(dir.path().join("project")).unwrap();
-        let snapshot = ProjectData::default().snapshot();
-        let mut handles = Vec::new();
-        while let Ok(handle) = fs::File::open("/dev/null") {
-            assert!(handles.len() < 64, "child descriptor limit was not applied");
-            handles.push(handle);
-        }
-        // Allow creation of the temporary file, but no second open.
-        handles.pop().unwrap();
-
-        let report = file.save(&snapshot, || false);
-        drop(handles);
-
-        assert!(matches!(report.outcome, SaveOutcome::Failed(_)));
-        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
-        return;
-    }
-
-    let status = Command::new("sh")
-        .args(["-c", r#"ulimit -n 64 && exec "$@""#, "sh"])
-        .arg(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "running_out_of_descriptors_during_staging_leaves_no_temporary_file",
-        ])
-        .env(CHILD, "1")
-        .status()
-        .unwrap();
-    assert!(status.success());
-}
-
-#[test]
 fn a_replacement_at_the_staging_path_survives_publication_or_cancellation() {
     for cancel in [false, true] {
         let dir = tempfile::tempdir().unwrap();

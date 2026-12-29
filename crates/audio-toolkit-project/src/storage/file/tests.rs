@@ -304,6 +304,70 @@ fn directory_sync_only_ignores_unsupported_operations() {
 }
 
 #[test]
+#[cfg(unix)]
+fn descriptor_exhaustion_cleans_up_staging_and_reservations() {
+    const CHILD: &str = "AUDIO_TOOLKIT_LIMIT_DESCRIPTORS";
+    if std::env::var_os(CHILD).is_some() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("project");
+        let mut file = ProjectFile::new(&path).unwrap();
+        let staged = tempfile::NamedTempFile::new_in(dir.path())
+            .unwrap()
+            .into_temp_path();
+        let snapshot = ProjectData::default().snapshot();
+        let mut handles = Vec::new();
+        while let Ok(handle) = File::open("/dev/null") {
+            assert!(handles.len() < 64, "child descriptor limit was not applied");
+            handles.push(handle);
+        }
+        // Each attempt can create a file but cannot reopen it.
+        handles.pop().unwrap();
+
+        let report = file.save(&snapshot, || false);
+        let result = publish_if_unsupported(
+            tempfile::PathPersistError {
+                error: std::io::ErrorKind::Unsupported.into(),
+                path: staged,
+            },
+            &path,
+        );
+        drop(handles);
+
+        assert!(matches!(report.outcome, SaveOutcome::Failed(_)));
+        assert!(result.is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+        assert_eq!(file.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+        return;
+    }
+
+    let status = std::process::Command::new("sh")
+        .args(["-c", r#"ulimit -n 64 && exec "$@""#, "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "storage::file::tests::descriptor_exhaustion_cleans_up_staging_and_reservations",
+        ])
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn failed_reservation_preserves_bytes_written_to_the_reserved_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("project");
+    let reservation = File::create_new(&path).unwrap();
+    let staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+    std::fs::write(&path, "other contents").unwrap();
+
+    let error = replace_reservation(staged.into_temp_path(), &path, reservation).unwrap_err();
+
+    assert_eq!(FileError::from(error), FileError::ExternalChange);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "other contents");
+}
+
+#[test]
 fn failed_reservation_never_removes_a_replacement() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project");
