@@ -200,6 +200,8 @@ thread_local! {
     static FAIL_SYNC: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     #[cfg(unix)]
     static DURING_VERIFY: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    static AFTER_PUBLISH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 impl StorageBackend for Locked {
@@ -374,7 +376,15 @@ pub(super) fn publish(
     } else if let Err(error) = temp.persist_noclobber(path) {
         publish_if_unsupported(error, path)?;
     }
-    Stamp::read(path)?.confirm(&name.identity, path)
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    if let Some(edit) = AFTER_PUBLISH.take() {
+        edit();
+    }
+    let stamp = Stamp::read(path)?.confirm(&name.identity, path)?;
+    // Cover writes to the published file until its own stamp takes over.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    watch.check(path)?;
+    Ok(stamp)
 }
 
 fn replace(

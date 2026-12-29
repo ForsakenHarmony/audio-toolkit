@@ -37,10 +37,20 @@ fn save_as_respects_restricted_permissions_during_verification() {
     assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
 }
 
+#[cfg(unix)]
+fn edit_saved_rate(path: &Path) {
+    use std::os::unix::fs::FileExt;
+    // Keep the JSON valid and the snapshot ID unchanged, but invalidate its page checksum.
+    let bytes = std::fs::read(path).unwrap();
+    let rate = br#""rate_hz":48000"#;
+    let offset = bytes.windows(rate.len()).position(|w| w == rate).unwrap() + rate.len() - 5;
+    let editor = File::options().write(true).open(path).unwrap();
+    editor.write_all_at(b"44100", offset as u64).unwrap();
+}
+
 #[test]
 #[cfg(unix)]
 fn damage_before_publication_preserves_the_original_file() {
-    use std::io::{Seek, SeekFrom, Write};
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project");
     std::fs::write(&path, "original").unwrap();
@@ -48,24 +58,43 @@ fn damage_before_publication_preserves_the_original_file() {
 
     for truncate in [true, false] {
         let (staged, expected) = committed_stage(directory.path(), &previous);
-        let mut editor = File::options().write(true).open(&staged.name.path).unwrap();
         if truncate {
-            editor.set_len(0).unwrap();
+            File::create(&staged.name.path).unwrap();
         } else {
-            // Keep the JSON valid and the snapshot ID unchanged, but invalidate its page checksum.
-            let bytes = std::fs::read(&staged.name.path).unwrap();
-            let rate = br#""rate_hz":48000"#;
-            let offset =
-                bytes.windows(rate.len()).position(|w| w == rate).unwrap() + rate.len() - 5;
-            editor.seek(SeekFrom::Start(offset as u64)).unwrap();
-            editor.write_all(b"44100").unwrap();
+            edit_saved_rate(&staged.name.path);
         }
-        drop(editor);
 
         let result = publish(staged, &path, Some(&previous), expected);
 
         assert!(result.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    }
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn an_edit_after_publication_stops_first_saves_and_replacements() {
+    let snapshot = ProjectData::default().snapshot();
+    for (replace, digest) in [(false, false), (true, false), (false, true), (true, true)] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("project");
+        let mut file = if replace {
+            std::fs::write(&path, "original").unwrap();
+            ProjectFile::replace(&path).unwrap()
+        } else {
+            ProjectFile::new(&path).unwrap()
+        };
+        let destination = path.clone();
+        super::super::watch::FAIL_WATCH.set(digest);
+        AFTER_PUBLISH.set(Some(Box::new(move || edit_saved_rate(&destination))));
+
+        let report = file.save(&snapshot, || false);
+
+        assert_eq!(
+            report.outcome,
+            SaveOutcome::Failed(FileError::ExternalChange)
+        );
+        assert!(ProjectFile::open(&path).is_err());
     }
 }
 
@@ -375,10 +404,8 @@ fn unavailable_file_watch_stops_an_incremental_save_before_writing() {
     assert_eq!(ProjectFile::open(path).unwrap().0.id(), project.id());
 }
 
-#[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn writes_between_verification_and_the_first_database_write_stop_the_save() {
-    use std::os::unix::fs::FileExt;
+fn assert_edit_blocks_first_write(edit: impl FnOnce(&File)) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("project");
     let mut file = ProjectFile::new(&path).unwrap();
@@ -387,11 +414,31 @@ fn writes_between_verification_and_the_first_database_write_stop_the_save() {
     let lock = file.stamp.as_ref().unwrap().lock(&path).unwrap();
     let editor = File::options().write(true).open(&path).unwrap();
 
-    editor.write_all_at(b"external", 4096).unwrap();
+    edit(&editor);
+    let edited = std::fs::read(&path).unwrap();
     let result = lock.backend.write(4096, b"database");
 
     assert!(result.is_err());
-    assert_eq!(&std::fs::read(path).unwrap()[4096..4104], b"external");
+    assert!(std::fs::read(path).unwrap() == edited);
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn truncation_after_verification_stops_the_first_database_write() {
+    assert_edit_blocks_first_write(|editor| editor.set_len(0).unwrap());
+    assert_edit_blocks_first_write(|editor| {
+        let length = editor.metadata().unwrap().len();
+        editor.set_len(0).unwrap();
+        editor.set_len(length).unwrap();
+    });
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn writes_between_verification_and_the_first_database_write_stop_the_save() {
+    use std::os::unix::fs::FileExt;
+
+    assert_edit_blocks_first_write(|editor| editor.write_all_at(b"external", 4096).unwrap());
 }
 
 #[test]

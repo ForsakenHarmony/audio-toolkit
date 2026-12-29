@@ -56,30 +56,54 @@ use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 
 #[cfg(target_os = "macos")]
 #[derive(Debug)]
-struct Events(Kqueue, KEvent);
+struct Events {
+    queue: Kqueue,
+    event: KEvent,
+    file: File,
+    length: u64,
+}
 
 #[cfg(target_os = "macos")]
 impl Events {
     pub fn start(file: &File) -> Result<Self> {
+        let file = file.try_clone()?;
         let queue = Kqueue::new()?;
         let event = KEvent::new(
             file.as_raw_fd() as usize,
             EventFilter::EVFILT_VNODE,
             EvFlags::EV_ADD | EvFlags::EV_CLEAR,
-            FilterFlag::NOTE_WRITE,
+            FilterFlag::NOTE_WRITE | FilterFlag::NOTE_EXTEND | FilterFlag::NOTE_ATTRIB,
             0,
             0,
         );
         queue.kevent(&[event], &mut [], None)?;
-        Ok(Self(queue, event))
+        Ok(Self {
+            queue,
+            event,
+            length: file.metadata()?.len(),
+            file,
+        })
     }
 
-    fn take(&self) -> io::Result<bool> {
+    fn take(&mut self) -> io::Result<bool> {
         let timeout = libc::timespec {
             tv_sec: 0,
             tv_nsec: 0,
         };
-        Ok(self.0.kevent(&[], &mut [self.1], Some(timeout))? != 0)
+        let mut events = [self.event];
+        if self.queue.kevent(&[], &mut events, Some(timeout))? == 0 {
+            return Ok(false);
+        }
+        // macOS reports a truncate as NOTE_ATTRIB, just like chmod.
+        // NOTE_EXTEND also catches a truncate followed by regrowth.
+        let flags = events[0].fflags();
+        let mut changed = flags.intersects(FilterFlag::NOTE_WRITE | FilterFlag::NOTE_EXTEND);
+        if flags.intersects(FilterFlag::NOTE_ATTRIB | FilterFlag::NOTE_EXTEND) {
+            let length = self.file.metadata()?.len();
+            changed |= self.length != length;
+            self.length = length;
+        }
+        Ok(changed)
     }
 }
 
@@ -106,9 +130,9 @@ impl WriteWatch {
         self.while_unchanged(|_| Ok(()))
     }
 
-    fn while_unchanged<T>(&self, action: impl FnOnce(&Events) -> Result<T>) -> Result<T> {
+    fn while_unchanged<T>(&self, action: impl FnOnce(&mut Events) -> Result<T>) -> Result<T> {
         let mut state = self.0.lock().unwrap();
-        let events = state.as_ref().ok_or(FileError::ExternalChange)?;
+        let events = state.as_mut().ok_or(FileError::ExternalChange)?;
         if events.take()? {
             *state = None;
             return Err(FileError::ExternalChange.into());
