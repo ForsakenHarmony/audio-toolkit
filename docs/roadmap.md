@@ -175,7 +175,7 @@ Reopen a saved project with the interface disconnected. Check that the measureme
 
 ## Milestone 3: Measure a live transfer function
 
-[Browse issues by topic](milestone-3-tickets.md)
+[Track Milestone 3 on GitHub](https://github.com/ForsakenHarmony/audio-toolkit/issues/114)
 
 ### User outcome
 
