@@ -6,7 +6,7 @@ use audio_toolkit_measurement::{InputRecording, SweepRecording};
 use indexmap::IndexMap;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 
-pub use removal::RemovedSweep;
+pub use removal::RemovedMeasurement;
 pub use sweep::{Analysis, AnalysisJob, AnalysisOutcome, SweepResult};
 
 /// IDs are local to a project. Neither ordering nor a display name identifies a source.
@@ -38,6 +38,23 @@ pub enum Source {
         measurement: u16,
         reference: u16,
     },
+}
+
+impl Source {
+    fn recording_id(&self) -> Option<RecordingId> {
+        match self {
+            Self::Sweep(sweep) => Some(sweep.recording),
+            Self::Live { recording, .. } => Some(*recording),
+            Self::Average(_) => None,
+        }
+    }
+
+    fn measurement_ids(&self) -> &[MeasurementId] {
+        match self {
+            Self::Average(ids) => ids,
+            Self::Sweep(_) | Self::Live { .. } => &[],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -101,6 +118,10 @@ pub enum ProjectError {
     MissingRecording(RecordingId),
     #[error("unknown measurement {0:?}")]
     MissingMeasurement(MeasurementId),
+    #[error("another measurement depends on {0:?}")]
+    MeasurementInUse(MeasurementId),
+    #[error("measurement belongs to another project")]
+    WrongProject,
     #[error("input channel {0} was not recorded")]
     MissingInput(u16),
     #[error("analysis does not match the pending measurement")]

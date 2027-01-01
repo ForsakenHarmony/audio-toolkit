@@ -1,11 +1,10 @@
 use super::{folders::Folder, FolderId, MeasurementId, Project, SweepRow};
-use audio_toolkit_project::{MeasurementDetails, ProjectError, RemovedSweep};
+use audio_toolkit_project::{MeasurementDetails, ProjectError, RemovedMeasurement};
 use audio_toolkit_tiling::{EditHistory, HistoryState};
 
 pub(super) type History = EditHistory<Edit>;
 
-// The inverse of an edit owns only the values it replaced. A recording only
-// enters the history while its sweep is absent from the project.
+// The inverse of an edit owns only the values it replaced.
 pub(super) enum Edit {
     Name(usize, Option<String>),
     Details(usize, MeasurementDetails),
@@ -13,14 +12,14 @@ pub(super) enum Edit {
     Move(Vec<(usize, FolderId)>),
     Remove(FolderId, Vec<(usize, FolderId)>),
     Insert(Folder, Vec<(usize, FolderId)>),
-    Restore(Vec<(SweepRow, RemovedSweep)>, usize),
+    Restore(Vec<(SweepRow, RemovedMeasurement)>, usize),
     Delete(Vec<usize>, Option<usize>),
 }
 
 impl Project {
     pub(super) fn deleted_colors(&self) -> impl Iterator<Item = (u32, bool)> + '_ {
         self.history.undo_steps().flat_map(|edit| {
-            let deleted: &[(SweepRow, RemovedSweep)] = match edit {
+            let deleted: &[(SweepRow, RemovedMeasurement)] = match edit {
                 Edit::Restore(items, _) => items,
                 _ => &[],
             };
@@ -63,10 +62,10 @@ impl Project {
     pub fn can_delete_selection(&self) -> bool {
         !self.busy()
             && !self.selected_ids.is_empty()
-            && !self
+            && self
                 .selected_ids
                 .iter()
-                .any(|&id| self.data.is_average_source(MeasurementId(id)))
+                .all(|&id| self.data.can_remove_measurement(MeasurementId(id)))
     }
 
     pub fn delete_selection(&mut self, next: Option<usize>) {
@@ -139,8 +138,8 @@ impl Project {
                     .map(|row| {
                         let removed = self
                             .data
-                            .remove_sweep(MeasurementId(row.id))
-                            .expect("independent sweep");
+                            .remove_measurement(MeasurementId(row.id))
+                            .expect("selection was checked for dependencies");
                         (row, removed)
                     })
                     .collect();
@@ -154,7 +153,7 @@ impl Project {
                 let next = self.selection;
                 let ids: Vec<_> = sweeps.iter().map(|(s, _)| s.id).collect();
                 for (row, removed) in sweeps.into_iter().rev() {
-                    self.data.restore_sweep(removed).unwrap();
+                    self.data.restore_measurement(removed).unwrap();
                     self.sweeps.push(row);
                 }
                 self.sweeps
