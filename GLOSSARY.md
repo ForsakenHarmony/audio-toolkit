@@ -12,13 +12,29 @@ _Avoid_: Start acquisition, capture trace, take snapshot
 The signal that drives the system under test, such as a logarithmic sweep or pink noise. Pink noise can run for a fixed time or continuously.
 _Avoid_: Measurement mode
 
+**Signal generator**:
+An independently controlled source of a **Stimulus**. It can send the same signal to several outputs while **Live measurements** start and stop independently.
+_Avoid_: Live measurement
+
 **Live measurement**:
-A **Measurement** that updates as audio arrives. You can capture the current result while monitoring continues.
+A **Measurement** that updates as audio arrives. **Capture live** keeps the selected measurement and its source signals. **Capture all** creates one independent **Measurement** per running live measurement at the same sample position. They can share a **Recording** and a **Project folder**. Each keeps its own **Reference signal**.
 _Avoid_: Noise measurement
+
+**Analysis window**:
+The span of audio used for one observation of a signal. Successive windows can overlap.
+_Avoid_: Averaging time, impulse window
 
 **Live averaging**:
 An **Analysis** setting that combines successive observations within one **Live measurement**.
 _Avoid_: Average of measurements
+
+**Coherence**:
+How consistently the measured signal relates to the **Reference signal** at a given frequency across observations. Low coherence alone does not identify the cause.
+_Avoid_: Accuracy, confidence score
+
+**Weak excitation**:
+Too little energy in the **Reference signal** at a frequency to estimate the **Response** reliably there.
+_Avoid_: Low coherence
 
 **Recording**:
 The original samples from one or more channels, along with their sample rate, channel identities, timing and **Stimulus** details. The samples and metadata never change.
@@ -54,9 +70,25 @@ _Avoid_: Channel
 The signal used for comparison when measuring a system's **Response** or delay.
 _Avoid_: Reference channel for the signal itself
 
+**Shared reference**:
+A **Reference signal** used by several **Live measurements**. Each measurement can have its own **Reference delay**.
+_Avoid_: Shared delay
+
 **Timing reference**:
 The event or signal that sets time zero for a **Measurement**. Playback and recording add delay, so the generated sweep and a recorded **Electrical loopback** can give different times for the same impulse peak.
 _Avoid_: Latency calibration
+
+**Measured delay**:
+The estimated arrival time of the measured signal relative to the **Timing reference**, before compensation. Different frequency bands can give different estimates for the same **Measurement path**.
+_Avoid_: Propagation time, reference delay
+
+**Reference delay**:
+The delay applied to the **Reference signal** during **Analysis** to compensate for a timing difference. It leaves the **Recording** unchanged.
+_Avoid_: Measured delay, latency calibration
+
+**Residual delay**:
+The **Measured delay** minus the **Reference delay**. A positive value means the measured signal arrives later than the compensated reference, a negative value earlier.
+_Avoid_: Offset
 
 **Virtual loopback**:
 A copy of Audio Toolkit's outgoing signal that acts as a **Reference signal** before the audio reaches the **Audio device**.
@@ -71,6 +103,14 @@ _Avoid_: Virtual loopback
 **Sample peak**:
 The largest absolute sample value on a **Channel** over a given interval. Audio Toolkit displays it in dBFS.
 _Avoid_: True peak
+
+**RMS level**:
+The root mean square of the sample values over a given interval. Audio Toolkit uses the same **Full scale** reference for RMS and **Sample peak**. A sine wave peaking at 0 dBFS has an RMS level of −3.01 dBFS.
+_Avoid_: Sample peak
+
+**Crest factor**:
+The ratio of **Sample peak** to root mean square over the same interval. In decibels it is the difference between those levels when both use the same reference.
+_Avoid_: Headroom
 
 **Full scale**:
 The digital reference level of 0 dBFS. An integer input reaches full scale at either endpoint of its range, and a normalized floating-point input can reach or exceed it.
