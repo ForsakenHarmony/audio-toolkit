@@ -109,6 +109,51 @@ fn impulse_bits(point: &ImpulsePoint) -> (u64, u64) {
 }
 
 #[test]
+fn version_one_chunks_hold_whole_elements_of_each_encoding() {
+    use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+
+    let mut project = ProjectData::default();
+    let recording = capture(&mut project, 48_000);
+    let id = project.add_sweep(recording, SweepAnalysis::new(0)).unwrap();
+    project.finish(project.analysis(id).unwrap().run()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+
+    let db = Database::builder().open_read_only(&path).unwrap();
+    let tx = db.begin_read().unwrap();
+    let manifest = tx.open_table(support::MANIFEST).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(manifest.get("manifest").unwrap().unwrap().value()).unwrap();
+    let arrays = tx
+        .open_table(TableDefinition::<u64, &[u8]>::new("arrays"))
+        .unwrap();
+    let result = &json["measurements"][0]["source"]["Sweep"]["analysis"]["Complete"];
+    for (array, width, full_bytes) in [
+        (&json["recordings"][0]["inputs"][0]["samples"], 4, 261_888),
+        (&result["impulse"], 16, 261_888),
+        (&result["transfer"], 25, 261_875),
+    ] {
+        assert_eq!(array["chunk_bytes"], full_bytes);
+        let first = array["id"].as_u64().unwrap() << 32;
+        let count = usize::try_from(array["count"].as_u64().unwrap()).unwrap();
+        let bytes = count * width;
+        assert!(bytes > full_bytes);
+        for (index, offset) in (0..bytes).step_by(full_bytes).enumerate() {
+            let chunk = arrays.get(first + index as u64).unwrap().unwrap();
+            let len = chunk.value().len();
+            assert_eq!(len, (bytes - offset).min(full_bytes));
+            assert_eq!(len % width, 0);
+        }
+    }
+}
+
+#[test]
 fn offline_copy_keeps_mixed_rates_shared_samples_and_all_analysis_states() {
     let mut project = ProjectData::default();
     project.set_sample_rate(96_000).unwrap();

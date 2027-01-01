@@ -9,7 +9,9 @@ Use one [redb](https://github.com/cberner/redb) database per project. Commit eac
 Use the redb v3 file format tested with redb 5.0.1. Keep the project format version independent of the database format and the analysis version.
 
 - The `manifest` table holds a single UTF-8 JSON document under the string key `manifest`. Use `&str` keys and `&[u8]` values. Include the format identifier `audio-toolkit`, integer project format version, project identity, snapshot revision and project sample rate.
-- The `arrays` table maps `u64` keys to uncompressed `&[u8]` values. Use the high 32 bits for the array ID and the low 32 for the zero-based chunk index. The manifest gives each array's ID, encoding, element count and chunk size in bytes. Split the encoded byte stream into consecutive chunks of 261,888 bytes. That leaves 256 bytes below 256 KiB for overhead. [Using the full 256 KiB nearly doubled file length in a test](../project-file-comparison.md#chunk-size-and-write-volume). Only the last chunk may be short. An empty array has no chunks. Reject invalid chunk sizes and counts that exceed the key space.
+- The `arrays` table maps `u64` keys to uncompressed `&[u8]` values. Use the high 32 bits for the array ID and the low 32 for the zero-based chunk index. The manifest gives each array's ID, encoding, element count and full chunk size in bytes.
+
+Pack as many whole elements as fit in 261,888 bytes. This leaves at least 256 bytes below 256 KiB for overhead. [Using the full 256 KiB nearly doubled file length in a test](../project-file-comparison.md#chunk-size-and-write-volume). Only the last chunk may be short. An empty array has no chunks. Reject chunk sizes that disagree with the encoding and counts that exceed the key space.
 
 ### Project contents
 
@@ -19,11 +21,11 @@ Use the redb v3 file format tested with redb 5.0.1. Keep the project format vers
 
 Encode [samples and results](0006-use-double-precision-for-offline-analysis.md) in little-endian IEEE 754, without padding. Preserve the exact bits. Use round-trip precision for finite floating-point settings in JSON.
 
-| Array | One element, in file order |
-| --- | --- |
-| Playback or one input | One `f32` sample |
-| Transfer | `f64` hertz, one status byte, `f64` real part, `f64` imaginary part |
-| Impulse | `f64` seconds, `f64` relative amplitude |
+| Array | One element, in file order | Elements per full chunk | Bytes per full chunk |
+| --- | --- | ---: | ---: |
+| Playback or one input | One `f32` sample | 65,472 | 261,888 |
+| Transfer | `f64` hertz, one status byte, `f64` real part, `f64` imaginary part | 10,475 | 261,875 |
+| Impulse | `f64` seconds, `f64` relative amplitude | 16,368 | 261,888 |
 
 Transfer status 0 means measured, 1 means weak excitation and 2 means no excitation. Preserve the ratio for 0 and 1. Write two positive zeros for 2 and treat the ratio as absent. Keep the native frequency grid and impulse even when a trace is hidden. Derive magnitude and phase from the [stored transfer estimates](../sweep-analysis.md#measured-transfer-function).
 

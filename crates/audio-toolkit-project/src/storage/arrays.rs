@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub(super) const TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("arrays");
-const CHUNK: usize = 261_888;
+const MAX_CHUNK_BYTES: usize = 261_888;
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub(super) enum Encoding {
@@ -24,27 +24,27 @@ pub(super) struct Array {
 }
 
 impl Array {
-    fn key(self, index: u64) -> u64 {
-        (u64::from(self.id) << 32) | index
+    fn key(self, index: usize) -> u64 {
+        (u64::from(self.id) << 32) | index as u64
     }
 
-    fn byte_len(self) -> Result<usize> {
-        let width = match self.encoding {
-            Encoding::F32 => f32::WIDTH,
-            Encoding::Transfer => TransferPoint::WIDTH,
-            Encoding::Impulse => ImpulsePoint::WIDTH,
+    fn layout(self) -> Result<(usize, usize)> {
+        let (width, chunk_bytes) = match self.encoding {
+            Encoding::F32 => (f32::WIDTH, f32::CHUNK_BYTES),
+            Encoding::Transfer => (TransferPoint::WIDTH, TransferPoint::CHUNK_BYTES),
+            Encoding::Impulse => (ImpulsePoint::WIDTH, ImpulsePoint::CHUNK_BYTES),
         };
+        ensure!(self.chunk_bytes == chunk_bytes, "invalid chunk size");
         let length = self.count.checked_mul(width).context("array too large")?;
-        ensure!(
-            length.div_ceil(CHUNK) as u64 <= 1 << 32,
-            "array exceeds chunk key space"
-        );
-        Ok(length)
+        let chunks = length.div_ceil(chunk_bytes);
+        ensure!(chunks as u64 <= 1 << 32, "array exceeds chunk key space");
+        Ok((length, chunks))
     }
 
     pub fn remove(self, table: &mut Table<u64, &[u8]>) -> Result<()> {
-        for index in 0..self.byte_len()?.div_ceil(CHUNK) {
-            table.remove(self.key(index as u64))?;
+        let (_, chunks) = self.layout()?;
+        for index in 0..chunks {
+            table.remove(self.key(index))?;
         }
         Ok(())
     }
@@ -61,22 +61,16 @@ impl Writer<'_> {
             id: self.next_id,
             encoding: T::ENCODING,
             count: values.len(),
-            chunk_bytes: CHUNK,
+            chunk_bytes: T::CHUNK_BYTES,
         };
-        array.byte_len()?;
+        array.layout()?;
         self.next_id = self.next_id.checked_add(1).context("too many arrays")?;
-        let mut bytes = Vec::with_capacity(CHUNK + T::WIDTH);
-        let mut index = 0;
-        for value in values {
-            value.encode(&mut bytes)?;
-            // A transfer point can straddle two chunks.
-            if bytes.len() >= CHUNK {
-                self.table.insert(array.key(index), &bytes[..CHUNK])?;
-                bytes.drain(..CHUNK);
-                index += 1;
+        let mut bytes = Vec::with_capacity(T::CHUNK_BYTES);
+        for (index, chunk) in values.chunks(T::ELEMENTS_PER_CHUNK).enumerate() {
+            bytes.clear();
+            for value in chunk {
+                value.encode(&mut bytes)?;
             }
-        }
-        if !bytes.is_empty() {
             self.table.insert(array.key(index), bytes.as_slice())?;
         }
         Ok(array)
@@ -110,30 +104,24 @@ impl Reader {
         self.next_id = self
             .next_id
             .max(array.id.checked_add(1).context("array ID exhausted")?);
-        ensure!(
-            array.encoding == T::ENCODING && array.chunk_bytes == CHUNK,
-            "invalid array format"
-        );
-        let length = array.byte_len()?;
-        let chunks = length.div_ceil(CHUNK) as u64;
-        ensure!(chunks <= self.remaining, "invalid chunk count");
-        self.remaining -= chunks;
+        ensure!(array.encoding == T::ENCODING, "invalid array format");
+        let (length, chunks) = array.layout()?;
+        self.remaining = self
+            .remaining
+            .checked_sub(chunks as u64)
+            .context("invalid chunk count")?;
 
         // Grow only as verified chunks arrive. Never reserve a manifest-supplied count.
         let mut result = Vec::new();
-        let mut buffer = Vec::with_capacity(CHUNK + T::WIDTH);
         for index in 0..chunks {
             let chunk = self.table.get(array.key(index))?.context("missing chunk")?;
-            let expected = (length - index as usize * CHUNK).min(CHUNK);
+            let expected = (length - index * T::CHUNK_BYTES).min(T::CHUNK_BYTES);
             ensure!(chunk.value().len() == expected, "invalid chunk length");
-            buffer.extend_from_slice(chunk.value());
-            let mut records = buffer.chunks_exact(T::WIDTH);
+            let records = chunk.value().chunks_exact(T::WIDTH);
             result.try_reserve(records.len())?;
-            for record in &mut records {
+            for record in records {
                 result.push(T::decode(record)?);
             }
-            let consumed = buffer.len() - records.remainder().len();
-            buffer.drain(..consumed);
         }
         Ok(result)
     }
@@ -142,6 +130,8 @@ impl Reader {
 pub(super) trait Element: Sized {
     const ENCODING: Encoding;
     const WIDTH: usize;
+    const ELEMENTS_PER_CHUNK: usize = MAX_CHUNK_BYTES / Self::WIDTH;
+    const CHUNK_BYTES: usize = Self::ELEMENTS_PER_CHUNK * Self::WIDTH;
     fn encode(&self, bytes: &mut Vec<u8>) -> Result<()>;
     fn decode(bytes: &[u8]) -> Result<Self>;
 }

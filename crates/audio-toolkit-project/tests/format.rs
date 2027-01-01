@@ -322,6 +322,10 @@ fn rejects_invalid_links_counts_and_encodings() {
         ("/recordings/0/frames", json!(10)),
         ("/recordings/0/inputs/0/samples/count", json!(u64::MAX)),
         ("/recordings/0/inputs/0/samples/chunk_bytes", json!(0)),
+        (
+            "/measurements/1/source/Sweep/analysis/Complete/transfer/chunk_bytes",
+            json!(261_888),
+        ),
         ("/recordings/0/inputs/0/samples/encoding", json!("unknown")),
         ("/recordings/0/inputs/1/samples/id", json!(1)),
     ] {
