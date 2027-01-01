@@ -103,7 +103,7 @@ impl MeasurementWorkspace {
         use Field::*;
         collapsible_section(
             "position-notes",
-            "Position and notes",
+            "Position and Notes",
             self.details.expanded,
             cx.listener(|this, expanded, window, cx| {
                 if this.finish_detail(false, window, cx) {
