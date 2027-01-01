@@ -20,7 +20,7 @@ pub fn text_field<V: 'static>(
         .disabled(disabled)
         .w_full()
         .h_auto()
-        .min_h(ui(21.))
+        .min_h(ui(crate::CONTROL_HEIGHT))
         .px(ui(4.))
         .justify_start()
         .bg(rgb(THEME.colors.field))

@@ -428,7 +428,7 @@ impl Render for InlineEditor {
             editor
                 .role(gpui::Role::TextInput)
                 .flex_none()
-                .h(ui(21.))
+                .h(ui(crate::CONTROL_HEIGHT))
                 .rounded(ui(THEME.radius.control))
                 .bg(rgb(THEME.colors.raised))
                 .border_1()
@@ -546,7 +546,7 @@ impl InlineEditor {
                         px(0.)
                     };
                 let zoom = audio_toolkit_theme::interface_scale(window);
-                let y = bounds.top() + px(2.) * zoom;
+                let y = bounds.center().y - px(THEME.font.title_line) * zoom / 2.;
                 origin.set(point(x, y));
                 let rect = |range: Range<usize>, top, bottom| {
                     let start = x + line.x_for_index(range.start);

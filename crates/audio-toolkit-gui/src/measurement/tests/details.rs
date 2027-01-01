@@ -2,6 +2,48 @@ use super::*;
 use std::time::SystemTime;
 
 #[test]
+fn single_line_inputs_match_capture_before_during_and_after_editing() {
+    for size in [shell::minimum_window_size(), shell::default_window_size()] {
+        let (cx, window, mut ui) = setup();
+        cx.simulate_window_resize(window.into(), size);
+        cx.run_until_parked();
+        click(&mut ui, "capture-sweep");
+        finish_capture(&cx);
+        click(&mut ui, "position-notes");
+
+        for zoom in [false, true] {
+            if zoom {
+                set_maximum_zoom(&mut ui);
+            }
+            let height = ui.debug_bounds("input").unwrap().size.height;
+            for field in ["capture-audio-setup", "speaker", "horizontal", "notes"] {
+                assert_eq!(
+                    ui.debug_bounds(field).unwrap().size.height,
+                    height,
+                    "{field}"
+                );
+            }
+
+            click(&mut ui, "speaker");
+            assert_eq!(
+                ui.debug_bounds("detail-editor").unwrap().size.height,
+                height
+            );
+            ui.simulate_keystrokes("l enter");
+            assert_eq!(ui.debug_bounds("speaker").unwrap().size.height, height);
+
+            click(&mut ui, "sweep-1");
+            ui.simulate_keystrokes("f2");
+            assert_eq!(
+                ui.debug_bounds("project-editor").unwrap().size.height,
+                height
+            );
+            ui.simulate_keystrokes("escape");
+        }
+    }
+}
+
+#[test]
 fn capture_then_describe_two_sweeps_independently() {
     for size in [shell::minimum_window_size(), shell::default_window_size()] {
         let (cx, window, mut ui) = setup();

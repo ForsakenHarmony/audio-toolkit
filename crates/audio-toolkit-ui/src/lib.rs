@@ -28,6 +28,8 @@ mod tooltip_label;
 mod tree;
 mod visibility;
 
+const CONTROL_HEIGHT: f32 = 18.;
+
 pub use alert::install_alerts;
 pub use button::{action_button, button, shortcut_button};
 pub use collapsible_section::collapsible_section;

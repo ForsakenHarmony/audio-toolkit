@@ -8,7 +8,7 @@ pub fn button(id: &'static str, label: impl Into<gpui::SharedString>) -> Button 
     Button::new(id)
         .accessibility_label(label.clone())
         .debug_selector(move || id.to_owned())
-        .h(ui(18.))
+        .h(ui(crate::CONTROL_HEIGHT))
         .line_height(ui(THEME.font.body_line))
         .rounded(ui(THEME.radius.control))
         .bg(rgb(THEME.colors.button))
