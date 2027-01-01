@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-dirs = "5"
+dirs = "7"
 audio-toolkit-theme.workspace = true
 audio-toolkit-tiling.workspace = true
 audio-toolkit-ui.workspace = true
