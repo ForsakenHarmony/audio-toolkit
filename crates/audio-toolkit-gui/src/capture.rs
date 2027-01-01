@@ -15,7 +15,8 @@ use audio_toolkit_measurement::{
 };
 pub use audio_toolkit_project::Analysis;
 use audio_toolkit_project::{
-    AnalysisJob, AnalysisOutcome, MeasurementId, ProjectData, Recording, SweepResult,
+    AnalysisJob, AnalysisOutcome, MeasurementDetails, MeasurementId, ProjectData, ProjectError,
+    Recording, SweepResult,
 };
 use std::sync::Arc;
 
@@ -128,6 +129,8 @@ impl SweepRow {
 pub struct SweepItem<'a> {
     row: &'a SweepRow,
     pub name: &'a Option<String>,
+    pub captured_at: std::time::SystemTime,
+    pub details: &'a MeasurementDetails,
     pub recording: &'a Arc<SweepRecording>,
     sweep: &'a SweepResult,
 }
@@ -243,14 +246,22 @@ impl Project {
             .ok()
     }
 
+    pub fn details(&self, id: usize) -> Result<&MeasurementDetails, ProjectError> {
+        Ok(&self.data.measurement(MeasurementId(id))?.details)
+    }
+
     pub fn sweep(&self, id: usize) -> SweepItem<'_> {
         let row = &self.sweeps[self.position(id).unwrap()];
         let key = MeasurementId(id);
+        let entry = self.data.measurement(key).unwrap();
+        let sweep = self.data.sweep(key).unwrap();
         SweepItem {
             row,
-            name: &self.data.measurement(key).unwrap().name,
+            name: &entry.name,
+            captured_at: self.data.captured_at(sweep.recording).unwrap(),
+            details: &entry.details,
             recording: self.data.sweep_audio(key).unwrap(),
-            sweep: self.data.sweep(key).unwrap(),
+            sweep,
         }
     }
 

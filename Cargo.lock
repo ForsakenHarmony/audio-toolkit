@@ -635,6 +635,7 @@ dependencies = [
  "futures-util",
  "gpui-fast",
  "gpui-fast-platform",
+ "jiff",
  "serde_json",
  "tempfile",
 ]

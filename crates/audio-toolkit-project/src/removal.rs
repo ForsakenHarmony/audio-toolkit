@@ -1,4 +1,6 @@
-use crate::{MeasurementEntry, MeasurementId, ProjectData, ProjectError, Recording, RecordingId};
+use crate::{
+    MeasurementEntry, MeasurementId, ProjectData, ProjectError, RecordingEntry, RecordingId,
+};
 use std::sync::Arc;
 
 pub struct RemovedMeasurement {
@@ -6,7 +8,7 @@ pub struct RemovedMeasurement {
     position: usize,
     entry: MeasurementEntry,
     // Keep a shared reference so measurements can restore their audio in any order.
-    recording: Option<(RecordingId, Recording)>,
+    recording: Option<(RecordingId, RecordingEntry)>,
 }
 
 impl ProjectData {
@@ -33,7 +35,7 @@ impl ProjectData {
     ) -> Result<RemovedMeasurement, ProjectError> {
         let entry = self.removable_measurement(id)?;
         let recording = match entry.source.recording_id() {
-            Some(id) => Some((id, self.recording(id)?.clone())),
+            Some(id) => Some((id, self.recording_entry(id)?.clone())),
             None => None,
         };
 

@@ -116,6 +116,7 @@ pub trait WorkspaceHost: Host {
     /// Finish an inline edit before Settings saves the focus target for dismissal.
     /// A rejected commit keeps focus in the editor for correction or Escape.
     fn editor_container(
+        input: &Entity<InlineEditor>,
         cx: &mut Context<Self>,
         commit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) -> bool + Copy + 'static,
     ) -> Div {
@@ -129,10 +130,40 @@ pub trait WorkspaceHost: Host {
                 false
             }
         };
+        let form_field = input.read(cx).is_form_field();
+        let outside = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            if form_field && window.default_prevented() {
+                return;
+            }
+            // Opening a wrapped value can move a different control under the
+            // pointer. The rest of the double-click belongs to the field.
+            if form_field && event.button == MouseButton::Left && event.click_count > 1 {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            finish(this, window, cx);
+        });
+        // GPUI's on_mouse_down_out includes the part of a scrolled editor
+        // hidden behind other panes. Only presses on visible text stay inside.
+        let probe = gpui::canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase == gpui::DispatchPhase::Capture
+                        && !window.has_active_prompt()
+                        && !hitbox.is_hovered_at(event.position, window)
+                    {
+                        outside(event, window, cx);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0();
         div()
-            .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
-                finish(this, window, cx);
-            }))
+            .child(probe)
+            .child(input.clone())
             .on_action(cx.listener(move |this, _: &OpenSettings, window, cx| {
                 if finish(this, window, cx) {
                     cx.propagate();
@@ -164,20 +195,26 @@ pub trait WorkspaceHost: Host {
     ) -> Div {
         let focus = return_focus.clone();
         let editor = input.clone();
-        Self::editor_container(cx, move |this, window, cx| finish(this, false, window, cx))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
-                if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
-                    if finish(this, key == "escape", window, cx) {
+        Self::editor_container(input, cx, move |this, window, cx| {
+            finish(this, false, window, cx)
+        })
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+            let key = event.keystroke.key.as_str();
+            if matches!(key, "enter" | "escape" | "tab") && !editor.read(cx).composing() {
+                let repeating_tab = key == "tab" && event.is_held;
+                if !repeating_tab && finish(this, key == "escape", window, cx) {
+                    if key == "tab" && editor.read(cx).is_form_field() {
+                        audio_toolkit_ui::tab_focus(event.keystroke.modifiers.shift, window, cx);
+                    } else {
                         window.focus(&focus, cx);
                     }
-                    window.prevent_default();
-                    cx.stop_propagation();
-                } else if matches!(key, "up" | "down") {
-                    cx.stop_propagation();
                 }
-            }))
-            .child(input.clone())
+                window.prevent_default();
+                cx.stop_propagation();
+            } else if matches!(key, "up" | "down") {
+                cx.stop_propagation();
+            }
+        }))
     }
 
     fn bind_workspace_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {

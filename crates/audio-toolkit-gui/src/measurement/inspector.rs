@@ -1,3 +1,6 @@
+mod details;
+pub(super) use details::Details;
+
 use super::MeasurementWorkspace;
 use crate::capture::{Analysis, SweepItem};
 use audio_toolkit_analysis::{AnalysisError, ChannelRole};
@@ -7,7 +10,12 @@ use audio_toolkit_ui::{details_header, details_row, details_table, form_body, to
 use gpui::{div, prelude::*, rgb, Div};
 
 impl MeasurementWorkspace {
-    pub(super) fn inspector(&self, width: f32) -> impl IntoElement {
+    pub(super) fn inspector(
+        &self,
+        tile: audio_toolkit_tiling::TileId,
+        width: f32,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl IntoElement {
         let fields = InspectorFields {
             stacked: width < 190.,
         };
@@ -32,10 +40,14 @@ impl MeasurementWorkspace {
             "recording"
         };
         let pipewire = recording.config().host == "PipeWire";
+        let captured = jiff::Timestamp::try_from(item.captured_at)
+            .map(|t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
+            .unwrap_or_else(|_| "Unavailable".into());
         let recording_fields = fields
             .table(
                 "Recording",
                 [
+                    ("Captured", captured),
                     (
                         if pipewire {
                             "Stream rate"
@@ -74,17 +86,18 @@ impl MeasurementWorkspace {
                 ))
             })
             .child(fields.field(
-                4,
+                5,
                 "Output device",
                 streams.output.device_description.clone(),
             ))
             .child(fields.field(
-                5,
+                6,
                 "Output channel",
                 channel_label("Output", &playback.output),
             ));
         body.id((scroll_id, index))
             .pb(ui(19.))
+            .child(self.measurement_details(tile, &item, &fields, cx))
             .child(recording_fields)
             .child(fields.analysis(&item))
             .child(fields.table(
@@ -119,7 +132,7 @@ impl MeasurementWorkspace {
             .when_some(streams.minimum_round_trip_frames, |s, frames| {
                 s.child(fields.table("Timing", [("Min. round trip", format!("{frames} frames"))]))
             })
-            .map(audio_toolkit_ui::scrollable)
+            .map(audio_toolkit_ui::scrollable_form_body)
             .into_any_element()
     }
 }

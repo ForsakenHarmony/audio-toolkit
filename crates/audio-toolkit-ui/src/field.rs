@@ -7,7 +7,7 @@ pub fn row() -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .h(ui(18.))
+        .h(ui(crate::CONTROL_HEIGHT))
         .gap(ui(6.))
 }
 

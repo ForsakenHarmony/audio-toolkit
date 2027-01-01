@@ -3,8 +3,8 @@ use audio_toolkit_theme::{ui, THEME};
 use gpui::{
     canvas, div, fill, point, prelude::*, px, rgb, App, Bounds, ClipboardItem, Context,
     DefiniteLength, ElementInputHandler, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ShapedLine, TextAlign,
-    UTF16Selection, Window,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ShapedLine,
+    TextAlign, UTF16Selection, Window,
 };
 use std::{cell::Cell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -28,6 +28,8 @@ pub enum EditorStyle {
         right: f32,
         max_width: DefiniteLength,
     },
+    /// A full-width text field in a form.
+    Field,
     /// A centered number that fills the available space in a composite control.
     Number,
 }
@@ -90,6 +92,7 @@ pub struct InlineEditor {
     anchor: usize,
     caret: usize,
     marked: Option<Range<usize>>,
+    selecting: bool,
     line: Option<ShapedLine>,
     origin: Rc<Cell<Point<Pixels>>>,
 }
@@ -119,15 +122,20 @@ impl InlineEditor {
             max_utf16,
             focus: cx
                 .focus_handle()
-                .tab_stop(matches!(style, EditorStyle::Number)),
+                .tab_stop(!matches!(style, EditorStyle::Text { .. })),
             text: text.into(),
             style,
             anchor: 0,
             caret: text.len(),
             marked: None,
+            selecting: false,
             line: None,
             origin: Rc::default(),
         }
+    }
+
+    pub fn is_form_field(&self) -> bool {
+        matches!(self.style, EditorStyle::Field)
     }
 
     pub fn text(&self) -> &str {
@@ -142,12 +150,23 @@ impl InlineEditor {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 
-    fn select(&mut self, index: usize, extend: bool, window: &Window, cx: &mut Context<Self>) {
+    fn text_changed(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.notify_text_input_changed(&self.focus);
+        if self.is_form_field() {
+            crate::reveal_focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn select(&mut self, index: usize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.caret = index;
         if !extend {
             self.anchor = index;
         }
         window.notify_text_selection_changed(&self.focus);
+        if self.is_form_field() && !self.selecting {
+            crate::reveal_focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -216,12 +235,11 @@ impl InlineEditor {
         }
     }
 
-    fn restore(&mut self, snapshot: Snapshot, window: &Window, cx: &mut Context<Self>) {
+    fn restore(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
         self.text = snapshot.text;
         self.anchor = snapshot.anchor;
         self.caret = snapshot.caret;
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.text_changed(window, cx);
     }
 
     fn undo(&mut self, _: &edit::Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -331,8 +349,7 @@ impl EntityInputHandler for InlineEditor {
     ) {
         self.replace(range, text);
         self.finish_edit();
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.text_changed(window, cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -354,8 +371,7 @@ impl EntityInputHandler for InlineEditor {
         } else {
             self.marked = Some(inserted);
         }
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.text_changed(window, cx);
     }
 
     fn bounds_for_range(
@@ -389,22 +405,38 @@ impl Render for InlineEditor {
         let zoom = audio_toolkit_theme::interface_scale(window);
         let mut run = window.text_style().to_run(self.text.len());
         run.color = rgb(THEME.colors.emphasis).into();
+        // Keep restored line breaks in the buffer. A space per CR or LF
+        // preserves byte offsets for selection and hit testing on one line.
         let line = window.text_system().shape_line(
-            self.text.clone().into(),
+            self.text.replace(['\n', '\r'], " ").into(),
             px(THEME.font.title) * zoom,
             &[run],
             None,
         );
         self.line = Some(line.clone());
         let id = self.id;
+        let release = |this: &mut Self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>| {
+            this.selecting = false;
+        };
         let editor = div()
             .id(id)
             .debug_selector(move || id.into())
             .track_focus(&self.focus)
             .aria_label(self.label)
             .aria_value(self.text.clone());
+        let text_input = |editor: gpui::Stateful<gpui::Div>| {
+            editor
+                .role(gpui::Role::TextInput)
+                .flex_none()
+                .h(ui(crate::CONTROL_HEIGHT))
+                .rounded(ui(THEME.radius.control))
+                .bg(rgb(THEME.colors.raised))
+                .border_1()
+                .border_color(rgb(THEME.colors.accent))
+        };
         let editor = match self.style {
             EditorStyle::Number => editor.size_full().role(gpui::Role::NumberInput),
+            EditorStyle::Field => text_input(editor.w_full().px(ui(4.))),
             EditorStyle::Text {
                 left,
                 right,
@@ -415,18 +447,11 @@ impl Render for InlineEditor {
                 let width = (line.width + px(left + right) * zoom)
                     .max(px(60.) * zoom)
                     .min(max);
-                editor
-                    .role(gpui::Role::TextInput)
-                    .flex_none()
+                text_input(editor)
                     .w(width)
                     .max_w(gpui::relative(1.))
                     .pl(ui(left - 1.))
                     .pr(ui(right - 1.))
-                    .h(ui(21.))
-                    .rounded(ui(THEME.radius.control))
-                    .bg(rgb(THEME.colors.raised))
-                    .border_1()
-                    .border_color(rgb(THEME.colors.accent))
             }
         };
         editor
@@ -469,6 +494,13 @@ impl Render for InlineEditor {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 && this.is_form_field() {
+                        this.selecting = false;
+                        this.anchor = 0;
+                        this.select(this.text.len(), true, window, cx);
+                        return;
+                    }
+                    this.selecting = true;
                     this.select(
                         this.index_at(event.position.x),
                         event.modifiers.shift,
@@ -478,10 +510,13 @@ impl Render for InlineEditor {
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if event.dragging() {
+                // The press that opened the editor belongs to the field underneath.
+                if this.selecting && event.dragging() {
                     this.select(this.index_at(event.position.x), true, window, cx);
                 }
             }))
+            .on_mouse_up(MouseButton::Left, cx.listener(release))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(release))
             .child(
                 div()
                     .size_full()
@@ -511,7 +546,7 @@ impl InlineEditor {
                         px(0.)
                     };
                 let zoom = audio_toolkit_theme::interface_scale(window);
-                let y = bounds.top() + px(2.) * zoom;
+                let y = bounds.center().y - px(THEME.font.title_line) * zoom / 2.;
                 origin.set(point(x, y));
                 let rect = |range: Range<usize>, top, bottom| {
                     let start = x + line.x_for_index(range.start);

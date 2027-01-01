@@ -21,7 +21,7 @@ pub fn visibility_toggle(
         .debug_selector(move || format!("eye-{id}"))
         .flex_none()
         .w(ui(VISIBILITY_WIDTH))
-        .h(ui(18.))
+        .h(ui(crate::CONTROL_HEIGHT))
         .cursor_pointer()
         .rounded(ui(THEME.radius.small))
         .hover(|s| s.bg(rgb(THEME.colors.hover)))

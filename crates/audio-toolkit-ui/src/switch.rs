@@ -11,7 +11,7 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> Switch {
         .flex()
         .flex_none()
         .items_center()
-        .h(ui(18.))
+        .h(ui(crate::CONTROL_HEIGHT))
         .focus_visible(|s| {
             s.bg(rgb(THEME.colors.selected()))
                 .text_color(rgb(THEME.colors.accent))

@@ -14,12 +14,18 @@ pub fn tab_focus(backwards: bool, window: &mut Window, cx: &mut App) {
     } else {
         window.focus_next(cx);
     }
+    // A user tabbing into a text field can start typing immediately.
+    window.dispatch_action(Box::new(crate::text_field::EditField), cx);
+    reveal_focus(window, cx);
+}
+
+pub fn reveal_focus(window: &mut Window, cx: &mut App) {
     window.dispatch_action(Box::<RevealFocus>::default(), cx);
 }
 
 // A section can be taller than the viewport. Bubble the field's own bounds
 // up to the nearest scrolling form without making the section focusable.
-pub(crate) fn report_bounds(row: Div) -> Div {
+pub fn report_bounds(row: Div) -> Div {
     let (bounds, probe) = crate::control_bounds();
     row.child(probe)
         .on_action(move |request: &RevealFocus, _, cx| {
@@ -31,12 +37,12 @@ pub(crate) fn report_bounds(row: Div) -> Div {
 // Standalone actions have no field bounds. Reveal their enclosing section instead.
 pub(super) fn reveal_section(
     scroll: ScrollHandle,
-    index: usize,
+    fallback: Option<usize>,
 ) -> impl Fn(&RevealFocus, &mut Window, &mut App) {
     move |request, window, cx| {
         if let Some(bounds) = request.0.get() {
             crate::scroll::reveal(&scroll, bounds, window, cx);
-        } else {
+        } else if let Some(index) = fallback {
             scroll.scroll_to_item(index);
             window.refresh();
         }
@@ -76,7 +82,7 @@ impl RenderOnce for ScrollableForm {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .on_action(reveal_section(scroll, index))
+                    .on_action(reveal_section(scroll, Some(index)))
                     .child(section),
             );
         }

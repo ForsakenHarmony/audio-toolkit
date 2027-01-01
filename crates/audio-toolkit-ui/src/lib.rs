@@ -5,6 +5,7 @@
 
 mod alert;
 mod button;
+mod collapsible_section;
 mod details;
 mod dropdown;
 mod empty_state;
@@ -21,13 +22,17 @@ mod scrollable_form;
 mod slider;
 mod swatch;
 mod switch;
+mod text_field;
 mod tooltip;
 mod tooltip_label;
 mod tree;
 mod visibility;
 
+const CONTROL_HEIGHT: f32 = 18.;
+
 pub use alert::install_alerts;
 pub use button::{action_button, button, shortcut_button};
+pub use collapsible_section::collapsible_section;
 pub use details::{details_header, details_row, details_table};
 pub use dropdown::{dropdown_field, dropdown_label, Dropdown, OpenDropdown};
 pub use empty_state::empty_state;
@@ -43,12 +48,15 @@ pub use popup_menu::{
     menu_chevron, menu_row, menu_surface, menu_trigger, popup_at, MenuItem, MenuSpec, PopupMenu,
 };
 pub use scale::{Linear, Logarithmic, Scale};
-pub use scroll::{scrollable, tracked_scrollable};
+pub use scroll::{scrollable, scrollable_form_body, tracked_scrollable};
 pub use scrollable_fields::scrollable_fields;
-pub use scrollable_form::{scrollable_form, tab_focus};
+pub use scrollable_form::{
+    report_bounds as reveal_on_tab, reveal_focus, scrollable_form, tab_focus,
+};
 pub use slider::{Slider, SliderDrag};
 pub use swatch::swatch;
 pub use switch::switch;
+pub use text_field::text_field;
 pub use tooltip::tooltip;
 pub use tooltip_label::{tooltip_label, TooltipLabel};
 pub use tree::{

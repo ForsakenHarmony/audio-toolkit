@@ -18,6 +18,6 @@ impl RenderOnce for ScrollableFields {
         self.0
             .overflow_y_scroll()
             .track_scroll(&scroll)
-            .on_action(reveal_section(scroll, 0))
+            .on_action(reveal_section(scroll, Some(0)))
     }
 }

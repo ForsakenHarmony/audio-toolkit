@@ -354,3 +354,16 @@ fn capturing_after_undoing_folder_removal_keeps_new_sweeps_in_measurements() {
     assert_eq!(project.sweep(0).folder, left);
     assert_eq!(project.selected().unwrap().folder, FolderId::DEFAULT);
 }
+
+#[test]
+fn setting_details_for_an_unknown_measurement_returns_an_error_without_recording_history() {
+    let mut project = Project::default();
+
+    let result = project.set_details(0, MeasurementDetails::default());
+
+    assert_eq!(
+        result,
+        Err(ProjectError::MissingMeasurement(MeasurementId(0)))
+    );
+    assert!(project.history().undo.is_none());
+}

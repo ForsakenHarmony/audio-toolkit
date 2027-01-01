@@ -33,6 +33,55 @@ fn add_analyzed_sweep(data: &mut ProjectData) -> audio_toolkit_project::Measurem
 }
 
 #[test]
+fn opening_restored_notes_preserves_line_breaks_and_sweep_details() {
+    use audio_toolkit_project::{MeasurementDetails, MeasurementPosition};
+
+    let mut cx = TestAppContext::single();
+    let mut data = ProjectData::default();
+    let saved = [
+        ("Left", "On axis", Some(0.), "Grille off\r\nOn stand\n"),
+        ("Right", "Seat A", None, "  Grille on  "),
+    ]
+    .map(|(speaker, name, horizontal_degrees, notes)| {
+        let id = add_analyzed_sweep(&mut data);
+        let captured = data.captured_at(data.sweep(id).unwrap().recording).unwrap();
+        let details = MeasurementDetails {
+            speaker: speaker.into(),
+            notes: notes.into(),
+            position: MeasurementPosition {
+                name: name.into(),
+                horizontal_degrees,
+                ..Default::default()
+            },
+        };
+        data.set_details(id, details.clone()).unwrap();
+        (id, captured, details)
+    });
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        MeasurementWorkspace::from_project(window, cx, data)
+    });
+    let mut ui = VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+
+    click(&mut ui, "sweep-1");
+    click(&mut ui, "position-notes");
+    click(&mut ui, "notes");
+    assert!(ui.debug_bounds("detail-editor").is_some());
+    click(&mut ui, "sweep-2");
+    click(&mut ui, "notes");
+    ui.simulate_keystrokes("enter");
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        for (id, captured, details) in saved {
+            let item = project.sweep(id.0);
+            assert_eq!(item.captured_at, captured);
+            assert_eq!(item.details, &details);
+        }
+    });
+}
+
+#[test]
 fn offline_project_keeps_its_route_until_the_user_applies_a_valid_replacement() {
     for size in [shell::minimum_window_size(), shell::default_window_size()] {
         let mut cx = TestAppContext::single();
