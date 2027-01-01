@@ -175,6 +175,8 @@ Reopen a saved project with the interface disconnected. Check that the measureme
 
 ## Milestone 3: Measure a live transfer function
 
+[Browse issues by topic](milestone-3-tickets.md)
+
 ### User outcome
 
 Watch magnitude, phase and coherence change at one or more microphone positions while tuning a loudspeaker. Capture the responses before an adjustment and compare them with the live results. Use a live tuning layout in Measurement with the same project, plots and Inspector as sweeps. Reserve the separate Live mode for continuous monitoring.

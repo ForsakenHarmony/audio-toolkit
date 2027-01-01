@@ -48,36 +48,19 @@ For `K` consecutive windows of `N` samples at fixed hop `H`, the span is `N + (K
 
 To meet the [replay requirement](roadmap.md#milestone-3-measure-a-live-transfer-function), bound history by sample age even when bins stop updating. Keep both aligned inputs, window positions or a deterministic hop, channel roles, reference delay, validity and reset boundaries, and [versioned analysis settings](adr/0007-save-projects-in-redb.md#project-contents). Exclude [windows spanning gaps or reference loss](adr/0005-separate-input-collection-from-playback.md#timing-and-live-control). A finite FIFO fits this model. Recursive or cumulative averaging needs earlier state or all observations since reset for exact replay. A settling time alone gives no exact cutoff.
 
-## Research tickets for Milestone 3
-
-### Compare live transfer function estimators before choosing a default
-
-[Issue #142](https://github.com/ForsakenHarmony/audio-toolkit/issues/142)
-
-Part of [#114](https://github.com/ForsakenHarmony/audio-toolkit/issues/114). Use the same [recordings](milestone-3-tickets.md#a15-provide-deterministic-multichannel-live-audio-fixtures), windows, delay compensation, validity rules and temporal weights for each method. Separate the choice of complex transfer estimate from the way a magnitude trace summarizes successive observations.
+## Compare live transfer function estimators before choosing a default
 
 For reference spectrum `X` and microphone spectrum `Y`, [H1](https://www.artalabs.hr/download/ARTA-user-manual.pdf#page=60) divides the average of `conj(X) × Y` by the average of `|X|²`. For nonzero reference bins, this weights each complex ratio `Y / X` by reference power. A loud passage can outweigh several quiet ones. [H1 assumes noise uncorrelated with the system input](https://www.mathworks.com/help/signal/ref/tfestimate.html). Noise in the reference can inflate the denominator and bias the estimate low.
 
-- Compare H1 with averaging complex ratios directly. For magnitude, also compare mean dB, mean linear magnitude and RMS magnitude. Record what each method reports when two equal-level responses have opposite phase.
-- Use deterministic fixtures with known gain, delay and reflections. Vary reference level, add independent noise to each channel separately, leave some frequency bands unexcited and change gain mid-average. Include a residual delay large enough to affect short windows.
-- Report magnitude and phase errors, impulse peak timing, time to settle after a change, and behavior in weak bins. Check fixed FFTs and frequency-dependent windows. Reproduce the results offline from retained samples.
+Two equal-level observations with opposite phase cancel in a complex average with equal weights. Mean dB, mean linear magnitude and RMS magnitude all preserve the level in this example. Choosing how to display magnitude still leaves the question of which complex response to use for phase, impulse and export. [Issue #142](https://github.com/ForsakenHarmony/audio-toolkit/issues/142) compares these choices on the [same recordings](https://github.com/ForsakenHarmony/audio-toolkit/issues/139).
 
-Publish the fixtures, numerical comparisons and proposed tolerances. Recommend a default and explain when it fails. For each alternative, describe when a user needs to select it. Verify that switching estimators on a retained recording needs no new capture. Specify which complex values feed phase, impulse, export and later processing.
+## Estimate coherence with response averaging off
 
-### Estimate coherence with response averaging off
+The latest observation can supply magnitude and phase. For coherence, [one observation gives unity wherever both spectra are nonzero](https://www.mathworks.com/help/signal/ref/mscohere.html), even for unrelated signals.
 
-[Issue #143](https://github.com/ForsakenHarmony/audio-toolkit/issues/143)
+[Issue #143](https://github.com/ForsakenHarmony/audio-toolkit/issues/143) compares a fixed FIFO with a bounded time-weighted history. Both can end at the same sample as the displayed response. Weighting recent observations more heavily reduces the influence of older audio. The same weights apply to the cross-spectrum and both power spectra before [normalizing](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.coherence.html).
 
-Part of [#114](https://github.com/ForsakenHarmony/audio-toolkit/issues/114). With response averaging off, show the latest magnitude and phase. Use enough observations to estimate coherence. [One observation gives unity wherever both spectra are nonzero](https://www.mathworks.com/help/signal/ref/mscohere.html), even for unrelated signals. Until enough evidence exists, mark coherence unavailable.
-
-Compare three histories on identical samples. Test the response history alone, a separate fixed FIFO and a bounded time-weighted history. For the time-weighted case, end both estimates at the same sample. Reuse the response observations and weights when sufficient. Otherwise extend the history only as far back as needed per frequency. Give recent observations more weight and apply the same weights to the cross-spectrum and both power spectra before [normalizing](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.coherence.html).
-
-- Vary sample rate, window duration, hop and overlap. Include fixed FFTs and frequency-dependent windows. Measure how often unrelated signals appear coherent, how soon a stable response is usable and how quickly a change in polarity or delay registers. Report these by frequency.
-- Test averaging off, short FIFO and LPF settings, weak bands, startup, manual reset, reference loss and gaps. Never carry contributions across a reset. Keep the extra samples and settings needed to reproduce coherence on an early capture.
-- Use the [shared fixtures](milestone-3-tickets.md#a15-provide-deterministic-multichannel-live-audio-fixtures) to compare a narrow gap, a quiet usable feed, microphone noise, digital silence and a muted reference with residual noise. Vary noise level and interruption duration. Report false resets, missed losses and recovery time. Specify the level, frequency coverage and duration criteria for leaving gaps, resetting a whole measurement and resuming it. Describe ambiguous cases. Low coherence alone cannot establish reference loss.
-- Recommend a minimum history, maximum age and weighting rule. Define when to show gaps, how to distinguish weak excitation and whether to report magnitude or magnitude-squared coherence. Document thresholds in the chosen scale.
-
-#### Why overlap matters
+### Why overlap matters
 
 The table shows how overlap affected [magnitude-squared coherence](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.coherence.html) in a simulation of unrelated noise. Use these values to reproduce the experiment. Choose acceptance thresholds separately.
 
