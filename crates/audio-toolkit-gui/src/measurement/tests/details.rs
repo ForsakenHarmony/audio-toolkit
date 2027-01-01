@@ -505,9 +505,15 @@ fn double_clicking_wrapped_text_replaces_only_the_original_field() {
             ui.simulate_input(text);
             ui.simulate_keystrokes("enter");
 
-            let position = ui.debug_bounds(field).unwrap().center();
+            let saved = ui.debug_bounds(field).unwrap();
+            let single_line = ui.debug_bounds("input").unwrap().size.height;
+            assert!(
+                saved.size.height > single_line,
+                "{field} did not wrap at {size:?}"
+            );
+
             click(&mut ui, field);
-            second_click(&mut ui, position);
+            second_click(&mut ui, saved.center());
             ui.simulate_keystrokes("c enter");
 
             cx.read(|cx| {
