@@ -60,6 +60,8 @@ target/release/examples/live_windows rates
 
 The [shared sample arrays for #139](../crates/audio-toolkit-measurement/tests/common/live.rs) simulate a split mixer feed. The first command compares uniform hops. Each noise recording covers frames [0, 192,000) at 48 kHz. Multiply Mulberry32 noise with seed 42 by 0.25. Send one copy to the reference and the other through the specified path to the microphone. Use zero before frame zero, no added noise and no compensation. Each case starts fresh.
 
+For the uniform-hop comparisons, synchronize all grids at frame 96,000, exactly 2 s. The step and burst start one frame after that observation ends. Evaluate both at every hop from `96,000 + hop` through `144,000 + hop` inclusive. For a 20 ms window with a 40 ms hop, starting at the first full window would shift these ends by 20 ms. The recommended mixed schedule already has an end at 2 s for every band.
+
 ### Peak resolution and update latency
 
 For steady signals use `sum(conj(X) × Y) / sum(|X|²)` with reference X and microphone Y over all ends from 96,000 through 192,000 inclusive. The 480 and 1,920 frame hops give 201 and 51 observations respectively. Overlap makes these observations correlated. Run a peaking EQ with +9 dB at 60 Hz and Q = 12. Report the highest native bin in 40 through 80 Hz.
