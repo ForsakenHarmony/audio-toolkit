@@ -4,6 +4,12 @@ use std::path::Path;
 
 pub const MANIFEST: TableDefinition<&str, &[u8]> = TableDefinition::new("manifest");
 
+pub fn manifest(tx: &redb::ReadTransaction) -> Value {
+    let table = tx.open_table(MANIFEST).unwrap();
+    let bytes = table.get("manifest").unwrap().unwrap();
+    serde_json::from_slice(bytes.value()).unwrap()
+}
+
 pub fn edit_manifest(path: &Path, change: impl FnOnce(&mut Value)) {
     let db = Database::open(path).unwrap();
     let tx = db.begin_write().unwrap();

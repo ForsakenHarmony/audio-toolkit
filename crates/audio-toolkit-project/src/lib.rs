@@ -1,10 +1,12 @@
 //! Project data independent of windows, device handles and running analysis jobs.
+mod capture_time;
 mod removal;
 mod snapshot;
 mod storage;
 mod sweep;
 
 use audio_toolkit_measurement::{InputRecording, SweepRecording};
+use capture_time::CaptureTime;
 use indexmap::IndexMap;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 
@@ -27,7 +29,7 @@ pub struct MeasurementId(pub usize);
 #[derive(Clone, Debug)]
 struct RecordingEntry {
     audio: Recording,
-    captured_at: SystemTime,
+    captured_at: CaptureTime,
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +129,8 @@ pub struct ProjectData {
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ProjectError {
+    #[error("invalid capture time")]
+    InvalidCaptureTime,
     #[error("project sample rate must be positive")]
     InvalidRate,
     #[error("unsupported sweep analysis version {0}")]
@@ -179,8 +183,13 @@ impl ProjectData {
         let id = RecordingId(self.next_recording);
         self.changed();
         self.next_recording += 1;
-        self.recordings
-            .insert(id, RecordingEntry { audio, captured_at });
+        self.recordings.insert(
+            id,
+            RecordingEntry {
+                audio,
+                captured_at: captured_at.into(),
+            },
+        );
         id
     }
 
@@ -189,7 +198,7 @@ impl ProjectData {
     }
 
     pub fn captured_at(&self, id: RecordingId) -> Result<SystemTime, ProjectError> {
-        Ok(self.recording_entry(id)?.captured_at)
+        self.recording_entry(id)?.captured_at.system_time()
     }
 
     fn recording_entry(&self, id: RecordingId) -> Result<&RecordingEntry, ProjectError> {

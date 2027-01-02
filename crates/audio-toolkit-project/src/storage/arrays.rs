@@ -206,6 +206,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn transfer_chunks_end_on_the_last_whole_point() {
+        let db = redb::Database::builder()
+            .create_with_backend(redb::backends::InMemoryBackend::new())
+            .unwrap();
+        let tx = db.begin_write().unwrap();
+        let mut writer = Writer {
+            table: tx.open_table(TABLE).unwrap(),
+            next_id: 0,
+        };
+        let point = TransferPoint {
+            hz: 100.,
+            estimate: TransferEstimate::NoExcitation,
+        };
+
+        for (points, chunks) in [(0, 0), (20_950, 2), (20_951, 3)] {
+            let array = writer.write(&vec![point; points]).unwrap();
+            assert_eq!(writer.table.len().unwrap(), chunks);
+
+            array.remove(&mut writer.table).unwrap();
+            assert!(writer.table.is_empty().unwrap());
+        }
+    }
+
+    #[test]
     fn only_recorded_samples_can_contain_non_finite_values() {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut bytes = Vec::new();

@@ -1,5 +1,5 @@
 use super::arrays::{Array, Reader, Writer};
-use crate::{Recording, RecordingEntry, RecordingId};
+use crate::{CaptureTime, Recording, RecordingEntry, RecordingId};
 use anyhow::{ensure, Result};
 use audio_toolkit_measurement::{
     Channel, DuplexConfig, DuplexInfo, InputRecording, RecordedInput, StreamInfo, Sweep,
@@ -22,7 +22,7 @@ fn check_v1_sweep(sweep: Sweep) -> Result<()> {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Audio {
     pub id: RecordingId,
-    captured_at: std::time::SystemTime,
+    captured_at: CaptureTime,
     frames: usize,
     inputs: Vec<Input>,
     acquisition: Acquisition,
@@ -108,6 +108,7 @@ impl Audio {
     }
 
     pub fn load(&self, reader: &mut Reader) -> Result<RecordingEntry> {
+        self.captured_at.system_time()?;
         let inputs = self
             .inputs
             .iter()

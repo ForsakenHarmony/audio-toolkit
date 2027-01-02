@@ -127,9 +127,7 @@ fn version_one_chunks_hold_whole_elements_of_each_encoding() {
 
     let db = Database::builder().open_read_only(&path).unwrap();
     let tx = db.begin_read().unwrap();
-    let manifest = tx.open_table(support::MANIFEST).unwrap();
-    let json: serde_json::Value =
-        serde_json::from_slice(manifest.get("manifest").unwrap().unwrap().value()).unwrap();
+    let json = support::manifest(&tx);
     let arrays = tx
         .open_table(TableDefinition::<u64, &[u8]>::new("arrays"))
         .unwrap();

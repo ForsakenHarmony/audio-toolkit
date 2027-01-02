@@ -16,6 +16,8 @@ Pack as many whole elements as fit in 261,888 bytes. This leaves at least 256 by
 ### Project contents
 
 - Store each [recording](0003-retain-recordings-independently-of-analysis.md) once by stable identity. Keep its actual rate, frame count, acquisition settings, stream descriptions, ordered channel identities, timing, warnings and exact aligned input arrays. For sweeps, include the output route, resolved stimulus settings and actual playback array. A live recording can omit playback.
+- Store the recording's capture time as whole seconds and fractional nanoseconds from the Unix epoch. Set `before_epoch` for earlier times. Preserve all nine fractional digits even on systems whose clocks have lower resolution.
+- Keep speaker identity, position name, horizontal and vertical angles, distance and notes with each measurement. Preserve the difference between an unset coordinate and zero.
 - Give each measurement its own identity, ordered [direct source links](0004-keep-direct-sources-of-derived-results.md), channel roles, timing reference, analysis version, parameters and status. Two measurements can point to the same recording. Store the successful result with the parameters that produced it. A recording can await analysis or retain a failure without a result. An interrupted retry leaves any prior successful result intact.
 - Keep trace definitions, folder order, names and project display settings separate from numerical results. Embed calibration data needed offline. Exclude device handles, active jobs and machine preferences. Later processing chains can have their own identities, ordered operations and versioned parameters. Link users of a shared chain by identity.
 

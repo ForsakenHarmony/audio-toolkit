@@ -1,7 +1,7 @@
 use audio_toolkit_analysis::{AnalysisError, TransferEstimate};
 use audio_toolkit_project::*;
 use flate2::read::GzDecoder;
-use redb::{Database, TableDefinition};
+use redb::{Database, ReadableDatabase, TableDefinition};
 use serde_json::json;
 use std::{fs, path::Path, sync::Arc, time::Duration};
 use tempfile::{NamedTempFile, TempPath};
@@ -284,6 +284,10 @@ fn incremental_details_edit_keeps_the_capture_time_and_advances_one_revision() {
     let (mut project, mut file) = ProjectFile::open(&path).unwrap();
     let recording = project.sweep(LINE).unwrap().recording;
     let captured = project.captured_at(recording).unwrap();
+    assert_eq!(
+        captured,
+        std::time::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700)
+    );
     let before = project.id();
     let details = MeasurementDetails {
         speaker: "Left".into(),
@@ -309,6 +313,39 @@ fn incremental_details_edit_keeps_the_capture_time_and_advances_one_revision() {
 }
 
 #[test]
+fn both_save_paths_keep_capture_precision_beyond_the_host_clock() {
+    let path = fixture();
+    let timestamp = json!({"secs_since_epoch": 1_700_000_000, "nanos_since_epoch": 123_456_789});
+    support::edit_manifest(&path, |v| {
+        v["recordings"][0]["captured_at"] = timestamp.clone();
+        v["recordings"][1]["captured_at"] =
+            json!({"secs_since_epoch": 1, "nanos_since_epoch": 500_000_000, "before_epoch": true});
+    });
+    let (mut project, mut file) = ProjectFile::open(&path).unwrap();
+    assert_eq!(
+        project.captured_at(RecordingId(1)).unwrap(),
+        std::time::UNIX_EPOCH - Duration::from_millis(1500)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("copy");
+    let mut destination = ProjectFile::new(&copy).unwrap();
+
+    project.rename(LINE, Some("Edited".into())).unwrap();
+    let snapshot = project.snapshot();
+    for target in [&mut file, &mut destination] {
+        assert_eq!(target.save(&snapshot, || false).outcome, SaveOutcome::Saved);
+    }
+
+    for saved in [&*path, copy.as_path()] {
+        let db = Database::builder().open_read_only(saved).unwrap();
+        let tx = db.begin_read().unwrap();
+        let json = support::manifest(&tx);
+        assert_eq!(json["recordings"][0]["captured_at"], timestamp);
+        assert_eq!(json["recordings"][1]["captured_at"]["before_epoch"], true);
+    }
+}
+
+#[test]
 fn rejects_invalid_links_counts_and_encodings() {
     for (pointer, replacement) in [
         ("/format", json!("other")),
@@ -320,6 +357,14 @@ fn rejects_invalid_links_counts_and_encodings() {
         ("/measurements/2/id", json!(0)),
         ("/recordings/1/id", json!(0)),
         ("/recordings/0/frames", json!(10)),
+        (
+            "/recordings/0/captured_at/secs_since_epoch",
+            json!(u64::MAX),
+        ),
+        (
+            "/recordings/0/captured_at/nanos_since_epoch",
+            json!(1_000_000_000),
+        ),
         ("/recordings/0/inputs/0/samples/count", json!(u64::MAX)),
         ("/recordings/0/inputs/0/samples/chunk_bytes", json!(0)),
         (
@@ -440,6 +485,23 @@ fn rejects_off_grid_impulse_times_but_preserves_unfamiliar_versions() {
         project.sweep(LINE).unwrap().result().unwrap().impulse()[1].seconds,
         0.009
     );
+}
+
+#[test]
+fn rejects_non_finite_transfer_ratios_and_impulse_amplitudes() {
+    for (id, offset, value) in [
+        (5, 9, f64::NAN),
+        (5, 17, f64::INFINITY),
+        (6, 8, f64::NEG_INFINITY),
+    ] {
+        let path = fixture();
+        edit_chunk(&path, id, |mut bytes| {
+            bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+            Some(bytes)
+        });
+
+        assert!(ProjectFile::open(path).is_err());
+    }
 }
 
 #[test]
