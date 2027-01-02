@@ -198,7 +198,7 @@ Split the mixer signal before the system under test. Send one feed to the refere
 
 #### Analyze the response
 
-- Compute a continuous dual-channel transfer function. Default to frequency-dependent windows for live tuning and offer a fixed FFT size. Compare multiple FFTs with a separate window per frequency before choosing how to implement frequency-dependent analysis.
+- Compute a continuous dual-channel transfer function. Default to frequency-dependent windows for live tuning and offer a fixed FFT size. Use the [window comparison](live-windows.md) for the frequency grid, analysis cadence and offline replay.
 - Offer [live averaging](live-transfer-averaging.md) with Off, FIFO and low-pass filtering (LPF). Keep the history bounded and the result reproducible from the recording. Evaluate finite weighting against recursive filtering for responsiveness and replay accuracy.
 - [Compare transfer function estimators and magnitude averages](live-transfer-averaging.md#compare-live-transfer-function-estimators-before-choosing-a-default) before choosing defaults or deciding which choices users can configure.
 - Keep coherence available with response averaging off once enough observations exist. [Investigate a minimum history for coherence](live-transfer-averaging.md#estimate-coherence-with-response-averaging-off) that stays as close as possible to the audio behind the response.
