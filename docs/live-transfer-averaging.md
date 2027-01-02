@@ -50,9 +50,7 @@ To meet the [replay requirement](roadmap.md#milestone-3-measure-a-live-transfer-
 
 ## Compare live transfer function estimators before choosing a default
 
-For reference spectrum `X` and microphone spectrum `Y`, [H1](https://www.artalabs.hr/download/ARTA-user-manual.pdf#page=60) divides the average of `conj(X) × Y` by the average of `|X|²`. For nonzero reference bins, this weights each complex ratio `Y / X` by reference power. A loud passage can outweigh several quiet ones. [H1 assumes noise uncorrelated with the system input](https://www.mathworks.com/help/signal/ref/tfestimate.html). Noise in the reference can inflate the denominator and bias the estimate low.
-
-Two equal-level observations with opposite phase cancel in a complex average with equal weights. Mean dB, mean linear magnitude and RMS magnitude all preserve the level in this example. Choosing how to display magnitude still leaves the question of which complex response to use for phase, impulse and export. [Issue #142](https://github.com/ForsakenHarmony/audio-toolkit/issues/142) compares these choices on the [same recordings](https://github.com/ForsakenHarmony/audio-toolkit/issues/139).
+The [estimator study](live-transfer-estimators.md) recommends H1 and its magnitude for a clean mixer feed. With independent microphone noise, H1 gave 0.49 dB RMS magnitude error on the fixed FFT. Averaging complex ratios gave 1.04 dB. The study also compares three magnitude summaries and shows how reference noise, phase cancellation and residual delay affect the result.
 
 ## Estimate coherence with response averaging off
 
