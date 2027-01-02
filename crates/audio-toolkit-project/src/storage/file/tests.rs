@@ -514,13 +514,10 @@ fn a_missing_path_after_a_failed_commit_does_not_hide_the_io_error() {
         false
     });
 
-    let SaveOutcome::Failed(error) = report.outcome else {
-        panic!("commit should fail")
+    let SaveOutcome::Failed(FileError::Database(error)) = report.outcome else {
+        panic!("expected a database error, got {:?}", report.outcome)
     };
-    assert!(
-        error.to_string().contains("simulated disk failure"),
-        "{error}"
-    );
+    assert!(error.contains("simulated disk failure"), "{error}");
     assert_eq!(
         file.save(&snapshot, || false).outcome,
         SaveOutcome::Failed(FileError::ExternalChange)
@@ -529,15 +526,18 @@ fn a_missing_path_after_a_failed_commit_does_not_hide_the_io_error() {
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn unavailable_file_watch_stops_an_incremental_save_before_writing() {
+fn unavailable_file_watch_allows_a_new_file_but_blocks_an_incremental_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("project");
     let mut file = ProjectFile::new(&path).unwrap();
     let mut project = ProjectData::default();
+
+    super::super::watch::FAIL_WATCH.set(true);
     assert_eq!(
         file.save(&project.snapshot(), || false).outcome,
         SaveOutcome::Saved
     );
+    assert_eq!(ProjectFile::open(&path).unwrap().0.id(), project.id());
     let before = std::fs::read(&path).unwrap();
     project.set_sample_rate(96_000).unwrap();
 

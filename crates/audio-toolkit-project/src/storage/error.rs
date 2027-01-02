@@ -20,10 +20,25 @@ impl From<anyhow::Error> for FileError {
         if let Some(kind) = error.downcast_ref::<Self>() {
             return kind.clone();
         }
-        match error.downcast_ref::<redb::DatabaseError>() {
-            Some(redb::DatabaseError::DatabaseAlreadyOpen) => Self::Busy,
-            Some(reason) => Self::Database(reason.to_string()),
-            None => Self::Other(format!("{error:#}")),
+        if matches!(
+            error.downcast_ref::<redb::DatabaseError>(),
+            Some(redb::DatabaseError::DatabaseAlreadyOpen)
+        ) {
+            return Self::Busy;
+        }
+        // Each redb operation returns its own error type through anyhow.
+        let message = format!("{error:#}");
+        if error.is::<redb::DatabaseError>()
+            || error.is::<redb::TransactionError>()
+            || error.is::<redb::TableError>()
+            || error.is::<redb::StorageError>()
+            || error.is::<redb::SetDurabilityError>()
+            || error.is::<redb::CommitError>()
+            || error.is::<redb::BackendError>()
+        {
+            Self::Database(message)
+        } else {
+            Self::Other(message)
         }
     }
 }

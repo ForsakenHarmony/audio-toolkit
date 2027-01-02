@@ -250,6 +250,17 @@ fn unknown_analysis_is_viewable_and_failed_reanalysis_keeps_the_result() {
 }
 
 #[test]
+fn missing_manifest_table_reports_a_database_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project");
+    Database::create(&path).unwrap().close().unwrap();
+
+    let error = ProjectFile::open(&path).err().unwrap();
+
+    assert!(matches!(error, FileError::Database(_)), "{error:?}");
+}
+
+#[test]
 fn rejects_future_versions_before_decoding_their_contents() {
     let path = fixture();
     support::edit_manifest(&path, |v| {

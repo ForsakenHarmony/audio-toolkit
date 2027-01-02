@@ -47,7 +47,9 @@ Save a fixed project revision. Open an existing project for writing only during 
 
 On routine saves to the unchanged file, leave `set_check_integrity_on_open` off. A [plain writable open](https://docs.rs/redb/5.0.1/redb/struct.Database.html#method.open) trusts the file and may panic on undetected corruption. A matching project revision alone cannot rule out external changes. If corruption is suspected, require a checked read-only open before proceeding.
 
-On macOS and Linux, watch the file for writes before verifying it and through commit and close. If the watch cannot start, stop before changing the file. Unix locks require cooperating writers. Use a whole-file digest on Windows, when timestamps are coarse or when no watch covered the interval between saves. This costs extra reads on large projects but still lets a rename reuse every recording.
+On macOS and Linux, watch an existing destination before verifying it and until the writer closes or replaces it. If the watch cannot start, leave the destination untouched. Save As to a new name remains available. The watch on the temporary file is optional because the writer holds a lock and checks the whole-file digest before and after the rename.
+
+Unix locks require cooperating writers. Use a whole-file digest on Windows, when timestamps are coarse or when no watch covered the interval between saves. This costs extra reads on large projects but still lets a rename reuse every recording.
 
 Use immediate durability and [quick repair](https://docs.rs/redb/5.0.1/redb/struct.WriteTransaction.html#method.set_quick_repair). Quick repair enables [two-phase commit](https://docs.rs/redb/5.0.1/redb/struct.WriteTransaction.html#method.set_two_phase_commit), which flushes the new data before making the revision current and syncs again afterwards.
 

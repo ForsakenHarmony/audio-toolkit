@@ -388,8 +388,9 @@ pub(super) fn publish(
     let Stage {
         temp, name, guard, ..
     } = stage;
-    // The database has closed. Protect its contents while checking the
-    // destination, which can take much longer than the rename.
+    // The staged file stays locked and we check its digest before and after
+    // the rename. Its watch is optional so Save As to a new name still works
+    // at the watch limit. Stamp::lock requires a watch on an existing target.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let watch = super::watch::WriteWatch::start(&name.identity).ok();
     ensure!(
