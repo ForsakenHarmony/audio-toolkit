@@ -48,12 +48,15 @@ fn errors(bins: &[Option<Bin>], hz: std::ops::Range<usize>, residual: usize, ech
     }
 }
 
-fn peaks(bins: &[Option<Bin>]) -> [usize; 2] {
+pub fn impulse_peaks(bins: &[Option<Bin>]) -> Option<[(usize, f64); 2]> {
+    if bins.iter().all(Option::is_none) {
+        return None;
+    }
     let inverse = FftPlanner::new().plan_fft_inverse(LONG);
-    [0, 1].map(|i| {
+    Some([0, 1].map(|i| {
         let mut spectrum: Vec<_> = (0..LONG)
             .map(|k| {
-                let h = bins[k.min(LONG - k)].unwrap().complex[i];
+                let h = bins[k.min(LONG - k)].map_or(Complex64::default(), |bin| bin.complex[i]);
                 if k > LONG / 2 {
                     h.conj()
                 } else {
@@ -62,10 +65,11 @@ fn peaks(bins: &[Option<Bin>]) -> [usize; 2] {
             })
             .collect();
         inverse.process(&mut spectrum);
-        (0..LONG)
+        let frame = (0..LONG)
             .max_by(|&a, &b| spectrum[a].re.abs().total_cmp(&spectrum[b].re.abs()))
-            .unwrap()
-    })
+            .unwrap();
+        (frame, spectrum[frame].re / LONG as f64)
+    }))
 }
 
 /// Keep the shortest aligned span that includes the delayed reference.
@@ -107,7 +111,7 @@ pub fn report(
     echo: f32,
 ) -> Report {
     let (bands, long) = bands(pair, end, delay, residual, echo);
-    let peaks = peaks(&long);
+    let peaks = impulse_peaks(&long).unwrap().map(|(frame, _)| frame);
     println!("{label} echo {echo}, peaks {peaks:?}");
     for (name, b) in ["fixed", "low", "high"].into_iter().zip(&bands) {
         println!(

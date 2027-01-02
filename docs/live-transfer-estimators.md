@@ -2,7 +2,9 @@
 
 For [#150](https://github.com/ForsakenHarmony/audio-toolkit/issues/150), start with **H1 and the magnitude of H1**. On a mixer feed that varied by 20 dB with independent microphone noise, the fixed FFT gave 0.49 dB RMS magnitude error with H1 and 1.04 dB with the mean of complex ratios. H1 gives less weight to observations where division by a small reference amplifies noise.
 
-Use the chosen complex estimate at each native frequency for phase, FRD magnitude and phase, and later processing. To export without compensation, restore the delay by multiplying by `exp(−j 2π f d)` for reference delay `d` in seconds. Use the same estimator on the dedicated uniform FFT grid for the impulse. Never invert a mix of display magnitudes and estimated phases. Leave weak bins as gaps. At exact cancellation the magnitude is −∞ dB and phase is undefined.
+Use the chosen complex estimate at each native frequency for phase, FRD magnitude and phase, and later processing. To export without compensation, restore the delay by multiplying by `exp(−j 2π f d)` for reference delay `d` in seconds. Leave weak bins as gaps in the frequency response. At exact cancellation the magnitude is −∞ dB and phase is undefined.
+
+For the impulse, compute the same complex estimate on a dedicated uniform FFT grid. Keep the validity mask. In the inverse FFT buffer alone, set missing bins to zero and mirror the positive frequencies by complex conjugation. Divide the inverse sum by the FFT length. Never substitute display magnitudes. With no valid bins, report the impulse as unavailable. With partial coverage, identify the impulse as band limited. Missing frequencies can reduce the peak and cause ringing.
 
 ## When the choice matters
 
@@ -69,6 +71,10 @@ Each row gives RMS errors over native bins. Fixed covers 100 Hz up to 20 kHz. Lo
 - Delay the microphone by 240 samples. Both inverse FFTs peaked at samples 240, 192 and 0 with reference delays of 0, 48 and 240 samples. The other broadband cases peaked at 0. At 192 samples of residual delay the short windows see different parts of the feed. Even the smaller mean dB error hides large phase errors. Full compensation restored the clean result.
 - Replace the feed with 750 Hz and 6 kHz sines of amplitude 0.25 and a 12 kHz sine of amplitude 0.00025. Add 0.0125 microphone noise. Only six bins survived out of 2,049 and 257 respectively, the two strong tones and their Hann neighbors. Both estimates recovered gain within 0.01 at the strong tones. All methods left gaps at 1.5 and 12 kHz. These sparse data cannot establish a unique impulse arrival.
 
+### Band-limited impulse
+
+Low-pass the seeded feed with eight passes of a two-sample moving average before the split. Each pass averages the current and preceding sample and leaves frame 0 unchanged. With the default path and compensation, 1,347 of 2,049 bins survived, including DC and excluding Nyquist. Both estimates peaked at frame 0. The expected peak is the gain times the fraction of surviving two-sided bins, `0.5 × 2693 / 4096 = 0.32873535`. The gain in each excited bin remains 0.5. With a silent feed and 0.0125 microphone noise, neither estimator supplied an impulse.
+
 ### Settling after a gain change
 
 At microphone frame 16,384, double gain from 0.25 to 0.5. Either hold the feed constant in level or reduce it by 20 dB at frame 16,336. Starting at the step, advance E by 512 through 32,768. Report the first update at which RMS magnitude error enters and stays within 0.25 dB, in milliseconds rounded to the nearest millisecond.
@@ -87,4 +93,4 @@ Apply these to this seed, rate and window schedule. They do not predict hardware
 
 - For the aligned direct path allow 1e−8 dB and 1e−8° RMS error. For H1 with the reflection allow 0.03 dB and 0.2° on the long FFT, 0.2 dB and 1.2° on the short FFT. With microphone noise allow 0.55 dB and 3.5° in each band.
 - Require the exact integer impulse peak, exact gap positions and H1 settling within one hop of the table. On the same build require identical replay. Across builds allow 1e−10 absolute complex error on the clean direct path.
-- Treat reference noise and large residual delay as failure cases. Test for the downward bias and short-window error instead of relaxing the aligned limits.
+- Treat reference noise and large residual delay as failure cases. Check for downward bias with reference noise. At 4 and 5 ms residual delay, expect both complex estimates to have less than 8° RMS phase error on the fixed FFT and over 25° in the short treble windows.

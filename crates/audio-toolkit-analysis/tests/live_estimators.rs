@@ -52,6 +52,17 @@ fn aligned_gain_and_delayed_reflection_match_the_known_path() {
         let result = report("aligned", &pair, END, MS, 0, echo);
 
         assert_eq!(result.peaks, [0, 0]);
+        if echo == 0. {
+            for n in [LONG, SHORT] {
+                for bin in analyze(&pair, END, MS, n, COUNT, HOP) {
+                    assert!(bin
+                        .unwrap()
+                        .complex
+                        .iter()
+                        .all(|h| (h - 0.5).norm() < 1e-10));
+                }
+            }
+        }
         for (i, band) in result.bands.iter().enumerate() {
             let (db, degrees) = match (echo == 0., i) {
                 (true, _) => (1e-8, 1e-8),
@@ -110,6 +121,8 @@ fn a_large_residual_delay_disrupts_short_windows() {
             assert!(high.magnitude.iter().all(|&d| d < 1e-8));
         } else {
             assert!(fixed.magnitude[0] < 0.5 && high.magnitude[0] > 4.);
+            assert!(fixed.phase.iter().all(|&p| p < 8.));
+            assert!(high.phase.iter().all(|&p| p > 25.));
         }
     }
 }
@@ -211,4 +224,31 @@ fn retained_inputs_support_switching_estimators_mid_average() {
         }
         assert_eq!(select(0), h1);
     }
+}
+
+#[test]
+fn band_limited_impulse_uses_only_excited_frequencies() {
+    let mut feed: Vec<_> = noise(SEED).take(END).map(|x| x * 0.25).collect();
+    for _ in 0..8 {
+        for i in (1..END).rev() {
+            feed[i] = (feed[i] + feed[i - 1]) * 0.5;
+        }
+    }
+    let pair = record(feed, &[(MS, 1.)], |_| 0.5, 0., 0.);
+
+    let bins = report::replay(&pair, END, MS, LONG);
+    let peaks = report::impulse_peaks(&bins).unwrap();
+
+    let valid = bins.iter().flatten().count();
+    println!("{valid} usable bins, peaks {peaks:?}");
+    assert!(bins[0].is_some() && bins[LONG / 2].is_none());
+    // Each positive frequency also has a negative counterpart. DC occurs once.
+    let expected = 0.5 * (2 * valid - 1) as f64 / LONG as f64;
+    for (frame, amplitude) in peaks {
+        assert_eq!(frame, 0);
+        assert!((amplitude - expected).abs() < 1e-10);
+    }
+    let silent = record(vec![0.; END], &[(MS, 1.)], |_| 0.5, 0., 0.0125);
+    let gaps = report::replay(&silent, END, MS, LONG);
+    assert!(report::impulse_peaks(&gaps).is_none());
 }
