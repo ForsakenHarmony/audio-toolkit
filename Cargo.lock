@@ -597,7 +597,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "windows 0.101.0",
- "windows-collections 0.3.2",
 ]
 
 [[package]]

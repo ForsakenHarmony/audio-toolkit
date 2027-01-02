@@ -2,10 +2,12 @@
 use windows::{
     core::{IInspectable, Interface, RuntimeType, GUID, HSTRING},
     Devices::Enumeration::{DeviceInformation, DeviceInformationKind},
-    Foundation::{DateTime, IReference},
+    Foundation::{
+        Collections::{IIterable, IMapView},
+        DateTime, IReference,
+    },
     Win32::Devices::DeviceAndDriverInstallation::{GUID_BUS_TYPE_USB, GUID_DEVCLASS_MEDIA},
 };
-use windows_collections::{IIterable, IMapView};
 
 use super::Properties;
 
@@ -54,7 +56,7 @@ fn read(
         usb_media: adapter.get::<GUID>(CLASS)? == GUID_DEVCLASS_MEDIA
             && adapter.get::<GUID>(BUS)? == GUID_BUS_TYPE_USB,
         local: adapter.get(LOCAL)?,
-        arrival: arrival.UniversalTime.try_into().ok()?,
+        arrival: arrival.universal_time.try_into().ok()?,
         parent: String::try_from(parent).ok()?,
     })
 }
@@ -94,14 +96,13 @@ mod tests {
     use crate::devices::{Host, RouteError};
     use audio_toolkit_measurement::RequiredChannels;
     use cpal::DeviceDirection;
-    use std::collections::BTreeMap;
-    use windows::Foundation::PropertyValue;
+    use windows::Foundation::{Collections::PropertySet, PropertyValue};
 
     #[test]
     fn only_present_devices_with_typed_winrt_properties_can_form_a_route() {
         let route = |present, arrival: IInspectable| {
             let query = |id: &HSTRING, keys: &[&str]| {
-                let mut values = BTreeMap::new();
+                let values = PropertySet::new().unwrap();
                 for &key in keys {
                     let value = match key {
                         PRESENT => {
@@ -117,9 +118,9 @@ mod tests {
                         ARRIVAL => arrival.clone(),
                         _ => return None,
                     };
-                    values.insert(HSTRING::from(key), Some(value));
+                    values.Insert(&HSTRING::from(key), &value).unwrap();
                 }
-                Some(DeviceNode(values.into()))
+                Some(DeviceNode(values.GetView().unwrap()))
             };
             let mut host = Host::wasapi_fixture(42);
             host.devices[0].wasapi =
@@ -134,7 +135,7 @@ mod tests {
                 },
             )
         };
-        let time = PropertyValue::CreateDateTime(DateTime { UniversalTime: 42 }).unwrap();
+        let time = PropertyValue::CreateDateTime(DateTime { universal_time: 42 }).unwrap();
 
         let verified = route(true, time.clone());
         let disconnected = route(false, time);
