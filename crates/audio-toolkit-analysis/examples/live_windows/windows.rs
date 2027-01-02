@@ -2,7 +2,9 @@ use std::{f64::consts::TAU, ops::Range, sync::Arc};
 
 use rustfft::{num_complex::Complex64 as C, Fft, FftPlanner};
 
-use super::RATE;
+pub fn lengths(rate: usize) -> [usize; 4] {
+    [rate, rate / 5, 3 * rate / 50, rate / 50]
+}
 
 fn hann(i: usize, n: usize) -> f64 {
     0.5 - 0.5 * (TAU * i as f64 / n as f64).cos()
@@ -51,11 +53,11 @@ pub struct Point {
 }
 
 impl Point {
-    fn new(hz: f64) -> Self {
-        let n = (48. * RATE as f64 / hz)
+    fn new(hz: f64, rate: usize) -> Self {
+        let n = (48. * rate as f64 / hz)
             .round()
-            .clamp((RATE / 50) as f64, RATE as f64) as usize;
-        let omega = -TAU * hz / RATE as f64;
+            .clamp((rate / 50) as f64, rate as f64) as usize;
+        let omega = -TAU * hz / rate as f64;
         let kernel = (0..n)
             .map(|i| C::from_polar(hann(i, n), omega * i as f64))
             .collect();
@@ -78,32 +80,42 @@ pub enum Grid {
 }
 
 impl Grid {
-    pub fn new(name: &str) -> Self {
-        match name {
-            "long" => Self::Fft(vec![Window::new(RATE, 0..RATE / 2 + 1)]),
-            "short" => Self::Fft(vec![Window::new(960, 0..481)]),
-            "bank" => Self::Fft(vec![
-                Window::new(RATE, 0..200),
-                Window::new(9600, 40..200),
-                Window::new(2880, 60..240),
-                Window::new(960, 80..481),
-            ]),
+    pub fn schedule(name: &str, rate: usize, hop: usize) -> Vec<(Self, usize)> {
+        let [long, mid, high, short] = lengths(rate);
+        let grid = match name {
+            "long" => Self::Fft(vec![Window::new(long, 0..long / 2 + 1)]),
+            "short" => Self::Fft(vec![Window::new(short, 0..short / 2 + 1)]),
+            "bank" | "mixed" => {
+                let mut windows = vec![
+                    Window::new(long, 0..200),
+                    Window::new(mid, 40..200),
+                    Window::new(high, 60..240),
+                    Window::new(short, 80..short / 2 + 1),
+                ];
+                if name == "mixed" {
+                    assert_eq!(hop, rate / 100);
+                    let upper = windows.split_off(1);
+                    return vec![(Self::Fft(windows), rate / 25), (Self::Fft(upper), hop)];
+                }
+                Self::Fft(windows)
+            }
             "log" => Self::Log(
                 (0..)
                     .map(|i| 20. * 2_f64.powf(i as f64 / 24.))
                     .take_while(|&hz| hz <= 20_000.)
-                    .map(Point::new)
+                    .map(|hz| Point::new(hz, rate))
                     .collect(),
             ),
             _ => panic!("unknown grid {name}"),
-        }
+        };
+        vec![(grid, hop)]
     }
 
-    pub fn frequencies(&self) -> Vec<f64> {
+    pub fn frequencies(&self, rate: usize) -> Vec<f64> {
         match self {
             Self::Fft(windows) => windows
                 .iter()
-                .flat_map(|w| w.bins.clone().map(|k| (k * RATE) as f64 / w.n as f64))
+                .flat_map(|w| w.bins.clone().map(|k| (k * rate) as f64 / w.n as f64))
                 .collect(),
             Self::Log(points) => points.iter().map(|p| p.hz).collect(),
         }

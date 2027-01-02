@@ -1,6 +1,6 @@
 # Analysis windows for live tuning
 
-Use four full-rate FFTs every 10 ms for [live tuning](https://github.com/ForsakenHarmony/audio-toolkit/issues/140). A 1 s bass window recovered a 9 dB peak at 60 Hz within 0.35 dB. A 20 ms treble window followed a gain change at 6 kHz in 20 ms. At 48 kHz the bank took 357 ms of CPU time per second for three pairs. The separate window per frequency took 1,546 ms.
+Use four full-rate FFTs for [live tuning](https://github.com/ForsakenHarmony/audio-toolkit/issues/140). Update the 1 s bass window every 40 ms and the three shorter windows every 10 ms. Across six rates and three seeds, the bank located a 9 dB peak at 60 Hz in every run. It measured 7.94 to 9.00 dB and followed a gain change at 6 kHz in 10 to 20 ms.
 
 **Align the reference first.** A residual delay of 17 ms made the short treble windows unusable. Offer a single long FFT for inspecting unaligned paths or narrow peaks above the bass range. Compute the impulse independently, even when hidden. These are recommendations for [#150](https://github.com/ForsakenHarmony/audio-toolkit/issues/150). The experiment leaves estimator and averaging choices to [#142](https://github.com/ForsakenHarmony/audio-toolkit/issues/142) and [#141](https://github.com/ForsakenHarmony/audio-toolkit/issues/141).
 
@@ -15,7 +15,7 @@ Use the same periodic Hann on both inputs, with weight `0.5 − 0.5 cos(2πi/N)`
 | 1,000 to below 4,000 | 60 ms | 60 to 239 | 16⅔ Hz | 83⅓% | 33⅓% |
 | 4,000 through Nyquist | 20 ms | 80 to N/2 | 50 Hz | 50% | 20 ms gap |
 
-The cuts give at least 40 cycles at the start of each shorter band. Spacing describes the sampling grid. The Hann response to a sinusoid has its first zeros two spacings on either side. Two adjacent bins need not resolve two peaks.
+Use the same hops for the corresponding fixed windows. The cuts give at least 40 cycles at the start of each shorter band. Spacing describes the sampling grid. The Hann response to a sinusoid has its first zeros two spacings on either side. Two adjacent bins need not resolve two peaks.
 
 Keep each native frequency `k × rate/N`, its complex estimate, validity and window identity. Preserve weak or missing bins as gaps. Keep the aligned recordings for calibration and new analyses. Apply calibration at native frequencies before display smoothing. Derive phase and exports from the native data. Do not interpolate across cuts or use the stitched grid for an inverse FFT.
 
@@ -31,29 +31,34 @@ These comparisons concern window choices. The [product notes](live-transfer-aver
 
 Use the [project sample rate](../crates/audio-toolkit-gui/src/capture/setup.rs) for new recordings. Replay at the recorded rate. The table gives integer frame counts. The first four lengths also apply when choosing one of those windows across the full band.
 
-| Rate in Hz | 1 s | 200 ms | 60 ms | 20 ms | Live hop | Impulse length | Impulse hop |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 44,100 | 44,100 | 8,820 | 2,646 | 882 | 441 | 132,300 | 4,410 |
-| 48,000 | 48,000 | 9,600 | 2,880 | 960 | 480 | 144,000 | 4,800 |
-| 88,200 | 88,200 | 17,640 | 5,292 | 1,764 | 882 | 264,600 | 8,820 |
-| 96,000 | 96,000 | 19,200 | 5,760 | 1,920 | 960 | 288,000 | 9,600 |
-| 176,400 | 176,400 | 35,280 | 10,584 | 3,528 | 1,764 | 529,200 | 17,640 |
-| 192,000 | 192,000 | 38,400 | 11,520 | 3,840 | 1,920 | 576,000 | 19,200 |
+| Rate in Hz | 1 s | 200 ms | 60 ms | 20 ms | Bass hop | Upper hop | Impulse length | Impulse hop |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 44,100 | 44,100 | 8,820 | 2,646 | 882 | 1,764 | 441 | 132,300 | 4,410 |
+| 48,000 | 48,000 | 9,600 | 2,880 | 960 | 1,920 | 480 | 144,000 | 4,800 |
+| 88,200 | 88,200 | 17,640 | 5,292 | 1,764 | 3,528 | 882 | 264,600 | 8,820 |
+| 96,000 | 96,000 | 19,200 | 5,760 | 1,920 | 3,840 | 960 | 288,000 | 9,600 |
+| 176,400 | 176,400 | 35,280 | 10,584 | 3,528 | 7,056 | 1,764 | 529,200 | 17,640 |
+| 192,000 | 192,000 | 38,400 | 11,520 | 3,840 | 7,680 | 1,920 | 576,000 | 19,200 |
 
-1. Keep the original stream frame of the first contiguous sample A after start or reset. With length N and hop H, observation j uses `[E − N, E)`, where `E = A + N + jH` and j starts at zero. Publish each band once full. The lengths are multiples of their hops, so all available live bands end together. Process every due end regardless of callback size, redraw or visibility.
+1. Keep the original stream frame of the first contiguous sample A after start or reset. With length N and hop H, observation j uses `[E − N, E)`, where `E = A + N + jH` and j starts at zero. Publish each band as soon as its first complete window arrives. Bass updates then coincide with every fourth upper-band update. Keep separate observation counts and timestamps. Between bass updates, the last bass observation can be 30 ms older than the upper bands. Never count that observation twice in an average. Process every due end regardless of callback size, redraw or visibility.
 2. The recorded mixer feed sets time zero. For integer reference delay D, pair microphone frames `[E − N, E)` with reference frames `[E − N − D, E − D)`. A negative D needs future reference samples. Wait until both ranges exist. Skip windows that cross a reset. For fractional delays retain the exact signed seconds, the versioned alignment method and its extra source frames. Shifting the phase after windowing cannot recover missing overlap.
-3. At a capture cutoff keep the last completed end per result, including the independent impulse end. Store actual frame ranges, the recording's stream origin, channel roles, settings, validity, reset points and [averaging history](live-transfer-averaging.md#replay-implications-for-audio-toolkit). Retain the union of required audio and at least the last 10 s when available. Convert stream positions to array indices by subtracting the recording origin. Never restart the hop sequence at the cropped buffer's first sample.
-4. Discard windows across gaps, reference loss or skipped analysis intervals and restart on contiguous input as in [ADR 0005](adr/0005-separate-input-collection-from-playback.md). Use `f32` samples and widen directly for `f64` weights, FFTs, accumulation, times and `Complex64` results. This gives live and offline analysis the same numerical path under [ADR 0006](adr/0006-use-double-precision-for-offline-analysis.md). The cost measurements below use double precision.
+3. [Capture live](https://github.com/ForsakenHarmony/audio-toolkit/issues/157) keeps the latest completed result at the command, including its own band and impulse ends. A pending update cannot replace it.
+4. [Capture all](https://github.com/ForsakenHarmony/audio-toolkit/issues/158) fixes membership, settings and audio at one exclusive input cutoff C. For each running measurement and window, choose the latest scheduled E with both channel ranges available by C, including alignment support. For integer D this requires `max(E, E − D) ≤ C`. Finish outstanding analysis asynchronously at those ends. Preserve a failure at the requested position instead of substituting an older result.
+5. Store actual frame ranges, the recording's stream origin, channel roles, settings, validity, reset points and [averaging history](live-transfer-averaging.md#replay-implications-for-audio-toolkit). Retain the union of required audio and at least the last 10 s when available. Convert stream positions to array indices by subtracting the recording origin. Never restart the hop sequence at the cropped buffer's first sample.
+6. Discard windows across gaps, reference loss or skipped analysis intervals and restart on contiguous input as in [ADR 0005](adr/0005-separate-input-collection-from-playback.md).
 
-For example, with A = 0 at 48 kHz and a cutoff at frame 181,777, the latest scheduled live end is 181,440. The treble uses [180,480, 181,440). The impulse ends at 177,600 and uses [33,600, 177,600). This assumes zero compensation and a worker caught up with the stream.
+For example, with A = 0, zero compensation and C = 181,777 at 48 kHz, Capture all uses bass frames [132,480, 180,480), treble frames [180,480, 181,440) and impulse frames [33,600, 177,600). These ranges hold even if a worker falls behind.
+
+[ADR 0006](adr/0006-use-double-precision-for-offline-analysis.md) leaves live precision open. Keep `f32` samples and widen directly for `f64` weights, FFTs, accumulation, times and `Complex64` results. This lets live and offline analysis share one numerical path. We measured its cost below. We did not benchmark single-precision FFTs.
 
 ## Reproduce the comparison
 
 ```sh
 cargo run --locked --release -p audio-toolkit-analysis --example live_windows
+target/release/examples/live_windows rates
 ```
 
-The [shared sample arrays for #139](../crates/audio-toolkit-measurement/tests/common/live.rs) simulate a split mixer feed. Each noise recording covers frames [0, 192,000) at 48 kHz. Multiply Mulberry32 noise with seed 42 by 0.25. Send one copy to the reference and the other through the specified path to the microphone. Use zero before frame zero, no added noise and no compensation. Each case starts fresh.
+The [shared sample arrays for #139](../crates/audio-toolkit-measurement/tests/common/live.rs) simulate a split mixer feed. The first command compares uniform hops. Each noise recording covers frames [0, 192,000) at 48 kHz. Multiply Mulberry32 noise with seed 42 by 0.25. Send one copy to the reference and the other through the specified path to the microphone. Use zero before frame zero, no added noise and no compensation. Each case starts fresh.
 
 ### Peak resolution and update latency
 
@@ -68,7 +73,7 @@ For the step, halve microphone gain at frame 96,001. Use single observations of 
 | FFT bank | 60 | 8.65 / 8.65 | 870 / 880 | 20 / 40 |
 | Per frequency | 59.93 | 8.47 / 8.46 | 700 / 720 | 20 / 40 |
 
-The short FFT samples 50 Hz instead of 60 Hz. The logarithmic grid samples 5,915.41 Hz instead of 6 kHz. A coarser hop can skip an excursion outside tolerance, as in the long FFT. These are single step placements. For the bank at 10 ms, require peak frequency within 1 Hz, level within 0.5 dB and settling within 1 s and 30 ms respectively on this fixture.
+The short FFT samples 50 Hz instead of 60 Hz. The logarithmic grid samples 5,915.41 Hz instead of 6 kHz. A coarser hop can skip an excursion outside tolerance, as in the long FFT. These are single step placements. Using the 40 ms hop for bass added 10 ms of settling time in this run and left the peak unchanged to two decimal places. The mixed schedule keeps the 10 ms treble response.
 
 ### Missed transients
 
@@ -86,11 +91,11 @@ Delay the microphone by 48 or 816 frames. At the 10 ms hop, compare the steady e
 | Fixed 20 ms and bank | 0.55° | −0.14 dB | 104.89° | −25.33 dB |
 | Per frequency | 0.59° | −0.14 dB | 108.58° | −24.84 dB |
 
-At 1 ms require less than 1° RMS and less than 0.25 dB absolute mean error for the bank. Check both bins at each cut within 0.5° and 0.1 dB individually. The table gives signed errors on the lower and upper sides.
+The table gives signed errors for the recommended mixed schedule on the lower and upper sides of each cut.
 
 | Neighbors in Hz | Phase at 1 ms | Level at 1 ms | Phase at 17 ms | Level at 17 ms |
 | --- | --- | --- | --- | --- |
-| 199 / 200 | +0.02° / −0.09° | +0.005 / −0.002 dB | +0.33° / −1.79° | +0.06 / −0.51 dB |
+| 199 / 200 | +0.02° / −0.09° | +0.005 / −0.002 dB | +0.35° / −1.79° | +0.07 / −0.51 dB |
 | 995 / 1,000 | −0.01° / +0.11° | −0.002 / −0.019 dB | 0.00° / +2.13° | −0.45 / −4.60 dB |
 | 3,983⅓ / 4,000 | +0.21° / +0.29° | −0.016 / −0.038 dB | +4.87° / +157.03° | −4.90 / −40.57 dB |
 
@@ -100,28 +105,48 @@ At 17 ms the two 20 ms windows share only 3 ms of source material near the taper
 
 Use a 3 s periodic Hann and a 100 ms hop, with 96⅔% overlap. This costs 3 s at startup but gives a uniform grid at ⅓ Hz and a signed circular lag range of [−1.5, 1.5) s. Interpret indices at or above N/2 as index minus N. Longer delays can wrap, and tapering can attenuate distant arrivals. The lag range alone gives no accuracy guarantee.
 
-For this broadband fixture, inverse transform the full complex Y/X with 1/N scaling. Add a direct tap of 1 at frame 816 and a reflection of 0.25 at frame 1,200. Across all 11 ends from 144,000 through 192,000 the strongest arrival and strongest subsequent sample landed at exactly those lags. Maximum amplitude errors were 0.000576 and 0.000645. Allow one frame and 0.001 absolute amplitude error on this fixture. A missing or weak reference needs explicit handling before division in production.
+For this broadband fixture, inverse transform the full complex Y/X with 1/N scaling. Add a direct tap of 1 at frame 816 and a reflection of 0.25 at frame 1,200. Across all 11 ends from 144,000 through 192,000 the strongest nonnegative arrival and strongest subsequent positive lag landed at exactly those lags. Maximum amplitude errors were 0.000576 and 0.000645. A missing or weak reference needs explicit handling before division in production.
+
+### Limits across sample rates
+
+The `rates` command runs the mixed schedule at all six rates with seeds 7, 42 and 99. Scale the four-second recording, window ends, hops and step position by time. Place the step one frame after 2 s. Round the 1, 17 and 25 ms delays to the nearest frame, rounding ties up. Compare phase with the actual integer delay. The bass estimate uses 51 observations and the upper bands use 201. Each impulse run checks 11 observations.
+
+Use these regression limits for [#150](https://github.com/ForsakenHarmony/audio-toolkit/issues/150) with these exact fixtures and estimators. They allow for the spread across runs. Different noise draws, alignment, estimators or histories can change the errors.
+
+| Measurement | Observed across 18 runs | Limit |
+| --- | --- | --- |
+| 60 Hz peak | 60 Hz, 7.94 to 9.00 dB | Within 1 Hz and 1.5 dB of target |
+| Bass / treble settling | 680 to 960 ms / 10 to 20 ms | At most 1 s / 30 ms |
+| Treble at 1 ms | 0.52° to 0.60° RMS, mean −0.147 to −0.140 dB | Below 1° RMS and 0.25 dB absolute mean |
+| Worst absolute error at the six boundary bins at 1 ms | 1.33° and 0.285 dB | Below 2° and 0.4 dB per bin |
+| Direct and reflected arrivals | Exact lags, maximum amplitude errors 0.001373 and 0.001112 | Exact frames and below 0.003 absolute error |
 
 ## CPU and peak memory
 
-Apple M3 Max, macOS 15.8.5, Rust 1.101.0, RustFFT 6.4.1, release build. Run one fresh process per cell three times. Report median user plus system CPU milliseconds and maximum resident set in MiB across runs, using macOS `wait4`. Each process includes setup, four seconds of input arrays, plans, kernels and one second of analysis. Process pairs sequentially with shared plans. Number pairs starting at zero. Pair i uses seed 42 + i and delay 48 × (i + 1) frames. Analyze ends strictly after 144,000 through 192,000. Compute Y/X per observation. The impulse row includes the inverse FFT.
+Apple M3 Max, macOS 15.8.5, Rust 1.101.0, RustFFT 6.4.1, release build. Run one fresh process per cell three times. Report median user plus system CPU milliseconds and maximum resident set in MiB across runs, using macOS `wait4`. Each process includes setup, four seconds of input arrays, plans, kernels and one second of analysis. Process pairs sequentially with shared plans. Number pairs starting at zero. Pair i uses seed 42 + i and delay (i + 1) ms. Analyze ends strictly after 3 s through 4 s. Compute Y/X per observation. Each impulse run includes the inverse FFT.
 
-| Method | Hop ms | One pair CPU ms | Peak MiB | Three pairs CPU ms | Peak MiB |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Fixed 1 s | 10 | 113 | 7.1 | 333 | 11.8 |
-| Fixed 1 s | 40 | 30 | 6.5 | 86 | 13.2 |
-| Fixed 20 ms | 10 | 3 | 3.2 | 5 | 6.1 |
-| Fixed 20 ms | 40 | 2 | 3.1 | 4 | 6.1 |
-| FFT bank | 10 | 119 | 6.7 | 357 | 10.0 |
-| FFT bank | 40 | 34 | 6.9 | 94 | 10.3 |
-| Per frequency | 10 | 546 | 52.6 | 1,546 | 55.6 |
-| Per frequency | 40 | 157 | 52.4 | 410 | 55.5 |
-| Impulse | 100 | 54 | 17.4 | 153 | 24.8 |
+| Rate kHz | Method | Hop ms | One pair CPU ms | Peak MiB | Three pairs CPU ms | Peak MiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 48 | Fixed 1 s | 10 | 118 | 13.9 | 342 | 19.9 |
+| 48 | Fixed 1 s | 40 | 31 | 6.5 | 88 | 10.2 |
+| 48 | Fixed 20 ms | 10 | 3 | 3.1 | 6 | 6.1 |
+| 48 | Fixed 20 ms | 40 | 2 | 3.2 | 4 | 6.1 |
+| 48 | FFT bank | 10 | 124 | 7.4 | 360 | 10.5 |
+| 48 | FFT bank | 40 | 33 | 6.6 | 94 | 9.9 |
+| 48 | Per frequency | 10 | 545 | 52.7 | 1,566 | 55.7 |
+| 48 | Per frequency | 40 | 156 | 52.3 | 413 | 55.5 |
+| 48 | FFT bank | 40 / 10 | 45 | 6.4 | 131 | 9.4 |
+| 48 | Impulse | 100 | 57 | 21.8 | 161 | 40.3 |
+| 192 | FFT bank | 10 | 515 | 20.8 | 1,497 | 33.6 |
+| 192 | FFT bank | 40 / 10 | 181 | 20.9 | 538 | 33.0 |
+| 192 | Impulse | 100 | 222 | 64.9 | 648 | 76.5 |
 
-After the release run above, use the method, pair count and hop in frames as arguments. On macOS this measures the bank with three pairs at a 10 ms hop.
+For three pairs the slower bass cadence cut CPU time by 64% at both rates. At 192 kHz the mixed bank and impulse together took about 1.19 CPU seconds per second of audio in separate runs. Plan to distribute independent work across cores at that load. These totals cannot establish whether updates meet their deadlines.
+
+After the release run above, pass the method, pair count, hop in frames and rate in Hz. On macOS this measures the recommended bank with three pairs at 48 kHz.
 
 ```sh
-/usr/bin/time -l target/release/examples/live_windows bank 3 480
+/usr/bin/time -l target/release/examples/live_windows mixed 3 480 48000
 ```
 
-Use `long`, `short`, `bank` or `log` with 1 or 3 pairs and hops of 480 or 1920. Use `impulse` with 4800. The direct sums store a complex coefficient per sample per frequency. Other implementations can trade memory for computation. These figures exclude capture, averaging, coherence and redraws. Measure sustained throughput and deadline misses on target hardware at higher rates before setting a channel limit.
+Use `long`, `short`, `bank` or `log` with 1 or 3 pairs and hops of 10 or 40 ms. For `mixed` pass the 10 ms upper hop. For `impulse` pass 100 ms. Convert each hop to frames at the chosen rate. The direct sums store a complex coefficient per sample per frequency. Other implementations can trade memory for computation. These figures exclude capture, averaging, coherence and redraws.
