@@ -47,7 +47,15 @@ Use the [project sample rate](../crates/audio-toolkit-gui/src/capture/setup.rs) 
 5. Store actual frame ranges, the recording's stream origin, channel roles, settings, validity, reset points and [averaging history](live-transfer-averaging.md#replay-implications-for-audio-toolkit). Retain the union of required audio and at least the last 10 s when available. Convert stream positions to array indices by subtracting the recording origin. Never restart the hop sequence at the cropped buffer's first sample.
 6. Discard windows across gaps, reference loss or skipped analysis intervals and restart on contiguous input as in [ADR 0005](adr/0005-separate-input-collection-from-playback.md).
 
-For example, with A = 0, zero compensation and C = 181,777 at 48 kHz, Capture all uses bass frames [132,480, 180,480), treble frames [180,480, 181,440) and impulse frames [33,600, 177,600). These ranges hold even if a worker falls behind.
+For example, suppose A = 0, C = 181,777 and the reference delay is zero at 48 kHz. Capture all uses these frame ranges for the latest observation of each window on both channels, even if a worker falls behind.
+
+| Window | First frame | Exclusive end |
+| --- | ---: | ---: |
+| 1 s | 132,480 | 180,480 |
+| 200 ms | 171,840 | 181,440 |
+| 60 ms | 178,560 | 181,440 |
+| 20 ms | 180,480 | 181,440 |
+| 3 s impulse | 33,600 | 177,600 |
 
 [ADR 0006](adr/0006-use-double-precision-for-offline-analysis.md) leaves live precision open. Keep `f32` samples and widen directly for `f64` weights, FFTs, accumulation, times and `Complex64` results. This lets live and offline analysis share one numerical path. We measured its cost below. We did not benchmark single-precision FFTs.
 
