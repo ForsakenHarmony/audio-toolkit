@@ -1,6 +1,6 @@
 # Which transfer estimate should live measurements use?
 
-For [#150](https://github.com/ForsakenHarmony/audio-toolkit/issues/150), start with **H1 and the magnitude of H1**. On a mixer feed that varied by 20 dB with independent microphone noise, the fixed FFT gave 0.49 dB RMS magnitude error with H1 and 1.04 dB with the mean of complex ratios. H1 gives less weight to observations where division by a small reference amplifies noise.
+The [study for #142](https://github.com/ForsakenHarmony/audio-toolkit/issues/142) recommends **H1 and the magnitude of H1** for the [live analyzer in #150](https://github.com/ForsakenHarmony/audio-toolkit/issues/150). On a mixer feed that varied by 20 dB with independent microphone noise, the fixed FFT gave 0.49 dB RMS magnitude error with H1 and 1.04 dB with the mean of complex ratios. H1 gives less weight to observations where division by a small reference amplifies noise.
 
 Use the chosen complex estimate at each native frequency for phase, FRD magnitude and phase, and later processing. To export without compensation, restore the delay by multiplying by `exp(−j 2π f d)` for reference delay `d` in seconds. Leave weak bins as gaps in the frequency response. At exact cancellation the magnitude is −∞ dB and phase is undefined.
 
@@ -24,7 +24,7 @@ Keep the last three choices display-only. For the first release, keep H1 fixed. 
 
 ## Reproduce the comparison
 
-Run the [study](../crates/audio-toolkit-analysis/tests/live_estimators.rs) for [#142](https://github.com/ForsakenHarmony/audio-toolkit/issues/142).
+Run the [estimator tests](../crates/audio-toolkit-analysis/tests/live_estimators.rs) to print the numerical results.
 
 ```sh
 cargo test --locked -p audio-toolkit-analysis --test live_estimators -- --nocapture --test-threads=1

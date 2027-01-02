@@ -4,12 +4,15 @@ use rustfft::{num_complex::Complex64, FftPlanner};
 
 use super::live::Pair;
 
+pub const ESTIMATORS: usize = 2;
+pub const SUMMARIES: usize = 3;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bin {
     /// H1 and the mean of complex ratios.
-    pub complex: [Complex64; 2],
+    pub complex: [Complex64; ESTIMATORS],
     /// Mean dB, mean linear magnitude and RMS magnitude, reported in dB.
-    pub summaries: [f64; 3],
+    pub summaries: [f64; SUMMARIES],
 }
 
 #[derive(Clone, Default)]

@@ -241,9 +241,19 @@ fn band_limited_impulse_uses_only_excited_frequencies() {
 
     let valid = bins.iter().flatten().count();
     println!("{valid} usable bins, peaks {peaks:?}");
-    assert!(bins[0].is_some() && bins[LONG / 2].is_none());
+    assert_eq!(valid, 1347);
+    // Independent Fourier sums for seed 42 give these positive bins and DC.
+    for (k, bin) in bins.iter().enumerate() {
+        let excited = matches!(
+            k,
+            0..=1279 | 1281..=1315 | 1317..=1323 | 1325..=1328 | 1330..=1338
+                | 1343..=1346 | 1348 | 1352..=1353 | 1360 | 1363..=1365 | 1394
+        );
+        assert_eq!(bin.is_some(), excited, "bin {k}");
+    }
+
     // Each positive frequency also has a negative counterpart. DC occurs once.
-    let expected = 0.5 * (2 * valid - 1) as f64 / LONG as f64;
+    let expected = 0.5 * 2693. / LONG as f64;
     for (frame, amplitude) in peaks {
         assert_eq!(frame, 0);
         assert!((amplitude - expected).abs() < 1e-10);

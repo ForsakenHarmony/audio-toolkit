@@ -4,16 +4,19 @@ use rustfft::{num_complex::Complex64, FftPlanner};
 
 use super::{estimate::*, live::Pair, COUNT, HOP, LONG, MS, RATE, SHORT};
 
+const MAGNITUDES: usize = ESTIMATORS + SUMMARIES;
+
 #[derive(Default)]
 pub struct Errors {
-    pub magnitude: [f64; 5],
-    pub phase: [f64; 2],
-    pub bias: [f64; 2],
+    /// H1, mean complex ratio, mean dB, mean linear magnitude and RMS magnitude.
+    pub magnitude: [f64; MAGNITUDES],
+    pub phase: [f64; ESTIMATORS],
+    pub bias: [f64; ESTIMATORS],
 }
 
 pub struct Report {
     pub bands: [Errors; 3],
-    pub peaks: [usize; 2],
+    pub peaks: [usize; ESTIMATORS],
 }
 
 fn errors(bins: &[Option<Bin>], hz: std::ops::Range<usize>, residual: usize, echo: f32) -> Errors {
@@ -36,7 +39,7 @@ fn errors(bins: &[Option<Bin>], hz: std::ops::Range<usize>, residual: usize, ech
             sums.phase[i] += ratio.arg().to_degrees().powi(2);
         }
         for (i, value) in bin.summaries.into_iter().enumerate() {
-            sums.magnitude[i + 2] += (value - db(expected.norm())).powi(2);
+            sums.magnitude[ESTIMATORS + i] += (value - db(expected.norm())).powi(2);
         }
         count += 1.;
     }
@@ -48,12 +51,12 @@ fn errors(bins: &[Option<Bin>], hz: std::ops::Range<usize>, residual: usize, ech
     }
 }
 
-pub fn impulse_peaks(bins: &[Option<Bin>]) -> Option<[(usize, f64); 2]> {
+pub fn impulse_peaks(bins: &[Option<Bin>]) -> Option<[(usize, f64); ESTIMATORS]> {
     if bins.iter().all(Option::is_none) {
         return None;
     }
     let inverse = FftPlanner::new().plan_fft_inverse(LONG);
-    Some([0, 1].map(|i| {
+    Some(std::array::from_fn(|i| {
         let mut spectrum: Vec<_> = (0..LONG)
             .map(|k| {
                 let h = bins[k.min(LONG - k)].map_or(Complex64::default(), |bin| bin.complex[i]);
@@ -122,8 +125,8 @@ pub fn report(
     Report { bands, peaks }
 }
 
-pub fn settling(pair: &Pair, step: usize) -> [[usize; 5]; 3] {
-    let mut settled = [[0; 5]; 3];
+pub fn settling(pair: &Pair, step: usize) -> [[usize; MAGNITUDES]; 3] {
+    let mut settled = [[0; MAGNITUDES]; 3];
     for (hop, end) in (step..=pair.microphone.len()).step_by(HOP).enumerate() {
         let (responses, _) = bands(pair, end, MS, 0, 0.);
         for (times, b) in settled.iter_mut().zip(responses) {
