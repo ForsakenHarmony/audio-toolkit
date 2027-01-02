@@ -389,8 +389,8 @@ pub(super) fn publish(
         temp, name, guard, ..
     } = stage;
     // The staged file stays locked and we check its digest before and after
-    // the rename. Its watch is optional so Save As to a new name still works
-    // at the watch limit. Stamp::lock requires a watch on an existing target.
+    // publication. Only an existing destination needs a watch, including
+    // the empty file that publish_if_unsupported creates to reserve a name.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let watch = super::watch::WriteWatch::start(&name.identity).ok();
     ensure!(

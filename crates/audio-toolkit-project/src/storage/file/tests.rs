@@ -440,6 +440,15 @@ fn exclusive_rename_fallback_publishes_once_without_overwriting() {
         )
     };
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        super::super::watch::FAIL_WATCH.set(true);
+        let error = publish("first attempt").unwrap_err();
+
+        assert!(error.to_string().contains("file watch limit"), "{error}");
+        assert!(!path.try_exists().unwrap());
+    }
+
     publish("saved").unwrap();
     let conflict = publish("other").unwrap_err();
 
@@ -526,7 +535,7 @@ fn a_missing_path_after_a_failed_commit_does_not_hide_the_io_error() {
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn unavailable_file_watch_allows_a_new_file_but_blocks_an_incremental_save() {
+fn a_new_file_can_skip_the_stage_watch_but_an_incremental_save_requires_a_watch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("project");
     let mut file = ProjectFile::new(&path).unwrap();

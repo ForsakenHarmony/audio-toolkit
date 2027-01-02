@@ -25,10 +25,10 @@ const MANIFEST: TableDefinition<&str, &[u8]> = TableDefinition::new("manifest");
 /// The filesystem must support file locking and durable file sync. Replacements
 /// and retries verify the whole file. Full saves verify the staged database
 /// before publishing it. Routine saves scan the file on Windows and when
-/// change times are coarse. On macOS and Linux, saving over an existing
-/// file requires a file watch. If one is unavailable, save to a new name.
-/// Replacing an existing destination requires support for renaming over an
-/// open file. If the volume rejects that operation, save to a new name.
+/// change times are coarse. On macOS and Linux, updating or replacing an
+/// existing file requires a file watch. Replacements also require support
+/// for renaming over an open file. These requirements apply to Save As
+/// when it reserves a new name by creating an empty file and replacing it.
 pub struct ProjectFile {
     path: PathBuf,
     stamp: Option<Stamp>,
