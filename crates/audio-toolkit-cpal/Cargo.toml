@@ -22,7 +22,7 @@ cpal = { version = "0.18.2", features = ["pipewire"] }
 pollster = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_Devices_DeviceAndDriverInstallation"] }
+windows = { version = "0.101", features = ["Devices_Enumeration", "Foundation", "Win32_Devices_DeviceAndDriverInstallation"] }
 windows-collections = "0.3"
 
 [dev-dependencies]
