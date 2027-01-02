@@ -422,7 +422,10 @@ fn sweep_keeps_selected_input_and_drains_routed_output_before_close() {
         streams.output.first_sample_time,
         Some(Duration::from_millis(8042))
     );
-    assert_eq!(streams.minimum_round_trip_frames, Some(MINIMUM_DELAY));
+    assert_eq!(
+        streams.minimum_round_trip_frames,
+        Some(MINIMUM_DELAY as u64)
+    );
     let mut expected = vec![0.; OUTPUT_SAMPLES];
     for (frame, sample) in expected[2 * PREFILL..]
         .as_chunks_mut::<2>()

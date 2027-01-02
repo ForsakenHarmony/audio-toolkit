@@ -11,3 +11,4 @@ workspace = true
 [dependencies]
 audio-toolkit-units.workspace = true
 thiserror = "2"
+serde = { version = "1", features = ["derive"] }

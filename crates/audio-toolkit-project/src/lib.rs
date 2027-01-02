@@ -1,25 +1,35 @@
 //! Project data independent of windows, device handles and running analysis jobs.
+mod capture_time;
 mod removal;
+mod snapshot;
+mod storage;
 mod sweep;
 
 use audio_toolkit_measurement::{InputRecording, SweepRecording};
+use capture_time::CaptureTime;
 use indexmap::IndexMap;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 
 pub use removal::RemovedMeasurement;
-pub use sweep::{Analysis, AnalysisJob, AnalysisOutcome, SweepResult};
+pub use snapshot::{ProjectSnapshot, SaveOutcome, SaveReport, SnapshotId};
+pub use storage::{FileError, ProjectFile};
+pub use sweep::{Analysis, AnalysisJob, AnalysisOutcome, Calibration, SweepResult};
 
 /// IDs are local to a project. Neither ordering nor a display name identifies a source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct RecordingId(pub usize);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct MeasurementId(pub usize);
 
 #[derive(Clone, Debug)]
 struct RecordingEntry {
     audio: Recording,
-    captured_at: SystemTime,
+    captured_at: CaptureTime,
 }
 
 #[derive(Clone, Debug)]
@@ -28,7 +38,7 @@ pub enum Recording {
     Inputs(Arc<InputRecording>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Source {
     Sweep(SweepResult),
     Average(Vec<MeasurementId>),
@@ -57,7 +67,7 @@ impl Source {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeasurementPosition {
     pub name: String,
     pub horizontal_degrees: Option<f64>,
@@ -65,14 +75,14 @@ pub struct MeasurementPosition {
     pub distance_m: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeasurementDetails {
     pub speaker: String,
     pub position: MeasurementPosition,
     pub notes: String,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct MeasurementEntry {
     pub id: MeasurementId,
     pub name: Option<String>,
@@ -99,19 +109,34 @@ pub struct RoutedChannel {
     pub channel: u16,
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Debug)]
+enum ProjectAudio {
+    Unrouted(u32),
+    Routed(AudioRouting),
+}
+
+#[derive(Debug)]
 pub struct ProjectData {
-    pub routing: Option<AudioRouting>,
+    id: SnapshotId,
+    audio: ProjectAudio,
     recordings: BTreeMap<RecordingId, RecordingEntry>,
     measurements: IndexMap<MeasurementId, MeasurementEntry>,
     // Jobs and undo handles may outlive their project. Local IDs alone cannot identify it.
-    origin: Arc<()>,
+    origin: uuid::Uuid,
     next_recording: usize,
     next_measurement: usize,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ProjectError {
+    #[error("invalid capture time")]
+    InvalidCaptureTime,
+    #[error("project sample rate must be positive")]
+    InvalidRate,
+    #[error("unsupported sweep analysis version {0}")]
+    UnsupportedAnalysis(u32),
+    #[error(transparent)]
+    Analysis(#[from] audio_toolkit_analysis::AnalysisError),
     #[error("source is incompatible with the analysis")]
     WrongSource,
     #[error("unknown recording {0:?}")]
@@ -134,6 +159,20 @@ pub enum ProjectError {
     InvalidPosition,
 }
 
+impl Default for ProjectData {
+    fn default() -> Self {
+        Self {
+            id: SnapshotId::default(),
+            audio: ProjectAudio::Unrouted(48_000),
+            recordings: BTreeMap::new(),
+            measurements: IndexMap::new(),
+            origin: uuid::Uuid::new_v4(),
+            next_recording: 0,
+            next_measurement: 0,
+        }
+    }
+}
+
 impl ProjectData {
     pub fn add_recording(&mut self, recording: Recording) -> RecordingId {
         self.add_recording_at(recording, SystemTime::now())
@@ -142,9 +181,15 @@ impl ProjectData {
     /// Keep the original capture time when restoring a recording.
     pub fn add_recording_at(&mut self, audio: Recording, captured_at: SystemTime) -> RecordingId {
         let id = RecordingId(self.next_recording);
+        self.changed();
         self.next_recording += 1;
-        self.recordings
-            .insert(id, RecordingEntry { audio, captured_at });
+        self.recordings.insert(
+            id,
+            RecordingEntry {
+                audio,
+                captured_at: captured_at.into(),
+            },
+        );
         id
     }
 
@@ -153,7 +198,7 @@ impl ProjectData {
     }
 
     pub fn captured_at(&self, id: RecordingId) -> Result<SystemTime, ProjectError> {
-        Ok(self.recording_entry(id)?.captured_at)
+        self.recording_entry(id)?.captured_at.system_time()
     }
 
     fn recording_entry(&self, id: RecordingId) -> Result<&RecordingEntry, ProjectError> {
@@ -212,6 +257,7 @@ impl ProjectData {
 
     fn insert(&mut self, source: Source) -> MeasurementId {
         let id = MeasurementId(self.next_measurement);
+        self.changed();
         self.next_measurement += 1;
         self.measurements.insert(
             id,
@@ -258,10 +304,12 @@ impl ProjectData {
         {
             return Err(ProjectError::InvalidAngle);
         }
-        Ok(std::mem::replace(
-            &mut self.measurement_mut(id)?.details,
-            details,
-        ))
+        let entry = self.measurement_mut(id)?;
+        let previous = std::mem::replace(&mut entry.details, details);
+        if previous != entry.details {
+            self.changed();
+        }
+        Ok(previous)
     }
 
     fn measurement_mut(
@@ -278,7 +326,12 @@ impl ProjectData {
         id: MeasurementId,
         name: Option<String>,
     ) -> Result<Option<String>, ProjectError> {
-        Ok(std::mem::replace(&mut self.measurement_mut(id)?.name, name))
+        let entry = self.measurement_mut(id)?;
+        let previous = std::mem::replace(&mut entry.name, name);
+        if previous != entry.name {
+            self.changed();
+        }
+        Ok(previous)
     }
 
     pub fn move_to(&mut self, id: MeasurementId, position: usize) -> Result<(), ProjectError> {
@@ -288,7 +341,10 @@ impl ProjectData {
         if position >= self.measurements.len() {
             return Err(ProjectError::InvalidPosition);
         }
-        self.measurements.move_index(old, position);
+        if old != position {
+            self.measurements.move_index(old, position);
+            self.changed();
+        }
         Ok(())
     }
 }

@@ -48,6 +48,8 @@ For 12 two-input sweeps, ZIP with Deflate level 1 reduced the file to 80.27 MiB.
 
 I varied the chunk size for a first save of 12 two-input sweeps. With 261,888-byte chunks, the file measured 145 MiB and redb wrote 209.4 MiB through the file backend. With 262,144-byte chunks, the file measured 273 MiB and redb wrote 407.4 MiB. Both reopened with identical arrays.
 
+The original experiment split transfer points across chunks. [Version 1](adr/0007-save-projects-in-redb.md#version-1) rounds transfer chunks down to 261,875 bytes to keep each point together. In a separate test writing only the arrays for the same 12-sweep workload, both layouts produced the same file length and write volume.
+
 Even with the smaller chunks, a complete snapshot can write about twice the size of its arrays. In three runs, the first save of 63 two-input sweeps wrote 1,099.2 MiB each time for 544.7 MiB of arrays. Budget for this cost on Save As and after repair or migration.
 
 ### Full device flush on macOS

@@ -1,5 +1,5 @@
 use super::*;
-use audio_toolkit_project::{AudioRouting, ProjectData, RoutedChannel};
+use audio_toolkit_project::{AudioRouting, ProjectData, ProjectFile, RoutedChannel, SaveOutcome};
 
 fn project_with_missing_interface() -> ProjectData {
     let endpoint = |channel| RoutedChannel {
@@ -8,12 +8,13 @@ fn project_with_missing_interface() -> ProjectData {
         channel,
     };
     let mut data = ProjectData::default();
-    data.routing = Some(AudioRouting {
+    data.set_routing(Some(AudioRouting {
         host: "CoreAudio".into(),
         input: Some(endpoint(1)),
         output: Some(endpoint(2)),
         rate_hz: 44_100,
-    });
+    }))
+    .unwrap();
     data
 }
 
@@ -30,6 +31,17 @@ fn add_analyzed_sweep(data: &mut ProjectData) -> audio_toolkit_project::Measurem
         .unwrap();
     data.finish(data.analysis(original).unwrap().run()).unwrap();
     original
+}
+
+fn reopen(data: &ProjectData) -> ProjectData {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("offline");
+    let mut file = ProjectFile::new(&path).unwrap();
+    assert_eq!(
+        file.save(&data.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    ProjectFile::open(&path).unwrap().0
 }
 
 #[test]
@@ -57,8 +69,9 @@ fn opening_restored_notes_preserves_line_breaks_and_sweep_details() {
         data.set_details(id, details.clone()).unwrap();
         (id, captured, details)
     });
+    let data = reopen(&data);
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     cx.run_until_parked();
@@ -82,13 +95,33 @@ fn opening_restored_notes_preserves_line_breaks_and_sweep_details() {
 }
 
 #[test]
+fn opening_without_routing_keeps_the_project_rate_and_skips_machine_defaults() {
+    let mut cx = TestAppContext::single();
+    let mut data = ProjectData::default();
+    data.set_sample_rate(96_000).unwrap();
+
+    let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
+        cx.default_global::<crate::audio_defaults::AudioDefaults>()
+            .remember(project_with_missing_interface().routing().unwrap().clone());
+        MeasurementWorkspace::from_project(window, cx, Some(data))
+    });
+
+    cx.read(|cx| {
+        let project = &window.read(cx).unwrap().project;
+        assert!(project.routing().is_none());
+        assert_eq!(project.setup().rate_hz, 96_000);
+    });
+}
+
+#[test]
 fn offline_project_keeps_its_route_until_the_user_applies_a_valid_replacement() {
     for size in [shell::minimum_window_size(), shell::default_window_size()] {
         let mut cx = TestAppContext::single();
         let mut data = project_with_missing_interface();
         let original = add_analyzed_sweep(&mut data);
+        let data = reopen(&data);
         let window = cx.open_window(size, |window, cx| {
-            MeasurementWorkspace::from_project(window, cx, data)
+            MeasurementWorkspace::from_project(window, cx, Some(data))
         });
         let mut ui = VisualTestContext::from_window(window.into(), &cx);
         ui.simulate_accessibility_activation();
@@ -155,7 +188,7 @@ fn rescan_invalidates_a_replacement_without_overwriting_new_project_defaults() {
     select_project_rate(&cx, &mut first, "project-rate-option-3");
     let size = shell::minimum_window_size();
     let window = cx.open_window(size, |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, project_with_missing_interface())
+        MeasurementWorkspace::from_project(window, cx, Some(project_with_missing_interface()))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     cx.run_until_parked();
@@ -185,11 +218,12 @@ fn rescan_invalidates_a_replacement_without_overwriting_new_project_defaults() {
 
 fn project_with_connected_interface() -> ProjectData {
     let mut data = project_with_missing_interface();
-    let saved = data.routing.as_mut().unwrap();
+    let mut saved = data.routing().unwrap().clone();
     for channel in [&mut saved.input, &mut saved.output].into_iter().flatten() {
         channel.device_id = "usb-42".into();
         channel.device_name = "USB".into();
     }
+    data.set_routing(Some(saved)).unwrap();
     data
 }
 
@@ -198,7 +232,7 @@ fn choosing_manual_setup_does_not_activate_a_suggested_hardware_route() {
     let mut cx = TestAppContext::single();
     let data = project_with_connected_interface();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     cx.run_until_parked();
@@ -261,15 +295,16 @@ fn declining_fake_routing_keeps_the_hardware_default_for_new_windows() {
     devices::select_hardware(&cx, &mut first);
     devices::select_test_cable(&mut first);
     let mut data = ProjectData::default();
-    data.routing = Setup {
+    let route = Setup {
         devices: crate::capture::Devices::Fake(1),
         output: 1,
         ..Setup::default()
     }
     .routing(&[]);
+    data.set_routing(route).unwrap();
     let size = shell::minimum_window_size();
     let window = cx.open_window(size, |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     click(&mut ui, "audio-device");
@@ -295,7 +330,7 @@ fn reconnecting_a_saved_interface_offers_its_channels_without_activating_them() 
     let mut cx = TestAppContext::single();
     let data = project_with_connected_interface();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     cx.run_until_parked();
@@ -340,7 +375,7 @@ fn the_project_keeps_its_host_and_rate_before_devices_are_available() {
 #[test]
 fn an_unavailable_default_stays_inspectable_in_a_new_window() {
     let (mut cx, _, mut first) = setup();
-    let saved = project_with_missing_interface().routing.unwrap();
+    let saved = project_with_missing_interface().routing().unwrap().clone();
     first.update(|_, cx| {
         cx.default_global::<crate::audio_defaults::AudioDefaults>()
             .remember(saved.clone())
@@ -361,9 +396,9 @@ fn an_unavailable_default_stays_inspectable_in_a_new_window() {
 fn changing_devices_cannot_substitute_a_supported_rate_for_an_unknown_saved_rate() {
     let mut cx = TestAppContext::single();
     let mut data = project_with_missing_interface();
-    data.routing.as_mut().unwrap().rate_hz = 32_000;
+    data.set_sample_rate(32_000).unwrap();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     ui.simulate_accessibility_activation();
@@ -423,7 +458,7 @@ fn choosing_fake_audio_during_review_sets_the_new_window_default() {
     let mut cx = TestAppContext::single();
     let size = shell::minimum_window_size();
     let window = cx.open_window(size, |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, project_with_missing_interface())
+        MeasurementWorkspace::from_project(window, cx, Some(project_with_missing_interface()))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     ui.simulate_accessibility_activation();
@@ -481,7 +516,7 @@ fn a_new_window_waits_for_discovery_before_requesting_a_match() {
 fn a_stalled_driver_does_not_block_restoring_fake_audio() {
     let mut cx = TestAppContext::single();
     let mut data = ProjectData::default();
-    data.routing = Setup {
+    let route = Setup {
         devices: crate::capture::Devices::Fake(1),
         input: 1,
         output: 1,
@@ -489,8 +524,9 @@ fn a_stalled_driver_does_not_block_restoring_fake_audio() {
         ..Setup::default()
     }
     .routing(&[]);
+    data.set_routing(route).unwrap();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     window
@@ -552,7 +588,7 @@ fn opening_an_average_protects_its_sources_in_a_mixed_selection() {
     let second = add_analyzed_sweep(&mut data);
     data.add_average(vec![first, second]).unwrap();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     cx.run_until_parked();
@@ -613,7 +649,7 @@ fn project_waiting_for_discovery() -> (
     devices::select_hardware(&cx, &mut first);
     click(&mut first, "capture-sweep");
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, project_with_connected_interface())
+        MeasurementWorkspace::from_project(window, cx, Some(project_with_connected_interface()))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     click(&mut ui, "audio-device");
@@ -681,14 +717,15 @@ fn switching_picker_layout_keeps_the_saved_channels_before_and_after_a_rescan() 
 fn an_unsupported_fake_rate_keeps_the_host_but_blocks_capture() {
     let mut cx = TestAppContext::single();
     let mut data = ProjectData::default();
-    data.routing = Setup {
+    let route = Setup {
         devices: crate::capture::Devices::Fake(1),
         rate_hz: 32_000,
         ..Setup::default()
     }
     .routing(&[]);
+    data.set_routing(route).unwrap();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     click(&mut ui, "audio-device");
@@ -740,14 +777,15 @@ fn incomplete_and_unknown_fake_routes_keep_the_host_and_need_a_choice() {
     for replacement in [None, Some("device-option-0"), Some("device-option-1")] {
         let mut cx = TestAppContext::single();
         let mut data = project_with_missing_interface();
-        let route = data.routing.as_mut().unwrap();
+        let mut route = data.routing().unwrap().clone();
         route.host = "Fake audio".into();
         route.output.as_mut().unwrap().channel = 1;
         if replacement.is_none() {
             route.input = None;
         }
+        data.set_routing(Some(route)).unwrap();
         let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-            MeasurementWorkspace::from_project(window, cx, data)
+            MeasurementWorkspace::from_project(window, cx, Some(data))
         });
         let mut ui = VisualTestContext::from_window(window.into(), &cx);
         click(&mut ui, "audio-device");
@@ -790,7 +828,7 @@ fn opening_and_undoing_a_deletion_preserve_project_measurement_order() {
     data.move_to(average, 1).unwrap();
     data.move_to(last, 0).unwrap();
     let window = cx.open_window(shell::minimum_window_size(), |window, cx| {
-        MeasurementWorkspace::from_project(window, cx, data)
+        MeasurementWorkspace::from_project(window, cx, Some(data))
     });
     let mut ui = VisualTestContext::from_window(window.into(), &cx);
     cx.run_until_parked();

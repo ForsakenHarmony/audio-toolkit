@@ -13,4 +13,27 @@ audio-toolkit-analysis.workspace = true
 audio-toolkit-measurement.workspace = true
 thiserror = "2"
 indexmap = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+redb = "=5.0.1"
+tempfile = "3"
+sha2 = "0.11"
+num-complex = "0.4"
+anyhow = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { version = "0.32", features = ["event"] }
+
+[target.'cfg(windows)'.dependencies]
+# Stable Rust lacks ChangeTime and 128-bit ReFS file IDs.
+prikk-ffi = "=0.71.0"
+
+[dev-dependencies]
+flate2 = "1"

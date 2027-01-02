@@ -1,10 +1,9 @@
 use crate::{
     MeasurementEntry, MeasurementId, ProjectData, ProjectError, RecordingEntry, RecordingId,
 };
-use std::sync::Arc;
 
 pub struct RemovedMeasurement {
-    origin: Arc<()>,
+    origin: uuid::Uuid,
     position: usize,
     entry: MeasurementEntry,
     // Keep a shared reference so measurements can restore their audio in any order.
@@ -49,8 +48,9 @@ impl ProjectData {
             }
         }
 
+        self.changed();
         Ok(RemovedMeasurement {
-            origin: self.origin.clone(),
+            origin: self.origin,
             position,
             entry,
             recording,
@@ -60,7 +60,7 @@ impl ProjectData {
     /// Restore in reverse removal order to recover the original positions and
     /// ensure that each measurement's direct sources are present.
     pub fn restore_measurement(&mut self, removed: RemovedMeasurement) -> Result<(), ProjectError> {
-        if !Arc::ptr_eq(&removed.origin, &self.origin) {
+        if removed.origin != self.origin {
             return Err(ProjectError::WrongProject);
         }
         for &id in removed.entry.source.measurement_ids() {
@@ -73,6 +73,7 @@ impl ProjectData {
         let position = removed.position.min(self.measurements.len());
         self.measurements
             .shift_insert(position, removed.entry.id, removed.entry);
+        self.changed();
         Ok(())
     }
 }

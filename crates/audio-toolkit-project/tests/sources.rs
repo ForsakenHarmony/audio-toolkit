@@ -54,7 +54,7 @@ fn retry_keeps_the_recording_and_channel_after_renaming_and_reordering() {
     let sweep = project.sweep(line).unwrap();
     assert_eq!(sweep.recording, shared);
     assert_eq!(sweep.version, 1);
-    assert_eq!(sweep.settings.max_fft_points, usize::MAX);
+    assert_eq!(sweep.settings.max_fft_points, u64::MAX);
     let result = sweep.result().unwrap();
     assert!(Arc::ptr_eq(result.source(), &audio));
     assert!(result.source().inputs()[1].reached_full_scale);
@@ -153,6 +153,48 @@ fn averages_keep_direct_sources_and_reject_invalid_links() {
     assert!(project.add_average(vec![]).is_err());
     assert!(project.add_average(vec![a, MeasurementId(4)]).is_err());
     assert_eq!(project.measurements().len(), 4);
+}
+
+#[test]
+fn only_successful_removal_and_undo_advance_the_saved_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project");
+    let mut file = ProjectFile::new(&path).unwrap();
+    let mut project = ProjectData::default();
+    let (_, a, b) = add_live_pair(&mut project);
+    let average = project.add_average(vec![a, b]).unwrap();
+    let audio = project.add_recording(Recording::Sweep(capture(44_100)));
+    let sweep = project.add_sweep(audio, SweepAnalysis::new(0)).unwrap();
+    let before = project.id();
+
+    assert!(project.remove_measurement(a).is_err());
+    assert_eq!(project.id(), before);
+    let mut undo = Vec::new();
+    for id in [average, a, sweep] {
+        let revision = project.id().revision;
+        undo.push(project.remove_measurement(id).unwrap());
+        assert_eq!(project.id().revision, revision + 1);
+    }
+    for removed in undo.into_iter().rev() {
+        let revision = project.id().revision;
+        project.restore_measurement(removed).unwrap();
+        assert_eq!(project.id().revision, revision + 1);
+    }
+
+    let removed = project.remove_measurement(average).unwrap();
+    let saved = project.id();
+    assert_eq!(
+        file.save(&project.snapshot(), || false).outcome,
+        SaveOutcome::Saved
+    );
+    let (mut reopened, _) = ProjectFile::open(&path).unwrap();
+
+    assert_eq!(reopened.id(), saved);
+    assert_eq!(
+        reopened.restore_measurement(removed),
+        Err(ProjectError::WrongProject)
+    );
+    assert_eq!(reopened.id(), saved);
 }
 
 #[test]
@@ -370,20 +412,22 @@ fn project_routing_can_change_without_retuning_an_earlier_recording() {
     let mut project = ProjectData::default();
     let audio = capture(44_100);
     let original = audio.config().clone();
-    project.routing = Some(AudioRouting {
-        host: original.host.clone(),
-        rate_hz: original.rate_hz,
-        input: Some(RoutedChannel {
-            device_id: original.input_device.clone(),
-            device_name: "Mic".into(),
-            channel: audio.inputs()[0].channel.index,
-        }),
-        output: Some(RoutedChannel {
-            device_id: original.output_device.clone(),
-            device_name: "Speakers".into(),
-            channel: audio.playback().output.index,
-        }),
-    });
+    project
+        .set_routing(Some(AudioRouting {
+            host: original.host.clone(),
+            rate_hz: original.rate_hz,
+            input: Some(RoutedChannel {
+                device_id: original.input_device.clone(),
+                device_name: "Mic".into(),
+                channel: audio.inputs()[0].channel.index,
+            }),
+            output: Some(RoutedChannel {
+                device_id: original.output_device.clone(),
+                device_name: "Speakers".into(),
+                channel: audio.playback().output.index,
+            }),
+        }))
+        .unwrap();
     let recording = project.add_recording(Recording::Sweep(audio));
     let route = AudioRouting {
         host: "CoreAudio".into(),
@@ -400,9 +444,26 @@ fn project_routing_can_change_without_retuning_an_earlier_recording() {
         }),
     };
 
-    project.routing = Some(route.clone());
+    project.set_routing(Some(route.clone())).unwrap();
 
-    assert_eq!(project.routing.as_ref(), Some(&route));
+    assert_eq!(project.routing(), Some(&route));
+    assert_eq!(project.sample_rate(), 96_000);
+    let routed = project.id();
+    assert_eq!(
+        project.set_routing(Some(AudioRouting {
+            rate_hz: 0,
+            ..route.clone()
+        })),
+        Err(ProjectError::InvalidRate)
+    );
+    assert_eq!(project.id(), routed);
+    assert_eq!(project.routing(), Some(&route));
+
+    project.set_routing(None).unwrap();
+
+    assert_ne!(project.id(), routed);
+    assert!(project.routing().is_none());
+    assert_eq!(project.sample_rate(), 96_000);
     let Recording::Sweep(audio) = project.recording(recording).unwrap() else {
         panic!()
     };

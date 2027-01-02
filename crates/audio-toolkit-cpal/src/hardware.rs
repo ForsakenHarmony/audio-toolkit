@@ -228,7 +228,7 @@ impl CpalBackend {
                 info: DuplexInfo {
                     input: input.info,
                     output: output.info,
-                    minimum_round_trip_frames: Some(prefill),
+                    minimum_round_trip_frames: Some(prefill as u64),
                 },
                 configuration: configuration.clone(),
                 output: Box::new(dac),
@@ -342,7 +342,7 @@ impl CpalStream {
             // Driver predictions can overestimate latency. Only count frames
             // already acquired before playback and the queued silence.
             self.info.minimum_round_trip_frames =
-                Some(self.worker.prefill.saturating_add(start.captured_frames));
+                Some((self.worker.prefill as u64).saturating_add(start.captured_frames as u64));
         }
     }
 
